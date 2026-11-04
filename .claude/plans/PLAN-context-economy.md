@@ -1,5 +1,19 @@
 # PLAN-context-economy — keep long autonomous runs from ballooning context
 
+**SUPERSEDED 2026-11-04 (D19, Emiel).** All hand-rolled machinery below was
+removed: idle-resume guard, telemetry hook, `/handoff` + announcer, the
+`phase-worker`/`reader`/`rocq-prover` agents, `phase-chain`, `transcript-usage.py`
+and `PHASE-WORK.md`. The root cause turned out to be built-in and unset:
+`autoCompactWindow`, so 1M-context Opus compacted only at ~967k. Replaced by
+built-ins in `~/.claude/settings.json`:
+- `autoCompactWindow: 200000`;
+- `CLAUDE_CODE_SUBAGENT_MODEL=sonnet`;
+- a `~/.claude/agents/explore.md` override on Sonnet.
+
+The project `compactionPrompt` gained a PLAN STATE item. Measure with `/usage`.
+KEPT: the per-agent skill-load marker fix (D14), since it is not a token feature.
+The measurements in "Why" below remain valid; the rest is history.
+
 Status 2026-11-03: Phase 0 DONE (`5b5abc52`, idle-resume guard). Phase 1 DONE
 (`dc6b57c3`, telemetry hook). D11 handoff automation DONE (`/handoff` skill +
 `handoff-announce.sh`). Phase 2 DONE (three agents + per-agent skill markers;
