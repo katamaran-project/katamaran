@@ -254,6 +254,18 @@ handoff is rewritten.**
      `.claude/` are denied for OTHER reasons — probe with a plain repo-root file.
      TODO: the runner should log a non-empty `permission_denials` to
      `stops.log`; today a denied worker looks like plain no-progress.
+   - **First real phase (2026-11-04): PLAN-rsa Phase 3a, DONE.** Emiel chose
+     to run it with the INTERACTIVE session as coordinator (spawning
+     `phase-worker` itself), not via `phase-runner.sh`. Worker: 14.5 min wall,
+     60 tool calls, `subagent_tokens` 224,803, four milestone commits
+     (5b7698a6..7787a281), no 450k restart, no permission denial, one
+     skill-guard denial (a SKILL.md write bundled into Bash). Coordinator
+     cost: one spawn + one ~10-call verification (commits, pointer, trusted
+     surface, hole scan, controls, `make -n`). Trap: the telemetry path is
+     keyed by session id, which CHANGES when the interactive session restarts;
+     arm the Monitor with the id from a fresh agent output path.
+     NOT yet measured: `transcript-usage.py` weighted cost of the worker (its
+     transcript is under this session's subagents), and the headless runner.
    - UNVERIFIED and the main risk: whether `claude -p` waits for a BACKGROUND
      subagent. If the coordinator's turn ends while the worker is running, the
      process may exit and kill the run. Also unverified: auto mode under `-p`,
