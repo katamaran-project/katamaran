@@ -1,119 +1,55 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
 Status 2026-11-04: Phases 0–2 DONE; the migration onto RelVal-as-pair is DONE
-and merged (`2e7b0ead`, PLAN-relval-pair §12.7). **Phase 3a (spike S3, a toy
-nested loop) is next, on branch `issue/rsa-montymul`, run by the phase-runner
-(PLAN-context-economy Phase 2b benchmark).** Survey (§1), decisions (§2),
+and merged (`2e7b0ead`, PLAN-relval-pair §12.7). Phase 3a (spike S3, a toy
+nested loop) DONE on `issue/rsa-montymul` (`RsaSpikeNest.v` +
+`RsaSpikeNestValid.v`; result under §4 Phase 3). **Phase 3b (montymul's two
+inner loops as loop contracts) is next.** Survey (§1), decisions (§2),
 phases (§4), timing log (§5).
 
-## HANDOFF (2026-11-04) — Phase 3a, spike S3: a loop block inside a loop body
+## HANDOFF (2026-11-04, after 3a) — Phase 3b: montymul's two inner loops
 
-Start line: **Execute PLAN-rsa Phase 3a**
+Start line: **Execute PLAN-rsa Phase 3b**
 
-**Preconditions.** Branch `issue/rsa-montymul` (off `KatamaranRel` `14a73d95`).
-The main worktree's `.vo`s are CURRENT for `Results.vo`'s closure and the five
-gate-less RSA files (copied 2026-11-04 from `../katamaran-relval-rsa`, whose
-sources are byte-identical; `make -f Makefile.coq -n` on them is empty). Do not
-rebuild them; if a dependency turns out stale, that is STUCK, not a rebuild.
+Read: this section, §4 Phase 3 (incl. the 3a result there), and the files
+named below. Nothing else of the plan's history is needed.
 
-**Decisions (Emiel, 2026-11-04).** Spike S3 is a TOY program first, montymul
-after (3b, 3c). Executed by the phase-runner as its first benchmark: keep the
-§5 timing rows (a `date` stamp every ~5 tool calls).
+**Preconditions.** Branch `issue/rsa-montymul`. The main worktree's `.vo`s
+are current for `Results.vo`'s closure and the Rsa files (3a built
+`RsaSpikeNest.vo` and `RsaSpikeNestValid.vo` against them). Do not rebuild
+the closure; a stale dependency is STUCK, not a rebuild.
 
-**Why the spike.** montymul's outer loop (`.LBB0_3`) holds two sibling inner
-loops (`.LBB0_5` 4-unrolled, `.LBB0_9` tail), no calls inside any loop (memset
-before, `br_i31_sub` ×2 after — S1b's shape). Nothing has ever verified a loop
-block INSIDE another loop's body (reader survey 2026-11-04). Nothing forbids
-it either: a block is checked only by `blk_code_in` at its firing pc
-(`Verifier.v` `sexec_block_chk`), PLAN-loop-rule L5 allows a block at a loop
-head, and `blkValid_of_loop_contract` (`GenCompose.v`, ~line 2264) takes a
-loop's annotation list `LV : list (AnnotInstrV blkValid)` carrying inner
-blocks. The open part (PLAN-loop-automation F1): the outer invariant must be
-FRAMED across the inner block.
+**Task (3b).** montymul's two inner loops, `.LBB0_5` (4-unrolled) and
+`.LBB0_9` (tail), as loop contracts with green loop VCs (`cfg_vc_loop`), in
+a new light file `Example/Rsa/RsaMontymul.v` (add to `_CoqProject` after
+`RsaSpikeNest.v`). Each step shifts `d` in place, `d[v] := f(d[v+1])` —
+precedent: memmove case (b) in `RsaMemmove.v` (window kept flipped, values
+unnamed). Framing rule (PLAN-arrv D13): name every value that is not
+overwritten (read-only arrays as in `RsaSpikeNest.v`'s x: `xv = rev xd ++
+xr`), existential only for overwritten data. Listing:
+`tools/bearssl/listings/{hardened,unmodified}/i31_montmul.s` (byte-identical);
+translate with `asm_to_ast.py --objdump --tables-aliases` as in Phase 1
+(the recipe in the file headers of `RsaSpikeSub.v`/`RsaSpikeSub2.v`).
+`Tables.v` has no `S4`–`S11` aliases yet (montymul needs them): adding
+aliases to `Tables.v` is a light-chain rebuild — ask Emiel first whether
+`bv.of_nat` registers in the generated list are preferred instead.
 
-**The toy (hand-authored; shape fixed, register choice free).**
-```
-# a0 = d (len words, secret values), a1 = x (len words, secret values),
-# a2 = len (public), ra = return address
-        li   t0, 0              # u
-outer:  beq  t0, a2, done       # OUTER loop head
-        lw   t1, 0(a1)          # xu = x[u], secret, carried in a register
-        mv   t2, a0             # inner cursor over d
-        li   t3, 0              # v
-inner:  beq  t3, a2, idone      # INNER loop head
-        lw   t4, 0(t2)
-        add  t4, t4, t1
-        sw   t4, 0(t2)
-        addi t2, t2, 4
-        addi t3, t3, 1
-        j    inner
-idone:  addi a1, a1, 4
-        addi t0, t0, 1
-        j    outer
-done:   ret
-```
-It mirrors montymul's nesting: inner loop over the whole of `d`, outer cursor
-over `x`, a secret value read in the outer body and used in the inner loop.
+**Templates.** `Example/Rsa/RsaSpikeNest.v` (the nesting pattern 3c will
+reuse: a named register across an inner loop block, `empty_at` seed /
+`empty_elim` after the block), `RsaMemmove.v` (b), `RsaSpikeSub.v`,
+`Example/Muladd/MuladdParamLoopN.v`. Skills: `cfgver-new-example`,
+`cfgver-contracts` ("Arrays"), `rocq-implementation`.
 
-**Deliverables (new file `Example/Rsa/RsaSpikeNest.v`, add to `_CoqProject`
-next to the other Rsa spikes).**
-1. INNER loop contract + its loop VC (`cfg_vc_loop`), arrays as tagged `arrv`.
-   No functional correctness (§1.3.1), BUT Emiel's framing rule (2026-10-22,
-   PLAN-arrv D13): a contract must not erase what it does not need, so values
-   are NAMED wherever they are not overwritten. Here: `x` is read-only — its
-   value is a named contract variable, unchanged in every post (track it across
-   the cursor as `MuladdParamLoopN.v` does, `VM = rev dM ++ rM`); `d` is
-   overwritten with computed secret data, so ITS new values may be ∃ (memset's
-   D5 post). The register `t1` (`xu`) keeps its named value across the inner
-   block.
-2. OUTER loop contract whose annotation list carries the inner loop as a
-   BLOCK at `inner`; its loop VC green. Outer invariant: `x` split done/rest
-   at the cursor with its value named, `d` whole with ∃ values, `u`, `len`
-   public.
-3. Function contract (entry → outer loop as a block → `ret`), as in
-   `RsaMemset.v` / `RsaMemcpy.v`; its VC green.
-4. `blkValid` of the outer loop via `blkValid_of_loop_contract` with the inner
-   block's own validity in `LV` — THIS is the soundness question of the spike.
-   No end theorem / Result file (that belongs to GATE 3).
-5. Negative controls (`Fail`), at least: the inner loop bound taken from a
-   secret register; `xu` stored to a public array.
+**STUCK, not improvise:** a change to `Adequacy.v`, `SpecIris.v`, the
+executor or the solver; a new ghost lemma (CLem); any design choice
+between alternatives. Set `NEEDS-EMIEL` in `.claude/HANDOFF` for those.
 
-**Templates.** `Example/Rsa/RsaMemset.v`, `RsaMemcpy.v` (function contract +
-loop as a block, done/rest cursor), `RsaSpikeSub.v` (a loop block inside a
-function contract, `ai_block`), `Example/Muladd/MuladdParamLoopN.v`
-(tags as parameters). Skills: `cfgver-new-example` (synthetic programs),
-`cfgver-contracts` ("Arrays": `arrv` and the `clem_arrv_*` catalogue),
-`rocq-implementation`. Note the arrv catalogue LOST, in the pair migration,
-`resync_head`, `take_any`, `take_cons`, `mux_byte` and `pad` (AUDIT.md).
+**Check (phase-check).** The new file full; anything else touched full,
+plus its users. No closure rebuild.
 
-**STUCK, not improvise:** the nesting needs a change to `Adequacy.v`,
-`SpecIris.v`, the executor or the solver (a new general lemma in
-`GenCompose.v` is fine); the outer VC needs a new ghost lemma; any design
-choice between alternatives. Set `NEEDS-EMIEL` in `.claude/HANDOFF` for those.
-
-**Check (phase-check).** The new file full; anything else touched full, plus
-its users. No closure rebuild.
-
-**PROGRESS (phase-worker, 2026-11-04) — read this first when resuming.**
-File `Example/Rsa/RsaSpikeNest.v` (in `_CoqProject` after `RsaCcopyGate.v`).
-Registers: u = T0, xu = T1, inner cursor = A3, v = A4, temp = A5 (16 instrs,
-outer = instrs 1..14 exit +56, inner = instrs 5..11 exit +28, `ret` at 15).
-- [x] inner loop VC `valid_in_loop` GREEN (0.54 s): d as done ++ rest (tag
-  "dv", RsaMemset shape), k done / c to go with `n = k + c`, `T1 ↦ xu` in inv
-  and post; post fixes c = 0 and k = n.
-- [x] outer loop VC `valid_out_loop` GREEN first try (1.21 s) (inner block at outer index 4; `empty_at 4 4 "dv" "dv"`
-  after `li a4,0`; `empty_elim 4 4 "dv"` before `addi a1`; x read with
-  `take_first 4 4 "xv"` / `add_first 4 (-4) "xd"`, value `xv = rev xd ++ xr`).
-- [x] function VC `valid_fn` GREEN first try (0.09 s) (seed `clem_arrv_empty 4 (-4) "xd"` after `li t0`; flip +
-  join before `ret`, as RsaSpikeSub's hand-back).
-- [ ] negative controls; [ ] blkValid in a HEAVY companion
-  `RsaSpikeNestValid.v` (GenCompose is heavy and `Example/*` light files must
-  not require it; precedent RsaCcopyGateResult.v:72-117, `blkValid_of_loop_seg`
-  with `MkBlkAnnotV _ <inner validity>` in LV).
-
-**On DONE**, the next phase is 3b (montymul's two inner loops as loop
-contracts, using the in-place shift `d[v] := f(d[v+1])` — precedent: memmove
-case (b) in `RsaMemmove.v`).
+**On DONE**, the next phase is 3c (the outer loop with both inner loops as
+blocks, then the function: memset before, `br_i31_sub` ×2 after, S1b's
+shape, + GATE 3).
 
 ## MIGRATION NOTICE (2026-10-30) — RESOLVED 2026-11-03 (merged `2e7b0ead`); kept for history
 
@@ -656,6 +592,76 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
   merged examples have sequential loops only, as far as checked).
   CONFIRMED 2026-11-04 (reader survey): never exercised. Split (Emiel):
   - **3a** spike S3 on a TOY nested loop (`RsaSpikeNest.v`) — see HANDOFF.
+    **3a RESULT (2026-11-04, phase-worker, DONE).** Files
+    `Example/Rsa/RsaSpikeNest.v` (light: the toy, 3 VCs, 4 `Fail`
+    controls) and `Example/Rsa/RsaSpikeNestValid.v` (HEAVY: the blocks'
+    `blkValid`). The second file is new relative to the handoff, which named
+    one file: `blkValid_of_*` live in `GenCompose.v` (Iris), and a light
+    `Example/*` file must not require it (CFGVer/CLAUDE.md layering
+    invariant); precedent `RsaCcopyGateResult.v` §1–2. Both files lie
+    OUTSIDE `Results.vo`'s closure (phase-check skill list updated).
+    - Toy as specified (below); registers u = T0, xu = T1, inner cursor =
+      A3, v = A4, temp = A5 (only T0/T1 have aliases). 16 instrs; outer
+      loop = instrs 1..14 (exit +56), inner = 5..11 (exit +28), `ret` at 15.
+    - Inner contract `inRec`: d as done ++ rest at cursor r (both tag "dv",
+      RsaMemset's shape), k done / c to go, `n = k + c` (MuladdParamLoopN's
+      `T = k + n`), `T1 ↦ xu` named in inv AND post; post fixes c = 0, k = n.
+      Ghosts: `take_first 4 4 "dv"` before the `lw`, `add_last 4 4 "dv"`
+      after the `sw`.
+    - Outer contract `outRec`: d whole (∃ values), x as rest (p, c, g) +
+      done (p − 4, u, xe, stride −4) with `xv = rev xd ++ xr` (named);
+      ghosts `take_first 4 4 "xv"` / `add_first 4 (-4) "xd"` around the
+      `lw t1`, `empty_at 4 4 "dv" "dv"` after `li a4, 0` (the inner done
+      seed), the inner loop as a BLOCK at outer index 4,
+      `empty_elim 4 4 "dv"` before `addi a1` (index 11, the block's exit).
+    - Function `fnRec` (`gen_seg_contract_at`, exit = return address):
+      `clem_arrv_empty 4 (-4) "xd"` after `li t0`, the outer loop as a
+      block at index 1, `flip` + `join` before `ret`; post: x with its OWN
+      value xv, d with ∃ values.
+    - VCs green FIRST try, all three: `valid_in_loop` 3.69 s (0.54 s
+      interactively), `valid_out_loop` 1.15 s, `valid_fn` 0.09 s (coqc).
+      File 23.2 s user / 4.9 GB; the heavy file ~12 s user / 7.6 GB.
+    - `blkValid`: `in_loop_valid` (blkValid_of_loop_seg) →
+      `out_loop_valid` (blkValid_of_loop_seg, LV = `out_annot` with
+      `MkBlkAnnotV _ in_loop_valid` at index 4) → `fn_valid`
+      (blkValid_of_seg_at, LV with `out_loop_valid` at index 1). **The
+      spike's soundness question is answered: a loop block inside a loop
+      body needs nothing new** — no new lemma, no change to GenCompose,
+      Adequacy, executor or solver; the erase/code premises are
+      `reflexivity`. The framing across the inner block (PLAN-loop-
+      automation F1) is the ordinary block frame: x's chunks and the outer
+      counters are simply not in the inner contract.
+    - Negative controls (all rejected): (1) inner bound from secret `t1`;
+      (2) `xu` stored into a PUBLIC d (twin with xu public ACCEPTED,
+      `valid_in_loop_xupub`, so the rejection is the store); (3) function
+      post claiming d unchanged; (4) outer loop without the inner block.
+    - Traps: two paren-count slips (vos); `in_inv` clashes with stdlib
+      `List.in_inv` in the heavy file (renamed `inner_*`); pet OOMs
+      (7.6 GB) opening the heavy file, built with `make` instead.
+    The toy, as handed off:
+    **The toy (hand-authored; shape fixed, register choice free).**
+    ```
+    # a0 = d (len words, secret values), a1 = x (len words, secret values),
+    # a2 = len (public), ra = return address
+            li   t0, 0              # u
+    outer:  beq  t0, a2, done       # OUTER loop head
+            lw   t1, 0(a1)          # xu = x[u], secret, carried in a register
+            mv   t2, a0             # inner cursor over d
+            li   t3, 0              # v
+    inner:  beq  t3, a2, idone      # INNER loop head
+            lw   t4, 0(t2)
+            add  t4, t4, t1
+            sw   t4, 0(t2)
+            addi t2, t2, 4
+            addi t3, t3, 1
+            j    inner
+    idone:  addi a1, a1, 4
+            addi t0, t0, 1
+            j    outer
+    done:   ret
+    ```
+    It mirrors montymul's nesting: inner loop over the whole of `d`, outer cursor
+    over `x`, a secret value read in the outer body and used in the inner loop.
   - **3b** montymul's two inner loops (`.LBB0_5` 4-unrolled, `.LBB0_9` tail)
     as loop contracts; in-place shift `d[v] := f(d[v+1])`.
   - **3c** the outer loop with both inner loops as blocks, then the function
@@ -796,6 +802,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-10-27 | GATE 2: view-change CLems (regroup_cons; regroup_uncons replaced by word_of_bytes1 once the way back was worked out; of_bytes_any), probe round trip 1.5 s first try, harness RsaCcopyGate.v (22.7 s first try after a `++` notation slip), SpecIris soundness (le_bytes_32, bytes_to_words + flat_b2w in preamble, then 7 SpecIris compiles: lia vs differently-spelled length indices, a `change` defeated by a literal's spelling), RsaCcopy.vo 23 min, heavy chain 6.7 min (RsaSpikeSubResult still green), Result file (data reordered so the headers lead; cells ≡ₚ via Permutation_middle; nat literals > 5000 opaque to lia -> bounds in N) | 14:20 | 16:08 | ~108 | ~55 (RsaCcopy.vo 23 min, SpecIris ×7 ~2.5 min, heavy 6.7 min, Result ×11 ~30 s) | ~53 | harness 22.7 s / 6.6 GB; Result 32 s / 7.7 GB | RsaCcopyGate ~150, RsaCcopyGateResult ~330, Verifier +~50, SpecIris +~110 | ~20 compiles | 1 user decision (ghost lemma for the header view) |
 | 2026-10-30 | migration prep: duplicate-goal fix on `issue/relval-pair` (solve_vc + rv_leaf) | not stamped | ~17:40 | — | — | — | LoopI 34.96 -> 29.66 s user (KatamaranRel 28.67); matched probe 28.68 vs 28.76 s | ~70 (Contracts.v, MuladdParamClose.v) | 3 builds lost to traps | NOT stamped (a protocol miss); details PLAN-relval-pair §12.1 |
 | 2026-11-04 | Phase 3 planning (interactive): montymul listing read, reader survey of nesting support (55 s, 51k tokens), 2 decisions (toy spike first; runner executes), `.vo`s copied from the byte-identical relval-rsa worktree instead of a rebuild, branch `issue/rsa-montymul`, HANDOFF for 3a | 14:33:56 | ~14:41 | ~7 | ~1 (reader agent) | ~4 | — | plan only | 0 | ~2 min user (2 questions) |
+| 2026-11-04 | Phase 3a (phase-worker): handoff + skills, reader (blkValid uses, LoopN VM), templates, `RsaSpikeNest.v` (3 VCs, 4 controls), `RsaSpikeNestValid.v` (3 blkValid), bookkeeping | 14:50:41 | ~15:07 | ~16 | ~3 (reader ~1 min; builds 28.6 s + 19.5 s (failed: name clash) + 45.6 s; interactive VCs ~2 s; pet OOM ~0.5 min) | ~13 | valid_in_loop 3.69 s, valid_out_loop 1.15 s, valid_fn 0.09 s, twin 0.62 s; light file 23.2 s user / 4.9 GB; heavy file ~12 s user / 7.6 GB | RsaSpikeNest 322 (16 instrs hand-written), RsaSpikeNestValid 124 (~70 non-import) | 0 failed VCs; 2 vos (paren count), 1 build (name clash `in_inv`), 1 pet OOM, 1 guard denial (bookkeeping) | every VC green first try; no new lemma; no user time |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
