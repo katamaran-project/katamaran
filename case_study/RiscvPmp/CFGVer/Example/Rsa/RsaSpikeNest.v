@@ -123,3 +123,78 @@ Definition in_annot : list AnnotInstr :=
 
 Lemma valid_in_loop : cfg_vc_loop inRec in_annot.
 Proof. Time solve_mb_vc. Qed.
+
+(* ------------------------------------------------------------------------ *)
+(* 2. THE OUTER LOOP, the inner loop a BLOCK in its body                     *)
+(* ------------------------------------------------------------------------ *)
+(* q: its code base; d, f: d's start and end; g: x's end; xe: the end of    *)
+(* x's DONE array (x - 4, it walks down); n: the length; xv: x's value,     *)
+(* NAMED.  x as rest (p .. g, c to go) and done (p - 4 down to xe, u done, *)
+(* most recent first), with xv = rev xd ++ xr as in MuladdParamLoopN; d     *)
+(* whole, its values existential.                                          *)
+Definition outCtx : LCtx :=
+  ["q"∷ty_xlenbits; "d"∷ty_xlenbits; "f"∷ty_xlenbits; "g"∷ty_xlenbits;
+   "xe"∷ty_xlenbits; "n"∷ty_xlenbits; "xv"∷clemv_ty 4].
+
+Definition out_state {Σ} (d f g xe n u c p : Term Σ ty_xlenbits)
+    (dvs xd xr : Term Σ (clemv_ty 4)) : Assertion Σ :=
+  ( clem_arrv_angelic 4 4 "dv" d n f dvs
+    ∗ clem_arrv_angelic 4 4 "xv" p c g xr
+    ∗ clem_arrv_angelic 4 (-4) "xd" (t_addz p (-4)) u xe xd
+    ∗ T0 ↦ᵣ u ∗ A1 ↦ᵣ p ∗ A0 ↦ᵣ d ∗ A2 ↦ᵣ n )%asn.
+
+(* what the body overwrites: xu, the inner cursor and counter, the temporary *)
+Definition out_scratch {Σ} : Assertion Σ :=
+  ( asn.exist "w1" ty_xlenbits (T1 ↦ᵣ term_var "w1")
+    ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
+    ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
+    ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5") )%asn.
+
+Definition out_inv : Assertion (outCtx ▻ "a"∷ty_xlenbits) :=
+  ( asn.exist "u" ty_xlenbits (asn.exist "c" ty_xlenbits (asn.exist "p" ty_xlenbits
+    (asn.exist "dvs" (clemv_ty 4) (asn.exist "xd" (clemv_ty 4) (asn.exist "xr" (clemv_ty 4)
+      ( out_state (term_var "d") (term_var "f") (term_var "g") (term_var "xe") (term_var "n")
+          (term_var "u") (term_var "c") (term_var "p")
+          (term_var "dvs") (term_var "xd") (term_var "xr")
+        ∗ asn.formula (formula_propeq (term_var "n")
+            (term_binop bop.bvadd (term_var "u") (term_var "c")))
+        ∗ asn.formula (formula_propeq (term_var "xv") (t_xval (term_var "xd") (term_var "xr")))
+        ∗ secLeakvar "u" ∗ secLeakvar "c" ∗ secLeakvar "p"))))))
+    ∗ secLeakvar "n" ∗ secLeakvar "d"
+    ∗ out_scratch )%asn.
+
+(* at the exit: u = n, nothing of x to go, x's value still xv *)
+Definition out_post : Assertion (outCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( asn.exist "p" ty_xlenbits
+    (asn.exist "dvs" (clemv_ty 4) (asn.exist "xd" (clemv_ty 4) (asn.exist "xr" (clemv_ty 4)
+      ( out_state (term_var "d") (term_var "f") (term_var "g") (term_var "xe") (term_var "n")
+          (term_var "n") (term_val ty_xlenbits bv.zero) (term_var "p")
+          (term_var "dvs") (term_var "xd") (term_var "xr")
+        ∗ asn.formula (formula_propeq (term_var "xv") (t_xval (term_var "xd") (term_var "xr")))))))
+    ∗ out_scratch )%asn.
+
+Definition outRec : @CFGVerifierContract outCtx :=
+  gen_seg_contract (term_var "q") (term_var "q") outer_instrs 56 20 [] out_inv out_post.
+Definition outBlk : BlkAnnot := {| blk_ctx := outCtx ; blk_contract := outRec |}.
+
+(* 1 (lw t1): x's next cell from rest, then onto done (it is only read);
+   3 (li a4, 0): the inner loop's empty DONE seed at d's start;
+   4 (inner): the inner loop, a BLOCK -- the run resumes at its exit, 11;
+   11 (idone): the inner loop's emptied rest goes, d is whole again *)
+Definition out_annot_with (ib : option BlkAnnot) : list AnnotInstr :=
+  List.map (fun '(i, ins) =>
+              {| ai_ghost_before :=
+                   if Nat.eqb i 1 then [ cl (clem_arrv_take_first 4 4 "xv") ]
+                   else if Nat.eqb i 11 then [ cl (clem_arrv_empty_elim 4 4 "dv") ]
+                   else nil
+               ; ai_instr := ins
+               ; ai_ghost_after :=
+                   if Nat.eqb i 1 then [ cl (clem_arrv_add_first 4 (-4) "xd") ]
+                   else if Nat.eqb i 3 then [ cl (clem_arrv_empty_at 4 4 "dv" "dv") ]
+                   else nil
+               ; ai_block := if Nat.eqb i 4 then ib else None |})
+    (List.combine (List.seq 0 (length outer_instrs)) outer_instrs).
+Definition out_annot : list AnnotInstr := out_annot_with (Some inBlk).
+
+Lemma valid_out_loop : cfg_vc_loop outRec out_annot.
+Proof. Time solve_mb_vc. Qed.

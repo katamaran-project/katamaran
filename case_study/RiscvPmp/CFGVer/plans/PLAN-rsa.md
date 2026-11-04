@@ -101,7 +101,7 @@ outer = instrs 1..14 exit +56, inner = instrs 5..11 exit +28, `ret` at 15).
 - [x] inner loop VC `valid_in_loop` GREEN (0.54 s): d as done ++ rest (tag
   "dv", RsaMemset shape), k done / c to go with `n = k + c`, `T1 ↦ xu` in inv
   and post; post fixes c = 0 and k = n.
-- [ ] outer loop VC (inner block at outer index 4; `empty_at 4 4 "dv" "dv"`
+- [x] outer loop VC `valid_out_loop` GREEN first try (1.21 s) (inner block at outer index 4; `empty_at 4 4 "dv" "dv"`
   after `li a4,0`; `empty_elim 4 4 "dv"` before `addi a1`; x read with
   `take_first 4 4 "xv"` / `add_first 4 (-4) "xd"`, value `xv = rev xd ++ xr`).
 - [ ] function VC (seed `clem_arrv_empty 4 (-4) "xd"` after `li t0`; flip +
