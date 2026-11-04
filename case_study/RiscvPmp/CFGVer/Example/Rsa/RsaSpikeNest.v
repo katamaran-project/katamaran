@@ -113,13 +113,14 @@ Definition inRec : @CFGVerifierContract inCtx :=
 Definition inBlk : BlkAnnot := {| blk_ctx := inCtx ; blk_contract := inRec |}.
 
 (* the load takes d's next cell from REST, the store's cell goes to DONE *)
-Definition in_annot : list AnnotInstr :=
+Definition in_annot_of (l : list AST) : list AnnotInstr :=
   List.map (fun '(i, ins) =>
               {| ai_ghost_before := if Nat.eqb i 1 then [ cl (clem_arrv_take_first 4 4 "dv") ] else nil
                ; ai_instr := ins
                ; ai_ghost_after := if Nat.eqb i 3 then [ cl (clem_arrv_add_last 4 4 "dv") ] else nil
                ; ai_block := None |})
-    (List.combine (List.seq 0 (length inner_instrs)) inner_instrs).
+    (List.combine (List.seq 0 (length l)) l).
+Definition in_annot : list AnnotInstr := in_annot_of inner_instrs.
 
 Lemma valid_in_loop : cfg_vc_loop inRec in_annot.
 Proof. Time solve_mb_vc. Qed.
@@ -197,4 +198,60 @@ Definition out_annot_with (ib : option BlkAnnot) : list AnnotInstr :=
 Definition out_annot : list AnnotInstr := out_annot_with (Some inBlk).
 
 Lemma valid_out_loop : cfg_vc_loop outRec out_annot.
+Proof. Time solve_mb_vc. Qed.
+
+(* ------------------------------------------------------------------------ *)
+(* 3. THE FUNCTION, ITS EXIT THE RETURN ADDRESS                             *)
+(* ------------------------------------------------------------------------ *)
+(* q: the code base; r: the return address (X1); d, x: the two arrays (A0,  *)
+(* A1); n: the length (A2); dv, xv: their values.                           *)
+Definition fnCtx : LCtx :=
+  ["q"∷ty_xlenbits; "r"∷ty_xlenbits; "d"∷ty_xlenbits; "x"∷ty_xlenbits;
+   "n"∷ty_xlenbits; "dv"∷clemv_ty 4; "xv"∷clemv_ty 4].
+
+Definition fn_pre : Assertion (fnCtx ▻ "a"∷ty_xlenbits) :=
+  ( X1 ↦ᵣ term_var "r"
+    ∗ A0 ↦ᵣ term_var "d" ∗ secLeakvar "d"
+    ∗ A1 ↦ᵣ term_var "x" ∗ secLeakvar "x"
+    ∗ A2 ↦ᵣ term_var "n" ∗ secLeakvar "n"
+    ∗ clem_arrv 4 4 "dv" (term_var "d") (term_var "n") (t_end4 (term_var "d") (term_var "n")) (term_var "dv")
+    ∗ clem_arrv 4 4 "xv" (term_var "x") (term_var "n") (t_end4 (term_var "x") (term_var "n")) (term_var "xv") )%asn.
+
+(* x back with its OWN value xv (it is only read), d with SOME value, X1,
+   A0, A2 unchanged; A1 and the scratch with any value *)
+Definition fn_post : Assertion (fnCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( X1 ↦ᵣ term_var "r" ∗ A0 ↦ᵣ term_var "d" ∗ A2 ↦ᵣ term_var "n"
+    ∗ asn.exist "vs" (clemv_ty 4)
+        (clem_arrv 4 4 "dv" (term_var "d") (term_var "n") (t_end4 (term_var "d") (term_var "n"))
+           (term_var "vs"))
+    ∗ clem_arrv 4 4 "xv" (term_var "x") (term_var "n") (t_end4 (term_var "x") (term_var "n")) (term_var "xv")
+    ∗ asn.exist "w8" ty_xlenbits (A1 ↦ᵣ term_var "w8")
+    ∗ asn.exist "w0" ty_xlenbits (T0 ↦ᵣ term_var "w0")
+    ∗ out_scratch )%asn.
+
+Definition fn_regs : list reg_spec_rel :=
+  [ (T0, Secret); (T1, Secret); (A3, Secret); (A4, Secret); (A5, Secret) ].
+
+Definition fnRec : @CFGVerifierContract fnCtx :=
+  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+    nest_instrs 10 fn_regs (secLeakvar "r" ∗ fn_pre)%asn fn_post.
+Definition fnBlk : BlkAnnot := {| blk_ctx := fnCtx ; blk_contract := fnRec |}.
+
+(* 0 (li t0, 0): seed x's DONE array (empty, address bound by the loop's
+   angelic entry); 1 (outer): the outer loop, a BLOCK; 15 (ret): x's done
+   array flipped forward (value rev xd) and joined with its emptied rest
+   (value rev xd ++ xr = xv) -- RsaSpikeSub's hand-back *)
+Definition fn_annot_with (ob : option BlkAnnot) : list AnnotInstr :=
+  List.map (fun '(i, ins) =>
+              {| ai_ghost_before :=
+                   if Nat.eqb i 15 then [ cl (clem_arrv_flip 4 (-4) "xd")
+                                        ; cl (clem_arrv_join 4 4 "xd" "xv" "xv") ]
+                   else nil
+               ; ai_instr := ins
+               ; ai_ghost_after := if Nat.eqb i 0 then [ cl (clem_arrv_empty 4 (-4) "xd") ] else nil
+               ; ai_block := if Nat.eqb i 1 then ob else None |})
+    (List.combine (List.seq 0 (length nest_instrs)) nest_instrs).
+Definition fn_annot : list AnnotInstr := fn_annot_with (Some outBlk).
+
+Lemma valid_fn : cfg_vc_loop fnRec fn_annot.
 Proof. Time solve_mb_vc. Qed.
