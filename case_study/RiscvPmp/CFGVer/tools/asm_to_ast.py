@@ -433,8 +433,8 @@ def render(canon, name, drop_ret, functions=None, aliases=False):
     lines.append("   Number Notation and fail to elaborate. *)")
     lines.append("")
     if aliases:
-        # use Tables.v's names instead of defining our own (S4..S11 are not
-        # there yet: add them to Tables.v when a listing needs them)
+        # use Tables.v's names instead of defining our own (all of
+        # S0..S11 are there since 2026-11-04)
         canon = [({k: (tables_alias(v) if k in ('rd', 'rs1', 'rs2') else v)
                    for k, v in instr.items()}, c) for instr, c in canon]
     else:

@@ -145,6 +145,16 @@ Open Scope list_scope.
   Definition S1 : gpr := exist _ x9 eq_refl.
   Definition S2 : gpr := exist _ x18 eq_refl.
   Definition S3 : gpr := exist _ x19 eq_refl.
+  (* S4..S11 added 2026-11-04 for BearSSL's br_i31_montymul (PLAN-rsa 3b),
+     which uses every callee-saved register. *)
+  Definition S4 : gpr := exist _ x20 eq_refl.
+  Definition S5 : gpr := exist _ x21 eq_refl.
+  Definition S6 : gpr := exist _ x22 eq_refl.
+  Definition S7 : gpr := exist _ x23 eq_refl.
+  Definition S8 : gpr := exist _ x24 eq_refl.
+  Definition S9 : gpr := exist _ x25 eq_refl.
+  Definition S10 : gpr := exist _ x26 eq_refl.
+  Definition S11 : gpr := exist _ x27 eq_refl.
 
   (* Convert a contiguous instruction list into the finite map the CFG
      verifier now consumes.  Instruction k of the list is placed at the
