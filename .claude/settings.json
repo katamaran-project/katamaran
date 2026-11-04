@@ -25,7 +25,22 @@
     "cfgver-rsolve": "name-only",
     "cfgver-wp2": "name-only",
     "cfgver-gen-contract-internals": "name-only",
-    "cfgver-endtoend-internals": "name-only"
+    "cfgver-endtoend-internals": "name-only",
+    "skill-routing-maintenance": "name-only",
+    "skill-usage-audit": "name-only",
+    "rocq-compile-oom": "name-only",
+    "cfgver-scaling-diagnostics": "name-only",
+    "dataviz": "name-only",
+    "claude-api": "name-only",
+    "code-review": "name-only",
+    "artifact-capabilities": "name-only",
+    "artifact-design": "name-only",
+    "artifact-diagramming": "name-only",
+    "schedule": "name-only",
+    "run": "name-only",
+    "plugin-authoring": "name-only",
+    "workflow-authoring": "name-only",
+    "fewer-permission-prompts": "name-only"
   },
   "hooks": {
     "PreToolUse": [

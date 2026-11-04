@@ -53,6 +53,9 @@ with `gen-contract` on top of `contracts` and `new-example` orchestrating all of
 Library skills (loaded from parents, rarely self-firing): `cfgver-rsolve`,
 `cfgver-wp2`, `cfgver-gen-contract-internals`, `cfgver-endtoend-internals`.
 References files (zero listing cost, reachable only via parent bodies):
+`cfgver/references/layering.md` (why the light/heavy file split and the
+per-program Result files exist, RSS measurements, dead ends -- read before
+changing which CFGVer file requires what);
 `cfgver/references/registers.md` (two-world register machinery, from
 cfgver-gen-contract-internals/cfgver-endtoend-internals); `cfgver/references/
 asm-vocabulary.md` (AST constructor field order, register aliases, and the
