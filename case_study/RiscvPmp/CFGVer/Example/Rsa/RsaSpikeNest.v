@@ -1,0 +1,125 @@
+(* ========================================================================= *)
+(* Example/Rsa/RsaSpikeNest.v -- PLAN-rsa.md Phase 3a, spike S3: a LOOP      *)
+(* BLOCK INSIDE A LOOP BODY.  LIGHT half (VCs only; the blocks' validity,   *)
+(* which needs GenCompose, is in RsaSpikeNestValid.v).                      *)
+(*                                                                           *)
+(* A hand-authored toy with montymul's nesting (PLAN-rsa HANDOFF 3a): an     *)
+(* inner loop over the whole of d, an outer cursor over x, and a secret     *)
+(* value x[u] read in the outer body and used in the inner loop.            *)
+(*                                                                           *)
+(*   a0 = d (len words, secret), a1 = x (len words, secret), a2 = len        *)
+(*   (public), ra = return address.  Register choice (free in the plan):     *)
+(*   u = t0, xu = t1, inner cursor = a3, v = a4, temporary = a5.             *)
+(*                                                                           *)
+(*    0          li   t0, 0                                                  *)
+(*    4  outer:  beq  t0, a2, done      OUTER loop head                      *)
+(*    8          lw   t1, 0(a1)         xu = x[u]                            *)
+(*   12          mv   a3, a0                                                 *)
+(*   16          li   a4, 0                                                  *)
+(*   20  inner:  beq  a4, a2, idone     INNER loop head                      *)
+(*   24          lw   a5, 0(a3)                                              *)
+(*   28          add  a5, a5, t1                                             *)
+(*   32          sw   a5, 0(a3)                                              *)
+(*   36          addi a3, a3, 4                                              *)
+(*   40          addi a4, a4, 1                                              *)
+(*   44          j    inner                                                  *)
+(*   48  idone:  addi a1, a1, 4                                              *)
+(*   52          addi t0, t0, 1                                              *)
+(*   56          j    outer                                                  *)
+(*   60  done:   ret                                                         *)
+(*                                                                           *)
+(* Three VCs, innermost first: the inner loop (a loop VC), the outer loop   *)
+(* (a loop VC whose body carries the inner loop as a BLOCK at `inner`), the *)
+(* function (entry -> the outer loop as a block -> ret, exit the return     *)
+(* address).  Framing rule (PLAN-arrv D13): x is only read, so its value xv *)
+(* is NAMED and comes back unchanged; d is overwritten with secret data, so *)
+(* its new values are existential; t1 keeps its named value xu across the   *)
+(* inner block.                                                             *)
+(* ========================================================================= *)
+From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+
+Definition nest_instrs : list AST :=
+  [ ITYPE (bv.of_Z 0) X0 T0 RISCV_ADDI          (*  0: li   t0, 0 *)
+  ; BTYPE (bv.of_Z 56) A2 T0 RISCV_BEQ          (*  4: beq  t0, a2, done (60) *)
+  ; LOAD (bv.of_Z 0) A1 T1 false WORD           (*  8: lw   t1, 0(a1) *)
+  ; ITYPE (bv.of_Z 0) A0 A3 RISCV_ADDI          (* 12: mv   a3, a0 *)
+  ; ITYPE (bv.of_Z 0) X0 A4 RISCV_ADDI          (* 16: li   a4, 0 *)
+  ; BTYPE (bv.of_Z 28) A2 A4 RISCV_BEQ          (* 20: beq  a4, a2, idone (48) *)
+  ; LOAD (bv.of_Z 0) A3 A5 false WORD           (* 24: lw   a5, 0(a3) *)
+  ; RTYPE T1 A5 A5 RISCV_ADD                    (* 28: add  a5, a5, t1 *)
+  ; STORE (bv.of_Z 0) A5 A3 WORD                (* 32: sw   a5, 0(a3) *)
+  ; ITYPE (bv.of_Z 4) A3 A3 RISCV_ADDI          (* 36: addi a3, a3, 4 *)
+  ; ITYPE (bv.of_Z 1) A4 A4 RISCV_ADDI          (* 40: addi a4, a4, 1 *)
+  ; RISCV_JAL (bv.of_Z (-24)) X0                (* 44: j    inner (20) *)
+  ; ITYPE (bv.of_Z 4) A1 A1 RISCV_ADDI          (* 48: addi a1, a1, 4 *)
+  ; ITYPE (bv.of_Z 1) T0 T0 RISCV_ADDI          (* 52: addi t0, t0, 1 *)
+  ; RISCV_JAL (bv.of_Z (-52)) X0                (* 56: j    outer (4) *)
+  ; RISCV_JALR (bv.of_Z 0) X1 X0                (* 60: ret *)
+  ].
+
+(* the outer loop: instructions 1..14 (+4..+56), exit +56 (done) *)
+Definition outer_instrs : list AST := List.firstn 14 (List.skipn 1 nest_instrs).
+(* the inner loop: instructions 5..11 (+20..+44), exit +28 (idone) *)
+Definition inner_instrs : list AST := List.firstn 7 (List.skipn 5 nest_instrs).
+
+(* a + 4 * n: one past the last word *)
+Definition t_end4 {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
+  term_binop bop.bvadd a (term_binop bop.bvmul (term_val ty_xlenbits (bv.of_N 4)) n).
+Definition t_addz {Σ} (a : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
+  term_binop bop.bvadd a (term_val ty_xlenbits (bv.of_Z z)).
+(* x's value, as done and rest: rev xd ++ xr (MuladdParamLoopN's ln_mval) *)
+Definition t_xval {Σ} (xd xr : Term Σ (clemv_ty 4)) : Term Σ (clemv_ty 4) :=
+  term_binop bop.append (term_unop uop.rev xd) xr.
+
+Definition cl (k : CLem) : Annot := AnnotCLemma k.
+
+(* ------------------------------------------------------------------------ *)
+(* 1. THE INNER LOOP                                                        *)
+(* ------------------------------------------------------------------------ *)
+(* q: its code base; d, f: d's start and end; n: the length; xu: the value  *)
+(* t1 holds (secret, named, unchanged).  d as DONE ++ REST at the cursor r *)
+(* (both tag "dv", RsaMemset's shape), k done, c to go, n = k + c.          *)
+Definition inCtx : LCtx :=
+  ["q"∷ty_xlenbits; "d"∷ty_xlenbits; "f"∷ty_xlenbits; "n"∷ty_xlenbits; "xu"∷ty_xlenbits].
+
+Definition in_state {Σ} (d f n xu k c r : Term Σ ty_xlenbits)
+    (done rest : Term Σ (clemv_ty 4)) : Assertion Σ :=
+  ( clem_arrv_angelic 4 4 "dv" d k r done ∗ clem_arrv_angelic 4 4 "dv" r c f rest
+    ∗ A3 ↦ᵣ r ∗ A4 ↦ᵣ k ∗ A2 ↦ᵣ n ∗ T1 ↦ᵣ xu )%asn.
+
+Definition in_inv : Assertion (inCtx ▻ "a"∷ty_xlenbits) :=
+  ( asn.exist "k" ty_xlenbits (asn.exist "c" ty_xlenbits (asn.exist "r" ty_xlenbits
+    (asn.exist "done" (clemv_ty 4) (asn.exist "rest" (clemv_ty 4)
+      ( in_state (term_var "d") (term_var "f") (term_var "n") (term_var "xu")
+          (term_var "k") (term_var "c") (term_var "r") (term_var "done") (term_var "rest")
+        ∗ asn.formula (formula_propeq (term_var "n")
+            (term_binop bop.bvadd (term_var "k") (term_var "c")))
+        ∗ secLeakvar "k" ∗ secLeakvar "c" ∗ secLeakvar "r")))))
+    ∗ secLeakvar "n"
+    ∗ asn.exist "t" ty_xlenbits (A5 ↦ᵣ term_var "t") )%asn.
+
+(* at the exit: all n done, nothing to go, t1 still xu *)
+Definition in_post : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( asn.exist "r" ty_xlenbits (asn.exist "done" (clemv_ty 4) (asn.exist "rest" (clemv_ty 4)
+      (in_state (term_var "d") (term_var "f") (term_var "n") (term_var "xu")
+         (term_var "n") (term_val ty_xlenbits bv.zero) (term_var "r")
+         (term_var "done") (term_var "rest"))))
+    ∗ asn.exist "t" ty_xlenbits (A5 ↦ᵣ term_var "t") )%asn.
+
+Definition inRec : @CFGVerifierContract inCtx :=
+  gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 [] in_inv in_post.
+Definition inBlk : BlkAnnot := {| blk_ctx := inCtx ; blk_contract := inRec |}.
+
+(* the load takes d's next cell from REST, the store's cell goes to DONE *)
+Definition in_annot : list AnnotInstr :=
+  List.map (fun '(i, ins) =>
+              {| ai_ghost_before := if Nat.eqb i 1 then [ cl (clem_arrv_take_first 4 4 "dv") ] else nil
+               ; ai_instr := ins
+               ; ai_ghost_after := if Nat.eqb i 3 then [ cl (clem_arrv_add_last 4 4 "dv") ] else nil
+               ; ai_block := None |})
+    (List.combine (List.seq 0 (length inner_instrs)) inner_instrs).
+
+Lemma valid_in_loop : cfg_vc_loop inRec in_annot.
+Proof. Time solve_mb_vc. Qed.

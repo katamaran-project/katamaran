@@ -94,6 +94,23 @@ choice between alternatives. Set `NEEDS-EMIEL` in `.claude/HANDOFF` for those.
 **Check (phase-check).** The new file full; anything else touched full, plus
 its users. No closure rebuild.
 
+**PROGRESS (phase-worker, 2026-11-04) — read this first when resuming.**
+File `Example/Rsa/RsaSpikeNest.v` (in `_CoqProject` after `RsaCcopyGate.v`).
+Registers: u = T0, xu = T1, inner cursor = A3, v = A4, temp = A5 (16 instrs,
+outer = instrs 1..14 exit +56, inner = instrs 5..11 exit +28, `ret` at 15).
+- [x] inner loop VC `valid_in_loop` GREEN (0.54 s): d as done ++ rest (tag
+  "dv", RsaMemset shape), k done / c to go with `n = k + c`, `T1 ↦ xu` in inv
+  and post; post fixes c = 0 and k = n.
+- [ ] outer loop VC (inner block at outer index 4; `empty_at 4 4 "dv" "dv"`
+  after `li a4,0`; `empty_elim 4 4 "dv"` before `addi a1`; x read with
+  `take_first 4 4 "xv"` / `add_first 4 (-4) "xd"`, value `xv = rev xd ++ xr`).
+- [ ] function VC (seed `clem_arrv_empty 4 (-4) "xd"` after `li t0`; flip +
+  join before `ret`, as RsaSpikeSub's hand-back).
+- [ ] negative controls; [ ] blkValid in a HEAVY companion
+  `RsaSpikeNestValid.v` (GenCompose is heavy and `Example/*` light files must
+  not require it; precedent RsaCcopyGateResult.v:72-117, `blkValid_of_loop_seg`
+  with `MkBlkAnnotV _ <inner validity>` in LV).
+
 **On DONE**, the next phase is 3b (montymul's two inner loops as loop
 contracts, using the in-place shift `d[v] := f(d[v+1])` — precedent: memmove
 case (b) in `RsaMemmove.v`).
