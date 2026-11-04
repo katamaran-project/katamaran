@@ -57,7 +57,7 @@ needing the bound at all. Pre-existing instance of the same idiom:
 `relval_fetch_lower` in `RiscvPmp/CFGVer/Contracts.v` (`cbn; unfold bv.unsigned;
 lia`). Cost of not knowing this, measured 2026-07-28: two full 5-minute
 `Symbolic/Solver.v` compiles. Iterate such tactic fixes in rocq-mcp **preamble
-mode** instead (~30 ms) — see the Tooling-gotchas block in the root `CLAUDE.md`.
+mode** instead (~30 ms) — see `rocq-implementation` §1 (the rocq-mcp gotchas).
 
 ### `Cannot find witness` from a constant that normalised on ONE side only
 

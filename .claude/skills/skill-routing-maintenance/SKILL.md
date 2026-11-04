@@ -190,7 +190,7 @@ So before spending judges, classify:
 | symptom | is it routing? | fix |
 |---|---|---|
 | Wrong skill won, or nothing matched, and the listing plausibly explains why | **yes** — but see "prefer a gate" below before assuming words are the deliverable | eval entry always; then a **gate** if the task has a gateable proxy, and a targeted blurb clause (step 4) only if it does not |
-| Right skill was identified — a loaded parent named it, or the match was obvious — and it still wasn't loaded | **no, follow-through** | a HOOK. See CLAUDE.md's three tiers: advisory (`skill-nudge.sh`, assume it does nothing), **deny** (`skill-path-guard.sh` — path/command → required skill, session-scoped markers), **inject** (`rocq-error-injector.sh` — error string → skill name, needs no cooperation at all and is the strongest available) |
+| Right skill was identified — a loaded parent named it, or the match was obvious — and it still wasn't loaded | **no, follow-through** | a HOOK. See `.claude/hooks/README.md`'s three tiers: advisory (`skill-nudge.sh`, assume it does nothing), **deny** (`skill-path-guard.sh` — path/command → required skill, session-scoped markers), **inject** (`rocq-error-injector.sh` — error string → skill name, needs no cooperation at all and is the strongest available) |
 | The skill is `name-only` | **no** | parent's routing table, or a gate. Judges cannot see its blurb |
 
 Two data points now say advisory routing alone under-delivers: the 2026-07-28
