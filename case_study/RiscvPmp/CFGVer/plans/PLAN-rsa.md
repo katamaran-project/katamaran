@@ -57,12 +57,19 @@ over `x`, a secret value read in the outer body and used in the inner loop.
 
 **Deliverables (new file `Example/Rsa/RsaSpikeNest.v`, add to `_CoqProject`
 next to the other Rsa spikes).**
-1. INNER loop contract + its loop VC (`cfg_vc_loop`), arrays as tagged `arrv`
-   with values ∃ / secret (no functional correctness, §1.3.1).
+1. INNER loop contract + its loop VC (`cfg_vc_loop`), arrays as tagged `arrv`.
+   No functional correctness (§1.3.1), BUT Emiel's framing rule (2026-10-22,
+   PLAN-arrv D13): a contract must not erase what it does not need, so values
+   are NAMED wherever they are not overwritten. Here: `x` is read-only — its
+   value is a named contract variable, unchanged in every post (track it across
+   the cursor as `MuladdParamLoopN.v` does, `VM = rev dM ++ rM`); `d` is
+   overwritten with computed secret data, so ITS new values may be ∃ (memset's
+   D5 post). The register `t1` (`xu`) keeps its named value across the inner
+   block.
 2. OUTER loop contract whose annotation list carries the inner loop as a
    BLOCK at `inner`; its loop VC green. Outer invariant: `x` split done/rest
-   at the cursor (memcpy's source pattern), `d` whole with ∃ secret values,
-   `u`, `len` public.
+   at the cursor with its value named, `d` whole with ∃ values, `u`, `len`
+   public.
 3. Function contract (entry → outer loop as a block → `ret`), as in
    `RsaMemset.v` / `RsaMemcpy.v`; its VC green.
 4. `blkValid` of the outer loop via `blkValid_of_loop_contract` with the inner
