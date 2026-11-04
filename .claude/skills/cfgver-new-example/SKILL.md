@@ -1,22 +1,13 @@
 ---
 name: cfgver-new-example
 description: >
-  The step-by-step recipe for verifying a NEW example program end-to-end in
-  Katamaran CFGVer — the most common CFGVer task. Covers BOTH translating real
-  compiled assembly into a list AST via asm_to_ast.py AND hand-authoring a
-  synthetic program/loop from scratch when there's no real source to translate
-  (e.g. a small-N feasibility spike toward a bigger not-yet-attempted example,
-  such as a loop a real compiler would just fully unroll at that trip count) —
-  choosing the exit address / fuel, building the contract with
-  gen_contract, discharging the VC, and the gen_contract_noninterferent_param end
-  lemma. Trigger on "verify this program", "add a new example", "prove X
-  noninterferent", "write/design a small-N or synthetic version of X first",
-  "add a loop that does Y" — including terse follow-ups that refer back to code
-  discussed/compiled earlier in the conversation rather than restating it
-  ("prove non-interference for this version"), even when bundled with an
-  unrelated side-task (e.g. "...and update the TODO"). NOT for the individual
-  layers' details (each step links its skill) and NOT for merely inspecting an
-  already-proven lemma (e.g. running Print Assumptions on it — no skill needed).
+  Recipe for verifying a NEW program end to end in Katamaran CFGVer (the most
+  common task): asm_to_ast.py from compiled assembly OR a hand-authored
+  synthetic program/loop (e.g. a small-N spike), exit and fuel, contract via
+  gen_contract, VC, end lemma. Trigger on "verify this program", "add an
+  example", "prove X noninterferent", "write a synthetic version first", "add a
+  loop that does Y", including terse follow-ups about code discussed earlier.
+  NOT for one layer's details, or merely inspecting a proven lemma.
 ---
 
 # Recipe: verifying a new example program end-to-end

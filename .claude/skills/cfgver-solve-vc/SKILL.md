@@ -1,20 +1,13 @@
 ---
 name: cfgver-solve-vc
 description: >
-  Discharging Katamaran CFGVer verification conditions — the vm_compute + solve_vc
-  pattern, its residuals, and its failure modes. Use when proving a
-  valid_<prog>_cfg_contract / ValidCFGVerifierContract goal, when solve_vc leaves a
-  residual (VerificationConditionWithErasure …), when the VC reduces to a bare False,
-  when vm_compute on a VC hangs/diverges, or when a `secLeak` GOAL (not hypothesis)
-  is left open after an sltu/comparison instruction on private data (e.g. a
-  borrow-chain subtraction). Covers the residual→tactic table,
-  DebugCFGVerifierContract for inspecting a failing VC, the tight-fuel False, the
-  symbolic-bv.of_N divergence, and the comparison-on-private-data gap. This skill
-  is the CFGVer OPERATIONAL side (discharging / inspecting / debugging the resulting
-  VC); for the framework-level REASON a comparison on secret (NonSyncVal) data forces
-  the goal to False or leaves a secLeak open in the first place — the noninterference
-  value-model wall, not a fuel/residual issue — see `secret-data-walls`. NOT for
-  building the contract itself (cfgver-contracts / cfgver-gen-contract).
+  Discharging Katamaran CFGVer verification conditions: the vm_compute +
+  solve_vc pattern, residuals (VerificationConditionWithErasure …) and their
+  tactics, DebugCFGVerifierContract, a VC reducing to bare False (tight fuel),
+  vm_compute diverging (symbolic bv.of_N), a `secLeak` GOAL left open after a
+  comparison on private data. Operational side only; the framework reason
+  secret data gives False is `secret-data-walls`. NOT for building the contract
+  (cfgver-contracts / cfgver-gen-contract).
 ---
 
 # Discharging CFGVer VCs (`vm_compute. solve_vc.`)

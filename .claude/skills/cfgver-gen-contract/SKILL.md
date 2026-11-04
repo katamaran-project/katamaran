@@ -1,28 +1,14 @@
 ---
 name: cfgver-gen-contract
 description: >
-  User guide for gen_contract — Katamaran CFGVer's contract GENERATOR — and its
-  symbolic/parametric-base variants gen_contract_param / gen_contract_rel. Use
-  when specifying a program via spec lists: reg_spec (RegIdx * is_public *
-  option value), mem_full_spec (address * is_public * option value), the
-  base-relative param_val/reg_spec_rel/mem_spec_rel vocabulary (PVBaseOff k =
-  base+k), public/private/pinned semantics, the single fall-through exit (a program
-  exiting elsewhere is a segment), the 5-argument gen_contract call, and the side
-  premises of gen_contract_noninterferent(_param/_rel) (NoDup, data-address layout,
-  length bound, base bound, the VC). ALSO use when MIGRATING an existing
-  concrete-base example/contract to a parametric (∀ init_addr) base, or planning
-  that migration across several examples — this is the gen_contract_param/_rel
-  recipe, not a from-scratch design question. Trigger on the "discharge
-  valid_contract FIRST, not last" bullet-ordering gotcha too: a
-  gen_contract_noninterferent(_param/_rel) proof whose Qed hangs, fails with
-  "Attempt to save an incomplete proof (there are remaining open goals)", or
-  behaves differently depending on which imports are in scope — a wrong-
-  unification bug easily mistaken for an environment/memory problem (see
-  rocq-compile-oom for that angle, but this skill has the actual fix). The
-  interface is spec lists only — no assertions. NOT for hand-writing contract
-  assertions or secLeakvar (cfgver-contracts), the generator's internal machinery
-  (cfgver-gen-contract-internals), or proof-time Iris memory resources
-  (cfgver-memory).
+  User guide for gen_contract and its parametric-base variants
+  gen_contract_param / gen_contract_rel: spec lists (reg_spec, mem_full_spec,
+  param_val / PVBaseOff, public/private/pinned), the single fall-through exit,
+  the side premises of gen_contract_noninterferent(_param/_rel); migrating a
+  concrete-base example to a parametric base; the "discharge valid_contract
+  FIRST" gotcha (Qed hangs / "remaining open goals"). NOT for hand-written
+  assertions or secLeakvar (cfgver-contracts), generator internals, or Iris
+  memory resources (cfgver-memory).
 ---
 
 # Specifying a program with `gen_contract`

@@ -1,30 +1,15 @@
 ---
 name: rocq-implementation
 description: >
-  Entry point for WRITING, REPAIRING, or UNDERSTANDING an actual Rocq/Coq proof
-  in this repo — the tactic-and-internals level, as opposed to deciding what to
-  prove. Load this BEFORE the first attempt whenever you are about to hand-write
-  a proof body, fix a tactic that just failed with a Coq error (lia "Cannot find
-  witness", "Wrong bullet", rewrite/set "found no subterm", "No applicable
-  tactic"), hit ANY Iris / separation-logic proof-mode failure (iApply, iExact,
-  iFrame, iMod, iDestruct, iIntros; wands, separating conjunction, fancy
-  updates, persistent-vs-spatial), pick tactics for a bitvector / gmap /
-  relational (SyncVal-NonSyncVal) goal, add a peval or solver case, or iterate
-  on a proof body at all. Load it EQUALLY for the reference questions that come
-  up mid-proof: what a value or constructor sitting in your hypothesis actually
-  denotes (e.g. `NonSyncVal vl vr`), what a core framework definition or
-  combinator does, or WHERE a framework lemma lives and how it is proved — the
-  material answering those is held in the tier-2 library skills this skill
-  routes to, which are listed WITHOUT descriptions and are reachable only from
-  here, so nothing else will surface them. Prefer loading this even for a proof
-  that looks routine: the traps it routes to are ones you cannot recognise from
-  the goal alone, and each has already cost this project multiple full compiles.
-  NOT for choosing WHAT to verify or building a contract (cfgver-new-example,
-  cfgver-contracts, cfgver-gen-contract), NOT for discharging a CFGVer
-  verification condition (cfgver-solve-vc), NOT for why secret data collapses a
-  VC to False (secret-data-walls), and NOT for a compile that is slow, hanging,
-  or silently killed (rocq-timeout-triage, then rocq-compile-oom) — those are
-  peers, not children, and should fire on their own.
+  Entry point for WRITING, REPAIRING or UNDERSTANDING a Rocq proof script in
+  this repo — load BEFORE the first attempt: proof bodies, a failed tactic (lia
+  "Cannot find witness", "Wrong bullet", "found no subterm"), any Iris
+  proof-mode failure (iApply, iFrame, iMod…), bv/gmap/relational goals, a new
+  peval or solver case, mid-proof reference questions (what `NonSyncVal vl vr`
+  means, where a framework lemma lives). Sole route to the name-only tier-2
+  skills. NOT for what to verify (cfgver-new-example), VC discharge
+  (cfgver-solve-vc), secret-data False (secret-data-walls), or slow/killed
+  compiles (rocq-timeout-triage).
 ---
 
 # Writing and repairing Rocq proofs in this repo

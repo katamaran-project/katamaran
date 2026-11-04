@@ -1,29 +1,13 @@
 ---
 name: cfgver-executor
 description: >
-  Katamaran CFGVer symbolic executor & verification condition — the decision layer.
-  Use when reading or writing the symbolic side of the CFG verifier: sexec_cfg_addr
-  (symbolic executor over a term-keyed instruction table), the exit test at each step
-  (stop iff the pc is the contract's single exit term), why execution errors on a pc that matches no table key
-  (lookup_instr/is_exit fail), ptsto_instrs / ptsto_instrs_lookup (instruction-memory
-  ownership, still gmap-based on the concrete side), and scfg_verification_condition
-  (how the VC is built and called). ALSO use when a backward-branch loop example's
-  vm_compute cost scales badly as its trip count is raised — it never terminates, or
-  a SMALLER trip count on the same loop shape compiled fine. Two suspects were ruled
-  out in turn: symbolic TERM DUPLICATION (the loop body rebuilding a register from
-  k ≥ 2 copies of its own previous value) is real but measured NOT dominant, and the
-  LIVE LOGIC-VARIABLE CONTEXT (two demonic variables per instruction step) was fixed
-  to zero growth without changing the slope. The actual driver was a LEAKED HEAP
-  CHUNK (encodes_instr, duplicable and never removed on consume, so the heap grows
-  one chunk per step) — now fixed by the landed chunk GC (PLAN-chunk-gc.md), which
-  collapses the quadratic term to ≈0. This is a structural scaling property of the
-  executor, NOT branch forking and not a
-  fuel/timeout/spec-size problem to tune around. Contrast: a
-  SINGLE vm_compute call that DOES finish and solve_vc then leaves a bare False (fuel
-  merely too tight, not a trip-count scaling blowup) stays cfgver-solve-vc's
-  territory, not this. NOT for the concrete mirror executor cexec_cfg_addr or
-  rsolve/relational proofs (cfgver-refinement), and NOT for the VC-to-leakage chain
-  (cfgver-soundness).
+  Katamaran CFGVer symbolic executor and VC construction: sexec_cfg_addr over
+  the term-keyed instruction table, the per-step exit test, errors on a pc that
+  matches no table key, ptsto_instrs, scfg_verification_condition; also why
+  backward-branch loop VCs once scaled badly with trip count (a leaked
+  encodes_instr chunk, fixed by chunk GC). NOT for a VC that finishes but
+  leaves False (cfgver-solve-vc), the concrete mirror / rsolve
+  (cfgver-refinement), or the soundness chain (cfgver-soundness).
 ---
 
 # CFGVer symbolic executor & VC

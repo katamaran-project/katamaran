@@ -1,30 +1,13 @@
 ---
 name: rocq-timeout-triage
 description: >
-  How to triage a Rocq/Coq compile or proof step that is taking way longer than
-  expected or has hit an actual timeout, BEFORE deciding what it means or how to
-  fix it. Use whenever a `vm_compute`/`Qed`/tactic call is running far past its
-  own history, `rocq_compile_file` reports "still running... moved to
-  background" for something that used to be fast, or a compile is approaching
-  or hitting its timeout ceiling. This is the entry point for that whole class
-  of symptom — it triages BETWEEN the specific known causes rather than
-  guessing: was the process actually killed (→ rocq-compile-oom, an
-  out-of-memory/resource problem, NOT this skill's territory) or is it still
-  running and just slow (this skill covers the general "figure out why, cheaply,
-  before waiting longer or increasing the timeout" workflow, including
-  recognizing the CFGVer backward-branch-loop scaling blowup — see
-  cfgver-executor / core-executor-internals — as one specific already-diagnosed
-  cause, whose mechanism was corrected 2026-07-29). ALSO use for HOW TO MEASURE
-  a Rocq performance question at all, before trusting any number: timings that
-  disagree between runs of an identical file, or whose growth curve changes
-  SHAPE between runs; several heavy `Time Eval vm_compute` commands in one file
-  contaminating each other; one stage of a pipeline appearing slower than the
-  whole pipeline over it; and designing an ablation that isolates a suspected
-  cost without silently changing the proof term underneath you. NOT for a
-  compile that is simply still in progress and has NOT yet
-  exceeded its own normal history (that's routine async behavior, no
-  investigation needed) and NOT for an actual Coq error message (rocq-pitfalls
-  or the specific proof-layer skill).
+  Triage a Rocq compile / vm_compute / Qed / tactic that runs far past its own
+  history, reports "still running... moved to background", or hits a timeout,
+  BEFORE waiting longer: killed (→ rocq-compile-oom) vs still running and slow
+  (find why cheaply, incl. the CFGVer loop-scaling blowup). Also HOW TO MEASURE
+  a Rocq performance question (run-to-run disagreement, contaminating
+  vm_computes, one-factor ablations). NOT for a compile still within its normal
+  time, or a Coq error message.
 ---
 
 # Triaging a slow or timed-out compile
