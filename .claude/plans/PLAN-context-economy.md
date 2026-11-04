@@ -6,9 +6,12 @@ Status 2026-11-03: Phase 0 DONE (`5b5abc52`, idle-resume guard). Phase 1 DONE
 live checks passed 2026-11-03, `52baf302`). Phase 2b BUILT OFFLINE (runner +
 coordinator prompt + NEEDS-EMIEL field, 18+14 tests). Smoke tests 2026-11-04
 DONE (`-p` waits for a background agent; agents need `permissionMode: auto`,
-now set — see Phase 2b "Smoke tests"). **Next: Phase 2b benchmark, one real
-`claude -p` run, on PLAN-rsa Phase 3 spike S3 (Emiel, 2026-11-03) once its
-handoff is rewritten.**
+now set — see Phase 2b "Smoke tests"). First real phase PLAN-rsa 3a DONE with
+the interactive session as coordinator (`04b96ae8`). 2026-11-04 (D18): the
+hand-rolled `phase-runner.sh` is REPLACED by the saved Workflow
+`.claude/workflows/phase-chain.js`. Usage explainer: `.claude/PHASE-WORK.md`.
+**Next: one `phase-chain` run with `{maxPhases: 1}` on a real phase, measured;
+then Phase 3.**
 
 ## Why (measured, October 2026 transcripts: 31 sessions, 6,536 requests)
 
@@ -86,11 +89,30 @@ handoff is rewritten.**
   does the phase itself. Restart threshold: the worker's first `crossed 450k`
   line, and only if HEAD moved since that worker started. Otherwise the run ends
   as STUCK. The threshold is **Claude's pick**, not Emiel's.
-- D16 `/handoff` STAYS user-invoked (Emiel, 2026-11-03). He first chose to make it
+- D16 `/handoff` STAYS user-invoked (Emiel, 2026-11-03). Emiel first chose to make it
   model-invocable. Once D15 meant the worker writes the handoff itself
-  (handoff steps 2–5), that would no longer help the runner, and he reversed it.
+  (handoff steps 2–5), that would no longer help the runner, and Emiel reversed it.
 - D17 The `claude -p` benchmark runs on a REAL plan phase (Emiel, 2026-11-03), not
   a dummy. Which phase is still open (see Handoff).
+- D18 Use built-in or community tooling where it exists (Emiel, 2026-11-04,
+  after Claude's survey). (a) The unattended chain is the saved Workflow
+  `.claude/workflows/phase-chain.js`, not `phase-runner.sh`, which was deleted
+  along with its coordinator prompt and tests. The coordinator is deterministic
+  JS with zero LLM context, and each `agent({agentType: 'phase-worker',
+  schema})` gets a fresh context. The script cannot read files, so the worker
+  returns `pointer_before`/`pointer_after`. The D13 stop rules are unchanged,
+  plus an optional `maxPhases` for benchmarks; offline test
+  `.claude/tools/phase-chain.test.js` passes 9/9. Lost: D15's mid-phase restart,
+  because a script cannot watch a running agent; the interactive coordinator
+  (way 2 in `PHASE-WORK.md`) keeps it. (b) Not adopted: the ralph loop plugin,
+  which re-feeds the SAME session, so context grows. (c) `ccusage` was NOT
+  checked: auto mode blocked `npx` as external code. It replaces
+  `transcript-usage.py` only if it covers `subagents/*.jsonl` and splits cache
+  reads from writes; Emiel to run `! npx -y ccusage@latest session --help`.
+  (d) Kept: the telemetry hook (the interactive coordinator's Monitor uses it),
+  `/handoff`, the announcer, `NEEDS-EMIEL`, the agents and the guards. The survey
+  found nothing equivalent; handoff is only a feature request,
+  anthropics/claude-code#11455.
 
   **D11 result.** `.claude/skills/handoff/SKILL.md` (user-invoked only,
   `disable-model-invocation: true`, like `reading-quiz`; made via skill-creator,
@@ -296,27 +318,20 @@ None open (answered 2026-11-03 as D8–D10).
 
 ## Handoff (for the next session)
 
-Start line: **Execute PLAN-context-economy Phase 2b**  (the benchmark step)
+Start line: **Execute PLAN-context-economy Phase 2b**  (the phase-chain benchmark)
 
-Read: the status line, D13 and D15–D17, and Phase 2b's "result so far". Nothing else.
+Read: the status line, D13, D18, and `.claude/PHASE-WORK.md`. Nothing else.
 
-Preconditions: none beyond this commit. The runner is started by Emiel from a
-terminal, not from inside a session.
+Preconditions: no other session editing this working tree (one editor per tree).
+`.claude/HANDOFF` names a real phase with a current Handoff section. As of
+2026-11-04 it points at PLAN-rsa Phase 3b.
 
-Open question, ask FIRST: **which real plan phase is the benchmark (D17)?** It
-must have a current Handoff section and a pointer-ready start line.
-
-Then, in order:
-1. Recommended, needs Emiel's OK: a ~1-minute Haiku smoke test of the main risk.
-   `claude -p --model haiku --output-format stream-json --verbose "spawn a
-   general-purpose agent (model haiku) that runs echo hi; wait for its result;
-   then reply DONE"`. Check that the stream contains the subagent's result
-   BEFORE the final `result` record. If `-p` does not wait, the coordinator design
-   (D15) needs a foreground mechanism before any Opus run.
-2. Write `.claude/HANDOFF` for the chosen phase. Emiel runs
-   `.claude/tools/phase-runner.sh --once`.
-3. Measure: `python3 -I .claude/tools/transcript-usage.py
-   ~/.claude/projects/-home-emiel-Documents-katamaran <session id from runs.tsv>`.
-   Check the coordinator's own context stayed small, and record auto mode,
-   rocq-mcp and hook loading as observed.
-4. Only then run the runner without `--once` (chaining), and move on to Phase 3.
+Steps:
+1. Emiel opts in: "run the phase-chain workflow with maxPhases 1".
+2. Afterwards check the workflow's return value, the worker's commits, the
+   pointer, and `permission_denials`. Risk: subagent writes under `.claude/` were
+   denied in the smoke tests, and the worker must rewrite `.claude/HANDOFF`.
+3. Measure the session with `transcript-usage.py` and compare it with PLAN-rsa 3a
+   (interactive coordinator, 225k worker tokens).
+4. Then Phase 3: turn `.claude/PHASE-WORK.md` into the `session-economy` skill via
+   `skill-creator`, with a gate.

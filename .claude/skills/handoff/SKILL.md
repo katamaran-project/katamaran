@@ -56,7 +56,7 @@ plan's status line + Handoff section alone, without asking anything?**
    ```
    <plan path> | Execute <PLAN-name> Phase <N> | <YYYY-MM-DD> <short commit> | NEEDS-EMIEL: <the question>
    ```
-   This field is the one thing that stops `.claude/tools/phase-runner.sh`.
+   This field is what stops the `phase-chain` workflow (`.claude/PHASE-WORK.md`).
    The announcer shows the question, and the next session asks it before
    starting. The question must also be written in the Handoff section, with
    enough context to be answered from there.
@@ -68,7 +68,7 @@ plan's status line + Handoff section alone, without asking anything?**
    session starts, so a `/clear` in the same process may not run the new hooks,
    including the announcer itself.
 
-**Headless runs** (`phase-runner.sh`): this skill stays user-invoked. A
+**Worker runs** (a coordinator's or `phase-chain`'s `phase-worker`): this skill stays user-invoked. A
 `phase-worker` instead reads this file and does steps 2–4 at every milestone,
 and step 5 (pointer, incl. `NEEDS-EMIEL`) at DONE or at a question-STUCK. It
 skips step 6, because nobody is there to read it.
