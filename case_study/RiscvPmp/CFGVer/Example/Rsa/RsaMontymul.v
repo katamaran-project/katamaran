@@ -32,6 +32,7 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.InvLint.
 
 (* the 4-unrolled loop .LBB0_5, 96 instructions, exit +384 *)
 Definition mmq_instrs : list AST :=
@@ -278,4 +279,111 @@ Definition mmt_annot : list AnnotInstr :=
     (List.combine (List.seq 0 (length mmt_instrs)) mmt_instrs).
 
 Lemma valid_mmt_loop : cfg_vc_loop mmtRec mmt_annot.
+Proof. Time solve_mb_vc. Qed.
+
+(* ------------------------------------------------------------------------ *)
+(* 2. THE 4-UNROLLED LOOP (.LBB0_5): four limbs per trip, while v < len4.   *)
+(*    t5 = v = k (limbs done; the counter), a1 = len4 = L4; s8, s9, t6 =    *)
+(*    &y/&m/&d[v+1] + 4.  c limbs to go, R = len - len4 (public) the tail   *)
+(*    loop's share: T = L4 + R.  Like the tail loop, the invariant's        *)
+(*    unknowns are the BARE counts c (rest arrays) and k (done arrays,      *)
+(*    t5), so the back edge's matching solves c' = c - 4, k' = k + 4; what  *)
+(*    a trip count would have carried is stated directly: R <u c (a trip    *)
+(*    is left) and unroll_cong 4 c R ((c - R) & 3 = 0), which together give *)
+(*    the 4 reads room.  (A first version counted trips j with c = 4j + R:  *)
+(*    j occurred only under *4, nothing instantiated the next j, and the VC *)
+(*    failed -- killed at 11 GB, 2026-11-05; see Example/InvLint.v.)       *)
+(*    Do-while, entered with R <u c.                                        *)
+(* ------------------------------------------------------------------------ *)
+Definition mmqCtx : LCtx := mmCtx ▻ "L4"∷ty_xlenbits ▻ "R"∷ty_xlenbits.
+
+Definition mmq_scratch {Σ} : Assertion Σ :=
+  ( asn.exist "w0" ty_xlenbits (T0 ↦ᵣ term_var "w0")
+    ∗ asn.exist "w8" ty_xlenbits (S0 ↦ᵣ term_var "w8")
+    ∗ asn.exist "w9" ty_xlenbits (S1 ↦ᵣ term_var "w9")
+    ∗ asn.exist "w27" ty_xlenbits (S11 ↦ᵣ term_var "w27")
+    ∗ asn.exist "w1" ty_xlenbits (X1 ↦ᵣ term_var "w1")
+    ∗ asn.exist "cy" ty_xlenbits (S10 ↦ᵣ term_var "cy") )%asn.
+
+Definition mmq_regs {Σ} (c k L4 eY eM eD xu fm : Term Σ ty_xlenbits) : Assertion Σ :=
+  ( S8 ↦ᵣ ln_back eY c 4 ∗ S9 ↦ᵣ ln_back eM c 4
+    ∗ T6 ↦ᵣ ln_back eD c 4 ∗ T5 ↦ᵣ k ∗ A1 ↦ᵣ L4
+    ∗ T3 ↦ᵣ xu ∗ T4 ↦ᵣ fm ∗ A3 ↦ᵣ mask31
+    ∗ A2 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1)) )%asn.
+
+Definition mmq_state {Σ} (c k : Term Σ ty_xlenbits) (eY eM eD yE mE dS T xu fm VY VM L4 : Term Σ _)
+    (yr yd mr md dd dw dr : Term Σ (clemv_ty 4)) : Assertion Σ :=
+  ( mm_arrays c k eY eM eD yE mE dS yr yd mr md dd dw dr
+    ∗ mmq_regs c k L4 eY eM eD xu fm
+    ∗ asn.formula (formula_propeq VY (t_val2 yd yr))
+    ∗ asn.formula (formula_propeq VM (t_val2 md mr))
+    ∗ mm_bounds c k T )%asn.
+
+Definition mmq_inv : Assertion (mmqCtx ▻ "a"∷ty_xlenbits) :=
+  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
+    (asn.exist "yr" (clemv_ty 4) (asn.exist "yd" (clemv_ty 4)
+    (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
+    (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
+      ( mmq_state (term_var "c") (term_var "k") (term_var "eY") (term_var "eM") (term_var "eD")
+          (term_var "yE") (term_var "mE") (term_var "dS") (term_var "T")
+          (term_var "xu") (term_var "fm") (term_var "VY") (term_var "VM")
+          (term_var "L4")
+          (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
+          (term_var "dd") (term_var "dw") (term_var "dr")
+        ∗ secLeakvar "c" ∗ secLeakvar "k"
+        ∗ asn.formula (formula_relop bop.bvult (term_var "R") (term_var "c"))
+        ∗ unroll_cong 4 (term_var "c") (term_var "R") )))))))))
+    ∗ secLeakvar "eY" ∗ secLeakvar "eM" ∗ secLeakvar "eD"
+    ∗ secLeakvar "L4" ∗ secLeakvar "R"
+    ∗ asn.formula (formula_relop bop.bvult (term_var "R") (term_val ty_xlenbits (bv.of_N 4)))
+    ∗ asn.formula (formula_propeq (term_var "T")
+        (term_binop bop.bvadd (term_var "L4") (term_var "R")))
+    ∗ mmq_scratch )%asn.
+
+(* at the exit: the tail loop's share is left, c = R (so k = L4) *)
+Definition mmq_post : Assertion (mmqCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
+    (asn.exist "yr" (clemv_ty 4) (asn.exist "yd" (clemv_ty 4)
+    (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
+    (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
+      ( mmq_state (term_var "c") (term_var "k") (term_var "eY") (term_var "eM") (term_var "eD")
+          (term_var "yE") (term_var "mE") (term_var "dS") (term_var "T")
+          (term_var "xu") (term_var "fm") (term_var "VY") (term_var "VM")
+          (term_var "L4")
+          (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
+          (term_var "dd") (term_var "dw") (term_var "dr")
+        ∗ asn.formula (formula_propeq (term_var "c") (term_var "R")) )))))))))
+    ∗ mmq_scratch )%asn.
+
+Definition mmqRec : @CFGVerifierContract mmqCtx :=
+  gen_seg_contract (term_var "q") (term_var "q") mmq_instrs 384 104 [] mmq_inv mmq_post.
+Definition mmqBlk : BlkAnnot := {| blk_ctx := mmqCtx ; blk_contract := mmqRec |}.
+
+(* the four steps of a trip: y loads 0 20 43 67, m loads 1 25 48 72,
+   d loads 2 23 46 70 (rest -> window), stores 19 42 66 91 (window -> done) *)
+Definition mmq_annot : list AnnotInstr :=
+  let isin i l := existsb (Nat.eqb i) l in
+  List.map (fun '(i, ins) =>
+              {| ai_ghost_before :=
+                   if isin i [0;20;43;67] then [ cl (clem_arrv_take_first 4 4 "yv") ]
+                   else if isin i [1;25;48;72] then [ cl (clem_arrv_take_first 4 4 "mv") ]
+                   else if isin i [2;23;46;70] then [ cl (clem_arrv_take_first 4 4 "dr") ]
+                   else if isin i [19;42;66;91] then [ cl (clem_arrv_take_first 4 4 "dw") ]
+                   else nil
+               ; ai_instr := ins
+               ; ai_ghost_after :=
+                   if isin i [0;20;43;67] then [ cl (clem_arrv_add_first 4 (-4) "yd") ]
+                   else if isin i [1;25;48;72] then [ cl (clem_arrv_add_first 4 (-4) "md") ]
+                   else if isin i [2;23;46;70] then [ cl (clem_arrv_add_last 4 4 "dw") ]
+                   else if isin i [19;42;66;91] then [ cl (clem_arrv_add_last 4 4 "dd") ]
+                   else nil
+               ; ai_block := None |})
+    (List.combine (List.seq 0 (length mmq_instrs)) mmq_instrs).
+
+(* every unknown of both loops' invariants and posts can be found by matching *)
+Example mm_lint :
+  (unbare_exists mmt_inv, unbare_exists mmt_post,
+   unbare_exists mmq_inv, unbare_exists mmq_post) = ([], [], [], []) := eq_refl.
+
+Lemma valid_mmq_loop : cfg_vc_loop mmqRec mmq_annot.
 Proof. Time solve_mb_vc. Qed.

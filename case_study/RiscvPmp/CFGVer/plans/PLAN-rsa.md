@@ -4,7 +4,9 @@ Status 2026-11-04: Phases 0–2 DONE; the migration onto RelVal-as-pair is DONE
 and merged (`2e7b0ead`, PLAN-relval-pair §12.7). Phase 3a (spike S3, a toy
 nested loop) DONE on `issue/rsa-montymul` (`RsaSpikeNest.v` +
 `RsaSpikeNestValid.v`; result under §4 Phase 3). **Phase 3b (montymul's two
-inner loops as loop contracts) is next.** Survey (§1), decisions (§2),
+inner loops as loop contracts) is next.** Update 2026-11-05: 3b's two
+inner loops are GREEN (`valid_mmt_loop` 30 s, `valid_mmq_loop` 361 s / 9.9 GB);
+negative controls and the 3c handoff remain. Survey (§1), decisions (§2),
 phases (§4), timing log (§5).
 
 ## HANDOFF (2026-11-04, after 3a) — Phase 3b: montymul's two inner loops
@@ -803,6 +805,11 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-10-30 | migration prep: duplicate-goal fix on `issue/relval-pair` (solve_vc + rv_leaf) | not stamped | ~17:40 | — | — | — | LoopI 34.96 -> 29.66 s user (KatamaranRel 28.67); matched probe 28.68 vs 28.76 s | ~70 (Contracts.v, MuladdParamClose.v) | 3 builds lost to traps | NOT stamped (a protocol miss); details PLAN-relval-pair §12.1 |
 | 2026-11-04 | Phase 3 planning (interactive): montymul listing read, reader survey of nesting support (55 s, 51k tokens), 2 decisions (toy spike first; runner executes), `.vo`s copied from the byte-identical relval-rsa worktree instead of a rebuild, branch `issue/rsa-montymul`, HANDOFF for 3a | 14:33:56 | ~14:41 | ~7 | ~1 (reader agent) | ~4 | — | plan only | 0 | ~2 min user (2 questions) |
 | 2026-11-04 | Phase 3a (phase-worker): handoff + skills, reader (blkValid uses, LoopN VM), templates, `RsaSpikeNest.v` (3 VCs, 4 controls), `RsaSpikeNestValid.v` (3 blkValid), bookkeeping | 14:50:41 | ~15:07 | ~16 | ~3 (reader ~1 min; builds 28.6 s + 19.5 s (failed: name clash) + 45.6 s; interactive VCs ~2 s; pet OOM ~0.5 min) | ~13 | valid_in_loop 3.69 s, valid_out_loop 1.15 s, valid_fn 0.09 s, twin 0.62 s; light file 23.2 s user / 4.9 GB; heavy file ~12 s user / 7.6 GB | RsaSpikeNest 322 (16 instrs hand-written), RsaSpikeNestValid 124 (~70 non-import) | 0 failed VCs; 2 vos (paren count), 1 build (name clash `in_inv`), 1 pet OOM, 1 guard denial (bookkeeping) | every VC green first try; no new lemma; no user time |
+| 2026-11-04 | Phase 3b: S4..S11 in Tables.v; tail loop `.LBB0_9` as a loop contract (d shifted via done + one-cell window + rest) | not stamped | ~16:30 | — | rebuild 298 s wall / 225 s user / 7.7 GB (Tables.v touched) | — | valid_mmt_loop 29.8 s; file 47.7 s user / 5.3 GB | ~120 (RsaMontymul.v, excl. instrs) | 0 | green FIRST try (`65eecb01`) |
+| 2026-11-04/05 | Phase 3b: 4-unrolled loop `.LBB0_5`, first invariant (trip count j, c = 4j + R): VC killed by the watchdog | not stamped | — | — | file killed at ~390 s / 11 GB | — | — | ~90 | 1 | assumed "VC too big"; it was not |
+| 2026-11-05 | Phase 3b: diagnosis, 6 probe runs (stage timing; prefixes 1–4 steps with trivial post; goal dumps; per-branch mb_search; hand witness; failing-leaf printer) | 12:12:14 | ~13:15 | ~63 | ~45 (probes 2–8 min each, ~9.5 GB) | ~18 | prefixes: vm+solve_vc 8 / 12 / 32 / 70 s (≈ quadratic within a trip); full: vm_compute 40.5 s, solve_vc 54.3 s | probes only (ZZMmq*.v, untracked) | 3 harness bugs (`Time (all:)` syntax; `idtac` prints with 0 goals → a wrong "unprovable leaf" claim, retracted; preprocessing on goal 1 only) | ROOT CAUSE: j occurs only under ×4/×16, so the back edge never instantiates the next j; every leaf with ?j fails after all closers (slow). Not size. |
+| 2026-11-05 | general fix: `bv_lin` reads any ones-mask (`rw_land_ones`, 3 regression examples), `unroll_cong` (MuladdParamLoopN), lint `unbare_exists` (Example/InvLint.v), rule in cfgver-contracts | ~13:15 | ~13:35 | ~20 | ~2 (chain build 94 s / 5.3 GB) | ~18 | tail VC unchanged 31.1 s | MuladdParamClose +~50, LoopN +~22, InvLint 60 | 4 interactive (`[bv` lexes as a literal, ssr `rewrite … by`, test constants via of_Z) | negative control: the examples fail without the rewrite |
+| 2026-11-05 | Phase 3b: unrolled loop rewritten over bare counts c, k (R <u c, unroll_cong 4 c R, T = L4 + R); lint example `mm_lint` | ~13:38 | 13:53 | ~15 | ~8.5 (file 499 s) | ~6 | **valid_mmq_loop 361 s**; file 499 s wall / 478 s user / **9.9 GB** | ±~60 | 0 | green FIRST try after the rewrite; cost ≈ 12× the tail loop (step blocks would cut it) |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
