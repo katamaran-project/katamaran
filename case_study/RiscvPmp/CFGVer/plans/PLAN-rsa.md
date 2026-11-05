@@ -10,6 +10,16 @@ negative control done. **Phase 3c (outer loop + function) is next — see
 the HANDOFF below.** Survey (§1), decisions (§2),
 phases (§4), timing log (§5).
 
+**PAUSED 2026-11-05 (Emiel): Phase 3c waits for O5 (§3), "the principled
+way", both parts: (a) the solver isolation change, then (b) cursor arrays
+(TODOS "arrv ghost-lemma bloat" B), on a branch `issue/solver-o5` off
+`KatamaranRel`.** State at the pause: `RsaMontymul.v` is back at its
+committed contract (the `k = T - c` stopgap was reverted; with O5(a) it is
+unnecessary). `RsaMontymulOuter.v` is a WIP draft (never compiled since
+the `rv_chain` edits); its `x_state` orientation and the `param_eliminated`
+lint are stopgaps that O5(a) should make unnecessary. On resuming: rebase the
+3c work onto O5, revert the stopgaps, and re-run the HANDOFF below.
+
 ## HANDOFF (2026-11-05, after 3b) — Phase 3c: montymul's outer loop + the function
 
 Start line: **Execute PLAN-rsa Phase 3c**
@@ -58,7 +68,26 @@ numbers there; hardened is byte-identical):
 - Stack: `0(sp)` = d, `4(sp)` = m, `8(sp)` = m+4 (spills). The outer
   contract must own these three stack words (public pointers).
 
-**The main design question (likely NEEDS-EMIEL): d across outer trips.**
+**DECIDED 2026-11-05 (Emiel), D6 + D7:**
+- **D6 — the rotated outer loop.** The latch `.LBB0_2` (l.60–64) lies
+  BEFORE the header `.LBB0_3` and the prologue enters with `j .LBB0_3`;
+  a segment is entered only at its first instruction (`asn_pc_eq`). So:
+  the outer BODY (l.68 .. `j .LBB0_2` l.224) is a plain segment `mmbRec`
+  whose exit is its own base − 20 (= `.LBB0_2`; `exit_of_off` with
+  offset 2³²−20, which `seg_exit_sync_off` covers as is); the outer LOOP
+  `mmoRec` = latch + body from `.LBB0_2`, invariant "a trip just
+  finished", the body a block at index 5. Function: `j .LBB0_3` → body
+  block → loop block. Body verified once, used twice; no framework
+  change. (Rejected: peeling trip 1 inline in the function; a segment
+  entry offset in GenSegment/GenCompose.)
+- **D7 — d WHOLE at the body's entry** (one array `"dd"`, len+1 cells,
+  ∃ values; RsaSpikeNest's outer shape). The latch merges (window cell
+  exposed for the `sw`, `add_last "dd"`, the empties eliminated); the
+  body splits into dd/dw/dr before the `d[1]` load. Retag = `empty_at`
+  seed + `join` (join picks the output tag). Toy-probe the CLem
+  sequences first.
+
+**The main design question (DECIDED, D7 above): d across outer trips.**
 After both inner loops, d is `dd` (new d[0..len−1]) ++ window (old
 d[len]) with the rest empty; the latch overwrites the window cell with
 the new top limb. The next trip's inner precondition wants window = d[0]
@@ -483,6 +512,33 @@ leakage model = current `KatamaranRel` (no MUL leak); `-O2`.
   variable. Proposal: a `gen_callee_contract` wrapper over `gen_seg_contract`
   that adds `ra`, `sp`, `s0..s11` pinning and the stack frame as `Gap`-style
   owned words below `sp`.
+- **O5 (after Phase 3, found 2026-11-05 in 3c) — the solver generalisation
+  behind "contract hygiene now, solver later" (Emiel).** Two contract-side
+  workarounds stand in for solver work:
+  (a) ORIENTATION: a demonic `param = compound(existentials)` eliminates the
+  parameter, so x_state / mm_bounds were rewritten with the existential bare
+  (rule in cfgver-contracts; lint `param_eliminated`). PRECISE CAUSE
+  (corrected 2026-11-05): the isolation rule `try_isolate_inner`
+  (Solver.v:3602, Phase 1) WOULD solve `T = k + c` for the innermost k, but
+  `try_isolate_aux` is GUARDED by `secLeakT s` (Solver.v:3577), and in
+  mmq_post c's only publicness fact, `c = R`, is produced AFTER mm_bounds.
+  Formulas are simplified one at a time in production order and never
+  revisited, so the guard fails, plain unification eliminates the bare T,
+  and later `secLeak k` would need the upward step
+  `secLeak (k + R) ∧ secLeak R ⇒ secLeak k`, which `secLeakT`
+  (Solver.v:340) does not take. Fix options: a1 drop the guard (AUDIT.md
+  relval-pair: "now only a cost filter", the inversion holds per projection
+  for any s); a2 generalise isolation to any linear equation (solve for the
+  innermost variable with an odd coefficient), needed when the other side is
+  not a bare variable; a3 (rejected as primary) a closure over the path
+  condition's equations for secLeak, a cost at every query. Chosen: a1 + a2,
+  AFTER diagnosing why eliminating k slows valid_mmq_loop (>30 min, §5).
+  (b) CHAINING: list value equations with compound sides are not chained
+  (`cons x r = A`, `A = B` ⊬ `cons x r = B`); stopgap `rv_chain`
+  (`congruence`) in RsaMontymulOuter.v. Root fix: the cursor array,
+  TODOS.txt "arrv ghost-lemma bloat" B (this case is its EVIDENCE line).
+  Decide after Phase 3 whether (a) becomes a plan, and fold `rv_chain` into
+  `MuladdParamClose.rv_leaf` at the next rebuild of its users.
 
 ---
 
@@ -899,6 +955,18 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-05 | Phase 3b: diagnosis, 6 probe runs (stage timing; prefixes 1–4 steps with trivial post; goal dumps; per-branch mb_search; hand witness; failing-leaf printer) | 12:12:14 | ~13:15 | ~63 | ~45 (probes 2–8 min each, ~9.5 GB) | ~18 | prefixes: vm+solve_vc 8 / 12 / 32 / 70 s (≈ quadratic within a trip); full: vm_compute 40.5 s, solve_vc 54.3 s | probes only (ZZMmq*.v, untracked) | 3 harness bugs (`Time (all:)` syntax; `idtac` prints with 0 goals → a wrong "unprovable leaf" claim, retracted; preprocessing on goal 1 only) | ROOT CAUSE: j occurs only under ×4/×16, so the back edge never instantiates the next j; every leaf with ?j fails after all closers (slow). Not size. |
 | 2026-11-05 | general fix: `bv_lin` reads any ones-mask (`rw_land_ones`, 3 regression examples), `unroll_cong` (MuladdParamLoopN), lint `unbare_exists` (Example/InvLint.v), rule in cfgver-contracts | ~13:15 | ~13:35 | ~20 | ~2 (chain build 94 s / 5.3 GB) | ~18 | tail VC unchanged 31.1 s | MuladdParamClose +~50, LoopN +~22, InvLint 60 | 4 interactive (`[bv` lexes as a literal, ssr `rewrite … by`, test constants via of_Z) | negative control: the examples fail without the rewrite |
 | 2026-11-05 | Phase 3b: unrolled loop rewritten over bare counts c, k (R <u c, unroll_cong 4 c R, T = L4 + R); lint example `mm_lint` | ~13:38 | 13:53 | ~15 | ~8.5 (file 499 s) | ~6 | **valid_mmq_loop 361 s**; file 499 s wall / 478 s user / **9.9 GB** | ±~60 | 0 | green FIRST try after the rewrite; cost ≈ 12× the tail loop (step blocks would cut it) |
+| 2026-11-05 | Phase 3c: survey (listing, templates, CLem tags, exit terms, BearSSL reachable) + 2 design questions | ~14:20 | 14:41 | ~21 | 0 | ~17 | — | — | — | found the ROTATED outer loop (not in the handoff); D6 + D7 decided by Emiel (~4 min user) |
+| 2026-11-05 | Phase 3c: D7 toy probe ZZMmD.v (d split + merge CLem sequences, 1-instr segments) | 14:41 | 14:45 | ~4 | 0 | ~3 | split 3.3 s, merge 0.03 s | 6 + 4 CLems | 1 | green first try; merge negative control (count n+2) rejected |
+| 2026-11-05 | Phase 3c: outer body `mmbRec` (149 instrs, D6/D7), contract + annot + lint; VC attempt 1 | 14:53 | 15:01 | ~8 | ~1.3 (VC 64 s user) | ~10 | VC FAILED (No applicable tactic) | RsaMontymulOuter.v ~350 | 1 | lint green; failure → leaf dump |
+| 2026-11-05 | Phase 3c: leaf dump of valid_mmb (ZZMmbLeaves.v) + question to Emiel | 15:01 | 15:19 | ~18 | ~4.3 (252 s user / 8.9 GB) | ~12 | 4 leaves: sp+8 range fact (mine); mmq block R evar → 0 (×2); secLeak k after mmq | probe only | — | Emiel: k public must come by FRAMING, closer patch not principled → diagnose block ctx instantiation |
+| 2026-11-05 | Phase 3c: hyp dump of the mmq-block leaves (mb_dbg prints hypotheses) + root cause + question | 15:19 | ~16:01 | ~42 | ~4 (241.6 s user / 8.96 GB) | ~8 (+~30 user) | root cause: x_state's `n = u + cx` made the solver substitute the PARAMETER n := u + cx, so mmq's `T = L4 + R'` had no variable side and R' was never solved | probe only | — | Emiel: "contract hygiene now, solver later" -- orient equations so an EXISTENTIAL is eliminated, rule into cfgver-contracts, lint, solver generalisation as a plan item |
+| 2026-11-05 | Phase 3c: x_state reoriented (`cx = n - u`), sp+8 range fact; probe 2 | 16:01 | 16:06 | ~5 | ~5 (Outer .vo ~1 min; probe 276.8 s user / 8.89 GB) | ~1 | 3 leaves left: secLeak k after mmq (×2), an mmt-path array value equation | Outer +6 | 1 | leaves 1-3 of probe 1 gone; k: mm_bounds' `T = k + c` (RsaMontymul.v) eliminates the parameter T, and `c = R` comes later, so k is never isolated |
+| 2026-11-05 | Phase 3c: probe 3 (ZZMmbOrient.v): local copy of mmq's contract with `k = T - c` | 16:10 | 16:20 | ~10 | ~7 (385.5 s user / 9.88 GB) | ~3 | k now public by framing (both secLeak k leaves gone); 1 leaf left: `cons x r = rev yd.1 ++ yr.1` at mmb_post, = H25 (mmq post) chained with H33 (mmt post) | probe ~90 | 2 | VY eliminated by take_first's `vs = cons x r` (instr 4); the value identity of y across TWO blocks needs a 2-step equation chain -> question to Emiel |
+| 2026-11-05 | Phase 3c: Emiel picks the stopgap over pausing for A/B; mm_bounds reoriented `k = T - c` in RsaMontymul.v (rebuild), local rv_chain closer (congruence over the reduced hyps) + mb_search_ch in RsaMontymulOuter.v; TODOS B gets this leaf as evidence | 16:20 | 16:28 | ~8 | — | ~6 | first rebuild failed in 11 s (`tv` lives in Outer): literal inlined | RsaMontymul +6, Outer +35, TODOS +5 | 1 | waiting on the rebuild |
+| 2026-11-05 | Phase 3c: RsaMontymul.v rebuild with mm_bounds `k = T - c`; meanwhile param_eliminated lint (bv-only, compound side) + negative control in Outer, cfgver-contracts rule, PLAN O5 | 16:28 | 16:41 | ~13 | 13.0 (751 s user / 10.15 GB, KILLED by watchdog at the 1.5x cap) | ~10 | valid_mmt_tail 29.3 s (= baseline); valid_mmq_loop ran > ~700 s vs 361 s baseline: the reorientation slows the 4-unrolled loop's VC | skill +27, PLAN +17, Outer +50 | 1 | old RsaMontymul.vo (13:46) still on disk; question to Emiel |
+| 2026-11-05 | Phase 3c: Emiel: diagnose the mmq slowdown first; ZZMmqOrientTime.v (mmq loop VC on the `k = T - c` copy, every leaf timed) | 16:45 | ~17:20 | ~35 | ~30 (1805 s user / 10.5 GB, KILLED at the 1800 s cap) | ~3 | vm_compute+solve_vc 87 s; first goal: 4 leaves OK at 1.7 / 4.1 / 6.7 / 10.8 s (GROWING), then the first disjunction's left branch searched ~1700 s without a print | probe only | — | not yet diagnosed; Emiel asked for a full explanation first |
+| 2026-11-05 | Explanations for Emiel (the function, C vs textbook vs asm, problems (a)/(b), O5 options); re-reading Solver.v corrected O5's cause (isolation GUARD + production order, not only the one-hop secLeakT) | ~17:20 | ~18:00 | ~40 | 0 | ~6 | — | O5 text corrected | 0 | Emiel: pause 3c, do O5 (a) then (b2) on `issue/solver-o5` off KatamaranRel; stopgap in RsaMontymul.v reverted |
+| 2026-11-05 | Pause: baseline timing probe ZZMmqBaseTime.v (committed `T = k + c` contract, every leaf timed) under the watchdog (900 s / 11.5 GB), for comparison with ZZMmqOrientTime | 18:02 | (running) | | | | | PLAN +PAUSED banner, O5 corrected | | |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least

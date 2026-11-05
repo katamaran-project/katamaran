@@ -377,6 +377,11 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	  empty_elim, nonempty, lockstep, flip become unnecessary. Needs solver/peval support for list index/update
 	  terms and their bounds. Interacts with diagnostics/arrv-loop-cost-drivers.md: the angelic ambiguity it measured
 	  was between done and rest chunks of the same shape.
+	  EVIDENCE (2026-11-05, PLAN-rsa 3c, montymul outer body): a READ-ONLY array split by take_first loses its bare
+	  value (VY := cons x r), and two inner-loop blocks' value equations (`cons x r = rev yd ++ yr`, then
+	  `rev yd ++ yr = rev yd' ++ yr'`) must then be chained by a stopgap closer (RsaMontymulOuter.rv_chain).
+	  With B, y stays `arrv y n VY` throughout and framing alone carries it. A take_first-style auto-open (A
+	  without B's index terms) would reproduce the same elimination.
 	Possibilities, only if needed:
 	+ Before planning A: a short feasibility probe of where it hooks in -- how mem_read/mem_write's contracts
 	  consume ptstomem, and whether a fallback can open an enclosing arrv chunk when no cell chunk matches.

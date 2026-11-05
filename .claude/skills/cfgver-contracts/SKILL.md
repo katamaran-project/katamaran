@@ -369,6 +369,41 @@ a trip are not known to be in bounds. State it with
 count; `bv_lin` reads any ones-mask (`rw_land_ones`, `MuladdParamClose.v`,
 with regression examples `bv_lin_cong_*`).
 
+### Orient bitvector equations: the EXISTENTIAL bare, never the parameter
+
+**STOPGAP, until PLAN-rsa O5(a) lands** (`issue/solver-o5`, 2026-11-05): the
+solver's isolation rule `try_isolate_inner` should pick the existential
+itself; it fails only because its `secLeakT s` guard is checked before the
+contract's later conjuncts make `s` public. Once O5(a) is merged, check
+whether this rule and the `param_eliminated` lint can be retired.
+
+A demonic `x = t` (a post produced at a block, a loop invariant assumed)
+SUBSTITUTES its bare side. If that side is a context PARAMETER and `t` a
+compound term over existentials (`n = u + cx`, `T = k + c`), the parameter
+is replaced by a sum everywhere downstream, with two consequences seen on
+montymul's outer body (PLAN-rsa 3c, 2026-11-05):
+
+- a block whose context variable is fixed by an equation over that
+  parameter (`T = L4 + R` at the mmq block) gets a sum where `assert_vareq`
+  needs a variable, so R stays an unsolved evar;
+- an existential's publicness reaches the caller only as `secLeak (k + c)`:
+  the solver's `try_isolate` takes ONE equation hop, so `secLeak k` is not
+  derived, even though framing should carry it.
+
+Write it as `cx = n + (-1)·u` / `k = T + (-1)·c`: the existential is
+substituted, the parameter stays a variable. **List** value equations are
+the opposite case: `VY = rev yd ++ yr` SHOULD substitute the parameter, which
+is what lets an array's value chain through consecutive blocks. Lint
+(draft in `Example/Rsa/RsaMontymulOuter.v`, bound for `InvLint.v`):
+
+```coq
+Example foo_param_lint : param_eliminated foo_inv = [] := eq_refl.
+```
+
+The solver could do this itself (orient a var-eq toward the existential, or
+close `secLeak` over a chain of equations). That is a planned item in
+PLAN-rsa.md, so until it lands the orientation is the contract author's job.
+
 Exemplar: `cmovznz4_cfg_contract_param` (`Example/Cmovznz4.v`) — `Σ = ["p"∷ty_xlenbits]`,
 placement `term_var "p"`, exit at a `bvadd p (of_N off)` term, precondition with
 the base bound plus register/memory assertions. Two rules of thumb:
