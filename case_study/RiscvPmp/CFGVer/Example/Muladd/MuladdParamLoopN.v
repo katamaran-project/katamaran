@@ -36,6 +36,26 @@ Definition ln_back {Σ} (end_ cnt : Term Σ ty_xlenbits) (off : Z) : Term Σ ty_
        (term_binop bop.bvmul (term_val ty_xlenbits (bv.of_Z (-4))) cnt)
        (term_val ty_xlenbits (bv.of_Z off))).
 
+(* An UNROLLED loop (k = 2^m copies of the body per trip, the remainder R
+   left to a tail loop) is safe only because the count still to go stays
+   R plus a multiple of k: the latch tests once per trip, against a bound
+   rounded down to a multiple of k, and the k reads of a trip rely on
+   "more than R left" meaning "at least R + k left".  State that fact with
+   THIS fragment, over a count `c` that is BARE elsewhere in the invariant
+   (an arrv count): the back edge's array match then solves c' = c - k.
+   Do NOT parametrise by the trip count j with c = k*j + R: j then occurs
+   only under *k, nothing instantiates the next trip's j, and every leaf
+   that mentions it fails, slowly (2026-11-05, montymul's 4-unrolled loop:
+   killed at 11 GB).  bv_lin reads the mask via MuladdParamClose.
+   rw_land_ones. *)
+Definition unroll_cong {Σ} (k : N) (c R : Term Σ ty_xlenbits) : Assertion Σ :=
+  asn.formula (formula_propeq
+    (term_binop bop.bvand
+       (term_binop bop.bvadd c
+          (term_binop bop.bvmul (term_val ty_xlenbits (bv.of_Z (-1))) R))
+       (term_val ty_xlenbits (bv.of_N (k - 1))))
+    (term_val ty_xlenbits bv.zero)).
+
 (* m's value, as done and rest: rev dM ++ rM *)
 Definition ln_mval {Σ} (dM rM : Term Σ (clemv_ty 4)) : Term Σ (clemv_ty 4) :=
   term_binop bop.append (term_unop uop.rev dM) rM.

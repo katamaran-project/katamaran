@@ -47,17 +47,38 @@ Proof.
   etransitivity; [exact (bv.unsigned_app b _)|]. destruct (bv.msb b); cbn; lia.
 Qed.
 
+(* `a & c` for ANY literal ones-mask c = 2^n - 1, n read off c (the side
+   condition rejects a mask that is not all ones).  Added 2026-11-05 for an
+   UNROLLED loop's congruence fact `(c - R) & (k-1) = 0` (MuladdParamLoopN.
+   unroll_cong); kept AFTER the 30/31 cases below so that every proof that
+   closed before takes exactly the same rewrites.  NB `context [ bv…` needs
+   the space: `[bv` lexes as the `[bv 0x…]` literal notation. *)
+Ltac rw_land_ones :=
+  match goal with
+  | |- context [ bv.unsigned (bv.land ?a ?c) ] =>
+      let n := eval vm_compute in (N.log2 (N.succ (bv.bin c))) in
+      rewrite (unsigned_land_ones a c n); [|vm_compute; reflexivity]
+  end.
+Ltac rw_land_ones_in H :=
+  match type of H with
+  | context [ bv.unsigned (bv.land ?a ?c) ] =>
+      let n := eval vm_compute in (N.log2 (N.succ (bv.bin c))) in
+      rewrite (unsigned_land_ones a c n) in H; [|vm_compute; reflexivity]
+  end.
+
 Ltac bv_lin_rw :=
   repeat first
     [ rewrite bv.unsigned_add | rewrite bv.unsigned_mul | rewrite unsigned_shiftl_c | rewrite unsigned_shiftr_c
     | rewrite (unsigned_land_ones _ _ 30); [|reflexivity]
     | rewrite (unsigned_land_ones _ _ 31); [|reflexivity]
+    | rw_land_ones
     | rewrite sext_id32 ].
 Ltac bv_lin_rw_in H :=
   repeat first
     [ rewrite bv.unsigned_add in H | rewrite bv.unsigned_mul in H | rewrite unsigned_shiftl_c in H | rewrite unsigned_shiftr_c in H
     | rewrite (unsigned_land_ones _ _ 30) in H; [|reflexivity]
     | rewrite (unsigned_land_ones _ _ 31) in H; [|reflexivity]
+    | rw_land_ones_in H
     | rewrite sext_id32 in H ].
 
 Ltac bv_consts :=
@@ -136,6 +157,29 @@ Ltac bv_lin :=
                       | _ => pose proof (bv.unsigned_bounds x) end end;
   unfold bv.unsigned in *; cbn [bv.bin] in *; bv_consts; cbn [Z.of_N] in *;
   Z.to_euclidean_division_equations; lia.
+
+(* The three facts an unrolled loop (k = 4, remainder R, count c to go)
+   needs from its congruence `(c - R) & 3 = 0` -- regression tests for
+   rw_land_ones (each FAILS without it): the congruence survives a trip,
+   a trip has k elements to read, and at the exit exactly R are left. *)
+Example bv_lin_cong_trip (c R : bv 32) :
+  bv.land (bv.add c (bv.mul (bv.of_N 0xffffffff) R)) (bv.of_N 3) = bv.zero ->
+  bv.land (bv.add (bv.add c (bv.of_N 0xfffffffc)) (bv.mul (bv.of_N 0xffffffff) R))
+    (bv.of_N 3) = bv.zero.
+Proof. intros. bv_lin. Qed.
+Example bv_lin_cong_room (c R : bv 32) :
+  bv.ult R (bv.of_N 4) -> bv.ult c (bv.of_N 0x40000000) -> bv.ult R c ->
+  bv.land (bv.add c (bv.mul (bv.of_N 0xffffffff) R)) (bv.of_N 3) = bv.zero ->
+  bv.add c (bv.of_N 0xfffffffd) <> bv.zero.
+Proof. intros. bv_lin. Qed.
+Example bv_lin_cong_exit (c R L4 : bv 32) :
+  bv.ult R (bv.of_N 4) -> bv.ult c (bv.of_N 0x40000000) ->
+  bv.ult L4 (bv.of_N 0x40000000) -> bv.ult R c ->
+  bv.land (bv.add c (bv.mul (bv.of_N 0xffffffff) R)) (bv.of_N 3) = bv.zero ->
+  bv.ule c (bv.add L4 R) ->
+  bv.ule L4 (bv.add (bv.add L4 R) (bv.mul (bv.of_N 0xffffffff) (bv.add c (bv.of_N 0xfffffffc)))) ->
+  bv.add c (bv.of_N 0xfffffffc) = R.
+Proof. intros. bv_lin. Qed.
 
 (* A pair equation whose two sides are each public needs only its LEFT
    components: f_equal / RV_ext would prove the same bv equation twice *)

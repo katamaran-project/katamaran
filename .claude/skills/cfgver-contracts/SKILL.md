@@ -333,6 +333,42 @@ unsplit-`secLeak` bug fixed by `ResimpSecLeak`, 2026-10-25, see the arrv
 paragraph above). Mechanism: **core-executor-internals**;
 diagnosing such a residual: **cfgver-solve-vc**.
 
+### Every existential must occur BARE where the matcher looks (invariants, posts)
+
+A consumed invariant/post turns each `asn.exist x` into an angelic evar, and
+only two things instantiate one: matching a chunk whose argument is `x`
+ITSELF (a register's value, an `arrv`'s base/count/end/value), and an asserted
+equation `x = t`. An `x` that occurs only under an operator — `4*x + R`,
+`e - 4*x` — is never instantiated: no tactic divides (×4 is not even
+invertible mod 2^32), so every leaf mentioning it fails, and slowly, because
+`mb_search`'s leaf closers are all tried first. So **choose as existentials
+the quantities that appear bare** (the count an `arrv` carries, a register's
+value) and state everything else in terms of them.
+
+Found 2026-11-05 on BearSSL montymul's 4-unrolled loop (PLAN-rsa 3b): its
+invariant counted TRIPS `j`, with `4j + R` limbs to go, `t5 = L4 - 4j` and
+pointers `e - 16j - …`. The VC was killed at 11 GB — and would have failed
+anyway; the leaves were `4·?j' + R = -4 + (4j + R)` and the like. The 1-limb
+tail loop counts limbs `c` (an `arrv` count) and was green first try.
+
+**Check it mechanically**, next to the contract (`Example/InvLint.v`,
+milliseconds; montymul's trip-counting invariant gives `["j"]`):
+
+```coq
+Example foo_inv_lint : unbare_exists foo_inv = [] := eq_refl.
+```
+
+Necessary, not sufficient (a bare occurrence in a chunk the heap never
+matches does not help); by name, so it assumes no shadowing.
+
+**Unrolled loops** (k = 2^m copies per trip, remainder R left to a tail
+loop) need one more fact, which a trip count would have carried implicitly:
+the count `c` to go stays `R` plus a multiple of k. Without it the k reads of
+a trip are not known to be in bounds. State it with
+`MuladdParamLoopN.unroll_cong k c R` (`(c - R) & (k-1) = 0`) over the bare
+count; `bv_lin` reads any ones-mask (`rw_land_ones`, `MuladdParamClose.v`,
+with regression examples `bv_lin_cong_*`).
+
 Exemplar: `cmovznz4_cfg_contract_param` (`Example/Cmovznz4.v`) — `Σ = ["p"∷ty_xlenbits]`,
 placement `term_var "p"`, exit at a `bvadd p (of_N off)` term, precondition with
 the base bound plus register/memory assertions. Two rules of thumb:
