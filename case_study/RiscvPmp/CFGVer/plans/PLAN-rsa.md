@@ -6,52 +6,104 @@ nested loop) DONE on `issue/rsa-montymul` (`RsaSpikeNest.v` +
 `RsaSpikeNestValid.v`; result under §4 Phase 3). **Phase 3b (montymul's two
 inner loops as loop contracts) is next.** Update 2026-11-05: 3b's two
 inner loops are GREEN (`valid_mmt_loop` 30 s, `valid_mmq_loop` 361 s / 9.9 GB);
-negative controls and the 3c handoff remain. Survey (§1), decisions (§2),
+negative control done. **Phase 3c (outer loop + function) is next — see
+the HANDOFF below.** Survey (§1), decisions (§2),
 phases (§4), timing log (§5).
 
-## HANDOFF (2026-11-04, after 3a) — Phase 3b: montymul's two inner loops
+## HANDOFF (2026-11-05, after 3b) — Phase 3c: montymul's outer loop + the function
 
-Start line: **Execute PLAN-rsa Phase 3b**
+Start line: **Execute PLAN-rsa Phase 3c**
 
-Read: this section, §4 Phase 3 (incl. the 3a result there), and the files
-named below. Nothing else of the plan's history is needed.
+Read: this section, §4 Phase 3 (the 3a AND 3b results there), and the
+files named below. Nothing else of the plan's history is needed.
 
-**Preconditions.** Branch `issue/rsa-montymul`. The main worktree's `.vo`s
-are current for `Results.vo`'s closure and the Rsa files (3a built
-`RsaSpikeNest.vo` and `RsaSpikeNestValid.vo` against them). Do not rebuild
-the closure; a stale dependency is STUCK, not a rebuild.
+**Preconditions.** Branch `issue/rsa-montymul`, at `d53bf49e` or later.
+`RsaMontymul.vo` is current (built 2026-11-05). **Do not edit
+`RsaMontymul.v` unless a contract there must change: every rebuild costs
+8 min / 9.9 GB** (the unrolled VC alone 361 s). Do not rebuild the
+closure; a stale dependency is STUCK, not a rebuild.
 
-**Task (3b).** montymul's two inner loops, `.LBB0_5` (4-unrolled) and
-`.LBB0_9` (tail), as loop contracts with green loop VCs (`cfg_vc_loop`), in
-a new light file `Example/Rsa/RsaMontymul.v` (add to `_CoqProject` after
-`RsaSpikeNest.v`). Each step shifts `d` in place, `d[v] := f(d[v+1])` —
-precedent: memmove case (b) in `RsaMemmove.v` (window kept flipped, values
-unnamed). Framing rule (PLAN-arrv D13): name every value that is not
-overwritten (read-only arrays as in `RsaSpikeNest.v`'s x: `xv = rev xd ++
-xr`), existential only for overwritten data. Listing:
-`tools/bearssl/listings/{hardened,unmodified}/i31_montmul.s` (byte-identical);
-translate with `asm_to_ast.py --objdump --tables-aliases` as in Phase 1
-(the recipe in the file headers of `RsaSpikeSub.v`/`RsaSpikeSub2.v`).
-`Tables.v` has no `S4`–`S11` aliases yet (montymul needs them): adding
-aliases to `Tables.v` is a light-chain rebuild — ask Emiel first whether
-`bv.of_nat` registers in the generated list are preferred instead.
+**Task (3c).**
+1. The OUTER loop (header `.LBB0_3`, latch `.LBB0_2`) as a loop contract
+   with BOTH inner loops as blocks (`mmtRec`, `mmqRec`), in a NEW light
+   file `Example/Rsa/RsaMontymulOuter.v` that requires `RsaMontymul`.
+2. The function `br_i31_montymul` (prologue with frame + `memset`, outer
+   loop block, epilogue `d[0] := m[0]`, `call br_i31_sub`, tail call
+   `br_i31_sub`), S1b's shape (`RsaSpikeSub2.v`); callees as blocks
+   (`RsaMemset.v`'s memset contract, Phase 1's sub contract).
+3. The `blkValid` chain in a HEAVY file `RsaMontymulValid.v` (pattern
+   `RsaSpikeNestValid.v`; light files must not require `GenCompose`).
+4. GATE 3: callee contract valid, cost per VC recorded (§5).
 
-**Templates.** `Example/Rsa/RsaSpikeNest.v` (the nesting pattern 3c will
-reuse: a named register across an inner loop block, `empty_at` seed /
-`empty_elim` after the block), `RsaMemmove.v` (b), `RsaSpikeSub.v`,
-`Example/Muladd/MuladdParamLoopN.v`. Skills: `cfgver-new-example`,
-`cfgver-contracts` ("Arrays"), `rocq-implementation`.
+**Listing facts** (`tools/bearssl/listings/unmodified/i31_montmul.s`, line
+numbers there; hardened is byte-identical):
+- Outer body (l.65–78): `a0 := u+1`; `t3 := x[u+1]` (xu, SECRET);
+  `t4 := ((d[1] + xu·y[1]) · m0i) & mask` (f, SECRET); `beqz a1, .LBB0_7`
+  (a1 = L4 = len & ~3, public).
+- `%bb.4` (unrolled entry): t5 = 0, s10 = 0, t6 = d+8, s8 = y+8, s9 = m+8 —
+  i.e. `mmq_inv` at c = len, k = 0 (arrays: d+4.. are the limbs, d[0]
+  the header). After the block: `bgeu t5, s6, .LBB0_2` (R = 0 → no tail).
+- `.LBB0_7` (L4 = 0): s10 = 0, t5 = 0; `bgeu zero, s6` is never taken
+  (len ≠ 0) → `.LBB0_8`.
+- `.LBB0_8` (tail entry) RECOMPUTES the tail pointers from the counter
+  t5 = k: `t5 := (d+4) + 4k` (now a POINTER), `t6 := [8(sp)] + 4k` (m+4,
+  spilled to the STACK), `s8 := t1 + 4k` (y+4); t2 = d+4+4len. So the
+  hand-over unrolled-post (offset 4, t5 counter) → tail-pre (offset 0, t5
+  pointer) is plain arithmetic, checked at the tail block's entry.
+- Four inner paths per outer trip: both loops; unrolled only (R = 0);
+  tail only (L4 = 0); neither (impossible, len ≠ 0). All branch on public
+  L4/R/len.
+- `.LBB0_2` latch: `s7 := s10 + s7` (carry dh across outer trips),
+  `d[len] := s7 & mask` (a4 = d + 4len), `s7 >>= 31`; `beq a0, s6` exits.
+- Stack: `0(sp)` = d, `4(sp)` = m, `8(sp)` = m+4 (spills). The outer
+  contract must own these three stack words (public pointers).
+
+**The main design question (likely NEEDS-EMIEL): d across outer trips.**
+After both inner loops, d is `dd` (new d[0..len−1]) ++ window (old
+d[len]) with the rest empty; the latch overwrites the window cell with
+the new top limb. The next trip's inner precondition wants window = d[0]
+++ rest = d[1..len] again. Candidate route with existing CLems
+(`join`, `flip`, `take_first`/`add_last`, `empty_at`/`empty_elim`): add
+the written cell to `dd`, then re-split one cell off the front. Check
+with the toy-sized probe first if the CLem sequence is not obvious. y
+and m are consumed by EVERY inner run, so per outer trip: seed their done
+arrays before the inner blocks and `flip` + `join` after, so `VY`/`VM`
+hold across the outer loop. Precedents, one level apart: RsaSpikeNest's
+OUTER body seeds/eliminates its inner done array per trip (`empty_at`
+before the block, `empty_elim` after); its FUNCTION seeds x's done array
+around the outer block (`clem_arrv_empty`, then `flip` + `join`).
+
+**Rules learned in 3b (apply them):**
+- Every new invariant/post gets `Example … : unbare_exists … = [] :=
+  eq_refl.` (`Example/InvLint.v`) BEFORE its first VC run. An existential
+  that only occurs under an operator is never instantiated and fails
+  slowly.
+- A VC that runs long is more likely FAILING than big: print the failing
+  leaves (the `mb_dbg` printer in untracked `ZZMmqLeaves.v`) before
+  concluding "too big".
+- Probe harness traps: a plain sentence after `solve_vc` acts on goal 1
+  only (use `all:`); `idtac` prints even with zero goals; `Time (all: …)`
+  is a syntax error.
+- Run every heavy build under the memory watchdog (memory
+  `feedback_compile_cutoff`); pet OOMs at 7.6 GB on `RsaMontymul.v`
+  (file mode replays the proofs), so iterate in a separate file / preamble.
+
+**Templates.** `Example/Rsa/RsaSpikeNest.v` + `RsaSpikeNestValid.v` (the
+nesting, the seeds), `RsaSpikeSub2.v` + Result (function with callees),
+`RsaMemset.v`, `RsaMemmove.v` (b). Skills: `cfgver-new-example`,
+`cfgver-contracts` ("Arrays" and "Every existential must occur BARE"),
+`rocq-implementation`.
 
 **STUCK, not improvise:** a change to `Adequacy.v`, `SpecIris.v`, the
 executor or the solver; a new ghost lemma (CLem); any design choice
-between alternatives. Set `NEEDS-EMIEL` in `.claude/HANDOFF` for those.
+between alternatives (the d re-split above is one). Set `NEEDS-EMIEL`
+in `.claude/HANDOFF` for those.
 
-**Check (phase-check).** The new file full; anything else touched full,
-plus its users. No closure rebuild.
+**Check (phase-check).** The new files full; anything else touched full,
+plus its users. No closure rebuild. `RsaMontymul.v` only if changed.
 
-**On DONE**, the next phase is 3c (the outer loop with both inner loops as
-blocks, then the function: memset before, `br_i31_sub` ×2 after, S1b's
-shape, + GATE 3).
+**On DONE**, the next phase is 4 (the Montgomery helpers + the rejection
+demo).
 
 ## MIGRATION NOTICE (2026-10-30) — RESOLVED 2026-11-03 (merged `2e7b0ead`); kept for history
 
@@ -70,7 +122,7 @@ The RSA-era workarounds to revisit afterwards, and the arrv ghost-lemma
 cleanup Emiel scheduled after the migration, are items in that branch's
 `TODOS.txt`. Resume this plan's Phase 3 only once RSA is green on pairs.
 
-## HANDOFF (2026-10-26) — SUPERSEDED by the 2026-11-04 handoff above; its file table and arrv toolkit are still useful background
+## HANDOFF (2026-10-26) — SUPERSEDED by the 2026-11-05 handoff above; its file table and arrv toolkit are still useful background
 
 **Where things stand.** Everything up to and including PLAN-arrv is on
 local `KatamaranRel` (`bc7faac1`, merged `--no-ff --no-verify` on Emiel's
@@ -666,6 +718,43 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
     over `x`, a secret value read in the outer body and used in the inner loop.
   - **3b** montymul's two inner loops (`.LBB0_5` 4-unrolled, `.LBB0_9` tail)
     as loop contracts; in-place shift `d[v] := f(d[v+1])`.
+    **3b RESULT (2026-11-04/05, DONE; commits `65eecb01`, `4463953f`,
+    `d53bf49e`).** File `Example/Rsa/RsaMontymul.v` (light; S4..S11 added
+    to `Tables.v`). `mmt_instrs` 26 (`.LBB0_9`, exit +104), `mmq_instrs` 96
+    (`.LBB0_5`, exit +384), generated by `asm_to_ast.py --tables-aliases`
+    from `.s` snippets (the objdump route was down: BearSSL git 502).
+    - Shared: `mmCtx = [q; eY; eM; eD; yE; mE; dS; T; xu; fm; VY; VM]`;
+      `mm_arrays c k …`: y as rest `"yv"` (c, end eY) + flipped done
+      `"yd"` (stride −4, k, end yE), m likewise (`"mv"`/`"md"`), d as done
+      `"dd"` (from dS, k) ++ one-cell WINDOW `"dw"` ++ rest `"dr"` (memmove
+      (b)'s pattern). y, m NAMED (`VY = rev yd ++ yr`, D13); d overwritten,
+      ∃. NB the window starts at d[0], the HEADER slot: montymul writes
+      d[v] for v = 0.. and restores d[0] = m[0] after the outer loop.
+    - Tail loop `mmtRec`: ∃ c k; S8/T6/T5 = `ln_back e c 0` (POINTERS),
+      T2 = eD, T3 = xu, T4 = fm, A3 = mask31; `mm_bounds` (c, k, k+c <
+      2^30, T = k + c), c ≠ 0; post c = 0. `valid_mmt_loop` 29.8 s.
+    - Unrolled loop `mmqRec` (ctx `mmqCtx = mmCtx ▻ L4 ▻ R`): ∃ c k BARE;
+      S8/S9/T6 = `ln_back e c 4` (offset 4!), **T5 = k (a COUNTER here, a
+      pointer in the tail loop)**, A1 = L4, A2 = −1; `R <u c`,
+      `unroll_cong 4 c R`, `T = L4 + R`, `R <u 4`; post c = R.
+      `valid_mmq_loop` **361 s, file 499 s / 9.9 GB** (8 min per build).
+    - Scratch (∃, overwritten): T0, S0, S1, S11, X1, S10 (= the carry
+      `cy`, which the outer latch reads: ∃ is fine, it is secret data).
+    - LESSON (cost ~1 day): the first unrolled invariant counted trips j
+      (c = 4j + R). j occurred only under ×4/×16, so the back edge never
+      instantiated the next j; every leaf with ?j failed after all closers
+      → 11 GB kill. Fix = bare counts + the congruence fact. General
+      support (commit `4463953f`): `bv_lin` reads any ones-mask
+      (`rw_land_ones`), `unroll_cong` (MuladdParamLoopN), lint
+      `unbare_exists` (`Example/InvLint.v`; `mm_lint` checks all four
+      montymul assertions), rule in `cfgver-contracts`.
+    - Negative control (untracked `ZZMmqNegCtl.v`, not in the tracked file:
+      +~2.5 min per build): without `unroll_cong` the VC fails (127 s),
+      first leaves `c−1`, `c−2`, `c−3 ≠ 0` (no room for the 4 reads).
+    - Cost shape (probes): within one trip, vm_compute + solve_vc grow
+      ≈ quadratically with the number of unrolled copies (8 / 12 / 32 /
+      70 s for 1–4). If the outer loop makes this a problem, cut the trip
+      into 4 step blocks (one template instantiated per copy).
   - **3c** the outer loop with both inner loops as blocks, then the function
     (memset before, `br_i31_sub` ×2 after, S1b's shape) + GATE 3.
   Listing facts (2026-11-04, `listings/{hardened,unmodified}/i31_montmul.s`,
