@@ -4365,7 +4365,12 @@ End Lin.
        equation's orientation -- try_isolate_inner needs the `x + s = y` shape.
        CHOICE (pick_pref, PLAN-rsa O5): only a variable with NO publicness
        fact (secLeakT false), the innermost (smallest ctx.in_at) of those; if
-       every candidate is public, decline (None: the older rules take over).
+       every candidate is public, decline (None: the older rules take over) --
+       UNLESS the rest is variable-free: `x = constant` is a pin, not an
+       elimination in terms of other variables, and it is pure gain (RsaCcopy's
+       loop exit `5 - c + nl + s = 4 + nl + s`, c public: declined, `c = 1`
+       reached the closer unsolved and cost ~1.5 s per leaf, valid_ccl_loop
+       7.5 s -> 19.2 s; 2026-11-09).
        An existential has no facts, so the eliminations O5 is for still
        happen.  Eliminating a PUBLIC variable buys nothing and costs the
        closer: mmq's `R := T - L4`, `k := T - c` left T unsplit by rv_leaf (it
@@ -4421,9 +4426,13 @@ Section Iso.
     induction l as [|p' l IH]; cbn [pick_min List.In]; [discriminate|].
     destruct (pick_min l) as [q|]; [destruct (Nat.ltb (fst q) (fst p'))|]; intros [= <-]; auto.
   Qed.
-  (* the innermost candidate the predicate calls non-public; None if none is *)
+  (* the innermost candidate that the predicate calls non-public OR whose rest
+     is variable-free (`x = constant`: a pin, eliminating x in terms of
+     nothing -- RsaCcopy's loop exit `c = 1` with c public, 2026-11-09); None
+     if there is no such candidate *)
   Definition pick_pref (pub : T -> bool) (l : list (nat * ((Z * T) * list (Z * T)))) :=
-    pick_min (List.filter (fun '(_, ((_, a), _)) => negb (pub a)) l).
+    pick_min (List.filter (fun '(_, ((_, a), r)) =>
+      orb (negb (pub a)) (match r with nil => true | cons _ _ => false end)) l).
   Lemma pick_pref_in pub l p : pick_pref pub l = Some p -> List.In p l.
   Proof. unfold pick_pref. intros Hq. apply pick_min_in, List.filter_In in Hq. tauto. Qed.
   Lemma lin_cands_in l i k a r : List.In (i, ((k, a), r)) (lin_cands l) ->

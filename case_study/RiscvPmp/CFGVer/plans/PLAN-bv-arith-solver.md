@@ -745,10 +745,39 @@ max(1.5×, +10 s) of the baseline).
   499 s baseline), `mmt` 19.0 s; RsaMontymul.vo 612 s user, peak 10.5 GB.
   No sentinel run after the `pick_pref` change yet: it is done after the
   KatamaranRel (pub-binders) merge, on the final base (Emiel, 2026-11-09).
-- **Remaining:** merge KR + rebuild (Solver.vo, sentinels, SolverLin,
-  RsaMontymul); then the stopgap reverts (Outer's `x_state` orientation, the
-  cfgver-contracts STOPGAP rule; `param_eliminated` stays as a lint; Outer's
-  `rv_chain` belongs to O5(b) cursor arrays, not here), S4, the leaf-pin census.
+- **KR merged** (`c9ec77e4`, pub-binders) and phase-checked (2026-11-09):
+  mmq 269.4 s (0.54× of 499 s), mmt 16.2 s; RsaCcopy REGRESSED, 39.97 s
+  user against 29.7 s (`valid_ccl_loop` 19.2 s against build11's 7.55 s).
+- **RsaCcopy cause.** The loop exit assumes `5 - c + nl + s = 4 + nl + s`
+  with c public. After cancellation, c is the only candidate, and its rest
+  is a constant. `pick_pref` declined it because c is public.
+  `try_isolate_inner` does not match `-c`, so `c = 1` reached the closer
+  unsolved, costing 1.4–1.9 s on each of 5 leaves.
+- **Fix (Emiel: "make the constant-rest change").** `pick_pref` also
+  accepts a public candidate whose rest is variable-free: `x = constant` is
+  a pin, not an elimination in terms of other variables. Soundness is
+  untouched (`pick_pref_in` is membership only). SolverLin `s2_pref_tests`
+  gained a raw `c + 4 = 5` row and the RsaCcopy-exit row.
+- **Build C** (2026-11-09, `scratchpad/o5d/build2.log` of session
+  e8983f70): GREEN.
+  - `valid_ccl_loop` 8.07 s, RsaCcopy 27.75 s.
+  - mmq 267.6 s, mmt 15.3 s; RsaMontymul.vo 343 s user, peak 9.9 GB.
+  - LoopI 23.1 s, CSL2 14.4 s, Cmovznz4 15.5 s, Cmovznz4Result 17.9 s
+    (all within baseline).
+  - RsaCcopy's `Fail` control still fails.
+- **`x_state` revert (Emiel: "Try revert, demote lint").**
+  - Outer's `x_state` is back to the natural `n = u + cx`.
+  - `mm_param_lint` is a `Compute` diagnostic. It prints
+    `(["T"], ["T"], ["T"], [], ["n"], ["n"])`: the equations that COULD
+    eliminate a parameter. The negative control stays an `eq_refl`.
+  - Outer compiles: `valid_mmb` 86.0 s, file 116.6 s user, peak 6.5 GB.
+    It is the first compile since 2026-11-05.
+  - The lint's `++` parsed as term append; it is now `List.app`.
+  - Outer is not in `_CoqProject`; build it with direct `coqc` and the
+    `Makefile.coq.conf` flags.
+- **Remaining:** the cfgver-contracts STOPGAP rule (the orientation advice is
+  now obsolete); S4; the leaf-pin census. Outer's `rv_chain` belongs to
+  O5(b) cursor arrays, not here.
 
 ### Timing
 
@@ -758,3 +787,4 @@ max(1.5×, +10 s) of the baseline).
 | 2026-11-05 | O2 | — | — | 26 | 21 | Solver.vo 306 s; sentinels 956 s user / 1191 s wall (incl. -vos closure); one earlier failed round (RsaCcopy, lin_view QSub) ~6 min + 5.3 min |
 | 2026-11-05 | O3 | — | — | 26 | 21 | Solver.vo 306 s (first try); sentinels + SolverLin 946 s user / 1183 s wall (incl. -vos closure); preamble port checks ~10 s |
 | 2026-11-05 | O4 | — | — | 67 | 58 | full closure forced -j1 TIMED: 3466 s user / 4027 s wall, peak 9.95 GB; 0.960× the relval-rsa baseline; no kills |
+| 2026-11-09 | O5 KR-merge check + pick_pref constant rest + x_state revert | — | — | ~85 | 69 | phase-check 2022 s; Solver.vo + failed SolverLin (unchecked test row) 635 s; Build C 1350 s; Outer 117 s + 11 s (lint `++` parse error); pet OOMs replaying Outer's prefix (>7.6 GB) |

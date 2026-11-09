@@ -92,7 +92,10 @@ Proof. vm_compute. reflexivity. Qed.
    k: eliminating a public variable leaves the bare one unsplit by the
    closer's rv_leaf and turns bounds into wrap-around differences (mmq
    361 s -> >750 s).  If every candidate is public S2 declines (raw None):
-   an existential carries no facts, so nothing O5 needs is lost.  The [ctx]
+   an existential carries no facts, so nothing O5 needs is lost.  EXCEPT a
+   candidate whose rest is a constant: `c = 1` is a pin, not an elimination
+   in terms of other variables, so a public c is taken (RsaCcopy's loop
+   exit; declining it cost valid_ccl_loop 7.5 s -> 19.2 s).  The [ctx]
    rows are the same equations with no facts: innermost, as before. *)
 Definition Ckc : PathCondition ΣT := [ctx] ▻ formula_secLeak vk ▻ formula_secLeak vc.
 Definition Call : PathCondition ΣT := Ckc ▻ formula_secLeak vT.
@@ -103,8 +106,13 @@ Definition s2_pref_tests :=
   , option_map (fun '(a, _) => term_var_at a)
       (lin_iso (fun _ => true) vT (vk ⊕ vc))        (* all public, raw : None *)
   , iso_lhs (sf Call (peq (vk ⊕ vc) (vT ⊕ tz 1)))    (* all public, sf  : None (was k) *)
+  , option_map (fun '(a, _) => term_var_at a)
+      (lin_iso (fun _ => true) (vc ⊕ tz 4) (tz 5))   (* public, rest constant : c (2) *)
+  , iso_lhs (sf Ckc (peq (tz 5 ⊕ tz (-1) ⊗ vc ⊕ vk) (tz 4 ⊕ vk)))
+                                                     (* RsaCcopy exit, k cancels : c (2) *)
   ).
-Lemma s2_pref_tests_ok : s2_pref_tests = (Some 1, Some 0, Some 3, None, None).
+Lemma s2_pref_tests_ok :
+  s2_pref_tests = (Some 1, Some 0, Some 3, None, None, Some (Some 2), Some 2).
 Proof. vm_compute. reflexivity. Qed.
 
 (* ---- S2 over a SUBTRACTION: the variable to isolate sits under a bvsub ----

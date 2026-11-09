@@ -220,13 +220,14 @@ Definition x_state {Σ} (x n VX u cx xr xd : Term Σ _) : Assertion Σ :=
     ∗ clem_arrv_angelic 4 (-4) "xd" (t_off x u 0) u x xd
     ∗ A0 ↦ᵣ u
     ∗ asn.formula (formula_propeq VX (t_val2 xd xr))
-    (* oriented so the solver eliminates the EXISTENTIAL cx, not the
-       parameter n: `n = u + cx` made it substitute n := u + cx, after which
-       a block's `T = L4 + R` read `cx + u = L4 + R'`, no side a variable, so
-       the block's R' was never solved and its post's facts did not frame
-       (k public after the 4-unrolled loop), 2026-11-05 *)
-    ∗ asn.formula (formula_propeq cx
-        (term_binop bop.bvadd n (term_binop bop.bvmul (tv (-1)) u))) )%asn.
+    (* the natural orientation.  On 2026-11-05 it had to be written
+       `cx = n - u`: the solver then substituted the PARAMETER n := u + cx,
+       after which a block's `T = L4 + R` read `cx + u = L4 + R'`, no side a
+       variable, R' was never solved and the block post's facts did not
+       frame.  S2 now isolates only a non-public variable (pick_pref,
+       PLAN-bv-arith-solver O5), so the orientation should no longer matter;
+       mm_param_lint below reports whether a parameter is eliminated *)
+    ∗ asn.formula (formula_propeq n (term_binop bop.bvadd u cx)) )%asn.
 
 (* the registers the body only reads (set by the prologue) *)
 Definition mmb_regs {Σ} (x y m d n L4 sp m0i : Term Σ ty_xlenbits) : Assertion Σ :=
@@ -386,8 +387,8 @@ Definition ty_is_bv (σ : Ty) : bool := match σ with ty.bvec _ => true | _ => f
 Fixpoint asn_param_elim {Σ} (ex : list LVar) (a : Assertion Σ) : list LVar :=
   match a with
   | asn.formula (@formula_propeq _ σ t1 t2) =>
-      if ty_is_bv σ then elim_side ex t1 t2 ++ elim_side ex t2 t1 else []
-  | asn.sep a1 a2 | asn.or a1 a2 => asn_param_elim ex a1 ++ asn_param_elim ex a2
+      if ty_is_bv σ then List.app (elim_side ex t1 t2) (elim_side ex t2 t1) else []
+  | asn.sep a1 a2 | asn.or a1 a2 => List.app (asn_param_elim ex a1) (asn_param_elim ex a2)
   | asn.exist _ _ a' => asn_param_elim ex a'
   | _ => []
   end.
@@ -395,11 +396,13 @@ Fixpoint asn_param_elim {Σ} (ex : list LVar) (a : Assertion Σ) : list LVar :=
 Definition param_eliminated {Σ} (a : Assertion Σ) : list LVar :=
   asn_param_elim (asn_exists a) a.
 
-Example mm_param_lint :
+(* a DIAGNOSTIC, not a check (Emiel 2026-11-09): a syntactic `param = …`
+   is harmless now that S2 picks the variable to eliminate (pick_pref), so
+   the lint only reports which equations COULD eliminate a parameter *)
+Compute
   ( param_eliminated mmq_inv, param_eliminated mmq_post
   , param_eliminated mmt_inv, param_eliminated mmt_post
-  , param_eliminated mmb_pre, param_eliminated mmb_post )
-  = ([], [], [], [], [], []) := eq_refl.
+  , param_eliminated mmb_pre, param_eliminated mmb_post ).
 
 (* negative control: the pre-2026-11-05 orientations are flagged *)
 Example mm_param_lint_neg :
