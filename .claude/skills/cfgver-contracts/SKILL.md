@@ -279,7 +279,7 @@ go on the instruction at the exit (`ai_ghost_before`), which is not a block.
 outright: the source-array start `end − 4·count` then carries the SAME literal
 (+4) as a heap start `4 + x`, the solver cancelled it and eliminated the
 PARAMETER x instead of the loop's evar. Fixed in the solver
-(`try_isolate_inner`, core-executor-internals); muladd's counts (`mlen − 3`)
+(S2 `lin_isolate`, which replaced `try_isolate_inner`; core-executor-internals); muladd's counts (`mlen − 3`)
 never hit it by luck of literals.
 
 ## Hand-writing a contract: the assertion vocabulary

@@ -313,7 +313,11 @@ Definition mmq_regs {Σ} (c k L4 eY eM eD xu fm : Term Σ ty_xlenbits) : Asserti
 
 (* mm_bounds is NOT part of the state: mmq_inv states it after `secLeakvar c, k`,
    so its `T = k + c` is assumed with c, k already public and the solver's S2
-   eliminates T, not k (PLAN-rsa O5; mmt_inv has the same order). *)
+   eliminates T, not k (PLAN-rsa O5; mmt_inv has the same order).  Likewise
+   `secLeakvar "R"` comes AFTER `T = L4 + R`: R is then the one non-public
+   candidate, so S2 eliminates R := k + c - L4 rather than (by the all-public
+   fallback) k -- valid_mmq_loop 271 s with R public first and no fallback,
+   359 s with the fallback eliminating k (PLAN-bv-arith-solver O6). *)
 Definition mmq_state {Σ} (c k : Term Σ ty_xlenbits) (eY eM eD yE mE dS xu fm VY VM L4 : Term Σ _)
     (yr yd mr md dd dw dr : Term Σ (clemv_ty 4)) : Assertion Σ :=
   ( mm_arrays c k eY eM eD yE mE dS yr yd mr md dd dw dr
@@ -337,10 +341,11 @@ Definition mmq_inv : Assertion (mmqCtx ▻ "a"∷ty_xlenbits) :=
         ∗ asn.formula (formula_relop bop.bvult (term_var "R") (term_var "c"))
         ∗ unroll_cong 4 (term_var "c") (term_var "R") )))))))))
     ∗ secLeakvar "eY" ∗ secLeakvar "eM" ∗ secLeakvar "eD"
-    ∗ secLeakvar "L4" ∗ secLeakvar "R"
+    ∗ secLeakvar "L4"
     ∗ asn.formula (formula_relop bop.bvult (term_var "R") (term_val ty_xlenbits (bv.of_N 4)))
     ∗ asn.formula (formula_propeq (term_var "T")
         (term_binop bop.bvadd (term_var "L4") (term_var "R")))
+    ∗ secLeakvar "R"
     ∗ mmq_scratch )%asn.
 
 (* at the exit: the tail loop's share is left, c = R (so k = L4) *)

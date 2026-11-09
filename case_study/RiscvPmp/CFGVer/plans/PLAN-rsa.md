@@ -539,6 +539,15 @@ leakage model = current `KatamaranRel` (no MUL leak); `-O2`.
   TODOS.txt "arrv ghost-lemma bloat" B (this case is its EVIDENCE line).
   Decide after Phase 3 whether (a) becomes a plan, and fold `rv_chain` into
   `MuladdParamClose.rv_leaf` at the next rebuild of its users.
+  **RESULT (2026-11-09).** (a) DONE by PLAN-bv-arith-solver: S2 `lin_isolate`
+  (a1 + a2, unguarded) with `pick_pref` (solve for a NON-public unit
+  variable or a constant-rest one, else the innermost (the all-public
+  fallback, O6); 0c4cb85a, 2f6ad925); the orientation STOPGAP rule and the
+  `param_eliminated` lint are deleted (a5ff7295, archive
+  `.claude/archive/orient-stopgap-2026-11-09.md`); `try_isolate_inner` and
+  the other pattern rules are removed (O6, archive
+  `.claude/archive/old-bvadd-rules-2026-11-09.md`). (b) still OPEN:
+  `rv_chain` stays until the cursor array.
 
 ---
 

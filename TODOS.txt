@@ -349,13 +349,14 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	  (2) state take_first's precondition as `vs <> []` instead of `n <> 0` (equivalent given the arrv, w >= 1), so a
 	  known cons value discharges it in the solver (Verifier.v + SpecIris.v + AUDIT row; check whether the loop-glue
 	  takes also have a known cons value); (3) leave it. Claude's recommendation: (2).
-	+ try_isolate_inner (Solver.v, 8ee330d7): its secLeakT s guard is "load-bearing" only because of the tag
-	  (y - s is NonSyncVal a a <> SyncVal a). Under pairs the inversion is exact; drop the guard (relval_isolate).
+	+ DONE 2026-11-09 (PLAN-bv-arith-solver O6): try_isolate_inner REMOVED, replaced by the unguarded S2
+	  lin_isolate + pick_pref (archive .claude/archive/old-bvadd-rules-2026-11-09.md).
 	Pre-RSA, same cause (used by RSA, lower priority):
 	+ same_leaves guard on peval's ring normalisation and the kept `0 * a` atoms (PartialEvaluation.v, 09-30);
 	  "solver drops public zero atoms" only for PUBLIC atoms (Solver.v, a1eb199a): x - x -> 0 becomes sound outright.
 	+ the commented-out generic peval_bvand/bvor (9478b8d2) and the missing xor rules (O4 survey).
-	+ the try_bvadd_cancel_* family's secLeak/SyncVal guards (Solver.v, check-scalar era).
+	+ DONE 2026-11-09: try_bvadd_cancel / try_bvadd_cancel_propeq REMOVED (subsumed by S1 lin_decide, unguarded);
+	  try_bvadd_cancel_val_propeq is kept (it weakens, unguarded).
 	The RSA peval rules (bvtake_zext, rev, append, same-width sext, regroup) are plain bv identities and simply port.
 	MIGRATION RISK, not a workaround (corrected 2026-10-30): arrv publicness-by-framing (PLAN-arrv §1.2, Emiel's
 	"framing does the publicness") relies on the TAGGED split secLeak (op t1 t2) <-> secLeak t1 /\ secLeak t2, and so

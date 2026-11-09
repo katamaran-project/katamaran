@@ -91,8 +91,9 @@ Proof. vm_compute. reflexivity. Qed.
    With k and c known public, `T = k + c` must eliminate T, not the innermost
    k: eliminating a public variable leaves the bare one unsplit by the
    closer's rv_leaf and turns bounds into wrap-around differences (mmq
-   361 s -> >750 s).  If every candidate is public S2 declines (raw None):
-   an existential carries no facts, so nothing O5 needs is lost.  EXCEPT a
+   361 s -> >750 s).  If every candidate is public S2 falls back to the
+   innermost one (2026-11-09, O6: declining left RsaMontymulOuter's mmq-block
+   entry `n = L4 + R`, R angelic and already public, unsolved).  ALSO a
    candidate whose rest is a constant: `c = 1` is a pin, not an elimination
    in terms of other variables, so a public c is taken (RsaCcopy's loop
    exit; declining it cost valid_ccl_loop 7.5 s -> 19.2 s).  The [ctx]
@@ -104,15 +105,15 @@ Definition s2_pref_tests :=
   , iso_lhs (sf [ctx] (peq vT (vk ⊕ vc)))           (* no facts        : k (0) *)
   , iso_lhs (sf Ckc (peq (vx ⊕ vq) (vk ⊕ vc)))      (* x, q non-public : x (3) *)
   , option_map (fun '(a, _) => term_var_at a)
-      (lin_iso (fun _ => true) vT (vk ⊕ vc))        (* all public, raw : None *)
-  , iso_lhs (sf Call (peq (vk ⊕ vc) (vT ⊕ tz 1)))    (* all public, sf  : None (was k) *)
+      (lin_iso (fun _ => true) vT (vk ⊕ vc))        (* all public, raw : k (0) *)
+  , iso_lhs (sf Call (peq (vk ⊕ vc) (vT ⊕ tz 1)))    (* all public, sf  : k (0) *)
   , option_map (fun '(a, _) => term_var_at a)
       (lin_iso (fun _ => true) (vc ⊕ tz 4) (tz 5))   (* public, rest constant : c (2) *)
   , iso_lhs (sf Ckc (peq (tz 5 ⊕ tz (-1) ⊗ vc ⊕ vk) (tz 4 ⊕ vk)))
                                                      (* RsaCcopy exit, k cancels : c (2) *)
   ).
 Lemma s2_pref_tests_ok :
-  s2_pref_tests = (Some 1, Some 0, Some 3, None, None, Some (Some 2), Some 2).
+  s2_pref_tests = (Some 1, Some 0, Some 3, Some (Some 0), Some 0, Some (Some 2), Some 2).
 Proof. vm_compute. reflexivity. Qed.
 
 (* ---- S2 over a SUBTRACTION: the variable to isolate sits under a bvsub ----

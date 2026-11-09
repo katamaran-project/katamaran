@@ -801,6 +801,35 @@ max(1.5×, +10 s) of the baseline).
   internals on `pick_pref`); Outer's `rv_chain` belongs to O5(b) cursor
   arrays.
 
+### O6 RESULT (2026-11-09)
+
+- **Old rules removed (Emiel: "remove the old rules, remove as much bloat as
+  we can").** `try_bvadd_cancel`, `try_bvadd_cancel_propeq` and
+  `try_isolate_inner` with their specs are gone, verbatim in
+  `.claude/archive/old-bvadd-rules-2026-11-09.md`. The only casualty was
+  RsaMontymulOuter `valid_mmb` ("No applicable tactic").
+- **Cause.** At the mmq block entry the angelic block variable R is already
+  public (`mmq_inv` stated `secLeakvar "R"` before `T = L4 + R`), so
+  `pick_pref` declined `n = L4 + ?R` and the equation reached the closer
+  unsolved. `try_isolate_inner` used to isolate R there.
+- **Fix (Emiel: "pick_pref fallback", then "Fallback + reorder mmq_inv").**
+  - `pick_pref`: if no candidate is non-public or constant-rest, take the
+    innermost candidate of all; None only when there is no candidate.
+    `pick_pref_in` (membership) still carries soundness. SolverLin's two
+    all-public rows now expect `Some 0` (k).
+  - The fallback alone re-eliminated k in mmq's assumed `k + c = L4 + R`
+    (all public): mmq 271 s → 359 s (8.4 GB). `mmq_inv` now states
+    `secLeakvar "R"` AFTER `T = L4 + R`, so R is the one non-public
+    candidate and S2 eliminates `R := k + c - L4`: mmq 298.1 s (1.10×),
+    RsaMontymul.vo 387 s user, 9.4 GB.
+- **Results.** Solver.vo 316 s user, 3.67 GB. Outer `valid_mmb` 88.5 s
+  (119.8 s user, 6.45 GB). mmt 15.0 s. Sentinels (user s, baseline in
+  brackets): LoopI 24.2 (23.3), CSL2 14.3 (14.3), Cmovznz4 15.1 (16.1),
+  RsaCcopy 27.1 (26.8; `valid_ccl_loop` 7.9), BearSSLCheckScalarLoop1 27.9
+  (30.0), Cmovznz4Result 16.9 (17.5). RsaCcopy's `Fail` control still fails.
+- Docs: core-executor-internals (`pick_pref`, the old rules' removal),
+  cfgver-contracts, PLAN-rsa O5 RESULT, TODOS.txt, the relval-pair AUDIT.
+
 ### Timing
 
 | date | phase | start | end | wall min | CPU min | notes |
@@ -811,3 +840,4 @@ max(1.5×, +10 s) of the baseline).
 | 2026-11-05 | O4 | — | — | 67 | 58 | full closure forced -j1 TIMED: 3466 s user / 4027 s wall, peak 9.95 GB; 0.960× the relval-rsa baseline; no kills |
 | 2026-11-09 | O5 KR-merge check + pick_pref constant rest + x_state revert | — | — | ~85 | 69 | phase-check 2022 s; Solver.vo + failed SolverLin (unchecked test row) 635 s; Build C 1350 s; Outer 117 s + 11 s (lint `++` parse error); pet OOMs replaying Outer's prefix (>7.6 GB) |
 | 2026-11-09 | O5 stopgap removal + leaf-pin census | — | — | ~10 | 3 | Outer 123.7 s user / 132 s wall; ZZMmqQPin 51 s user / 57 s wall (vm_compute 45 s, peak 6.3 GB); preamble walker check < 1 s |
+| 2026-11-09 | O6 old-rule removal + pick_pref fallback + mmq_inv reorder | — | — | ~75 | ~60 | Solver.vo ×2 (308 s, 316 s user); RsaMontymul ×3 incl. a 359 s mmq; Outer ×3 (one failing, 59 s); sentinels + -vos chain ~1100 s wall; no kills |

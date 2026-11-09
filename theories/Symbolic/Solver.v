@@ -243,7 +243,7 @@ Module Type GenericSolverOn
        it is a literal, its operands are accepted, or the path condition says
        so of the exact term.  Before, only the last two: `(31 + sext b) >> 5`
        over a public `b` was NOT public to the solver, which kept every rule
-       guarded by secLeakT (try_bvadd_cancel, Term_eqb_relval) from firing
+       guarded by secLeakT (Term_eqb_relval, then also try_bvadd_cancel) from firing
        on it.  Cost: one wco scan per node that falls back. *)
     Fixpoint secLeakT_noeq {w : World} {σ} (t : Term w σ) : bool :=
       match t with
@@ -2943,87 +2943,6 @@ Module Type GenericSolverOn
 
     #[export] Hint Resolve simplify_le_spec simplify_lt_spec : core.
 
-    (* ---- eq/neq cancellation of a common summand -------------------------
-       peval_bvadd canonicalises a symbolic sum to CONSTANT-HEADED form
-       `c ⊕ t` (PartialEvaluation.v:549-552).  So a loop whose exit test is a
-       pointer compare over a symbolic base -- `bne a0, a1` with both operands
-       base-relative, which is what clang emits for a byte-array walk -- yields
-       `formula_relop neq (c1 ⊕ p) (c2 ⊕ p)` at every taken iteration.  Nothing
-       decides those, so they accumulate in the path condition and every later
-       step pays for them.  Measured on BearSSL check_scalar loop 1: ~3x the
-       total VC cost at 32 iterations, and it makes the growth EXPONENT itself
-       climb rather than stay fixed.  See CFGVer/PLAN-byte-memory.md §10.
-
-       bv.add is injective in each argument (bv.add_cancel_r), so at the Val
-       level `c1 + a = c2 + a  <->  c1 = c2` holds UNCONDITIONALLY -- no no-wrap
-       side condition, unlike most bitvector rules.  Both constants are values,
-       so the cancelled comparison decides outright and no formula survives.
-
-       TWO RESTRICTIONS, both load-bearing:
-
-       - EQ/NEQ ONLY.  Ordering relops do NOT cancel, because bv addition
-         wraps: 0 <=u 0xFFFFFFFF, yet 0+1 >u 0xFFFFFFFF+1.  Hence the explicit
-         bop.neq arm below rather than folding this into the catch-all.
-
-       - THE SHARED OPERAND MUST BE KNOWN PUBLIC.  instpred_formula_relop sends
-         a NonSyncVal operand to False (Formulas.v:147), so over a SECRET base
-         the original formula is False while the cancelled one is decidable and
-         may be True; cancelling unguarded would be unsound in a goal position.
-         `secLeakT` discharges this from the path condition, and the base of any
-         verifiable program is public.  Same reasoning and same guard as the
-         `0 <= unsigned rv` note at simplify_relopb above. *)
-    (* No [(noeqns)]: the inversion proof below (`bvadd_cancel_pair_spec`)
-       goes through `funelim`, which needs the generated `FunctionalElimination`
-       instance -- `noeqns` suppresses exactly that, and `funelim` then fails
-       with "Could not find an instance for FunctionalElimination t2 ...".
-       Manually destructing t1/t2 down to shape instead was tried and works,
-       but blows up into an unreadable term (the compiled Equations match
-       exposes every other BinOp/Term constructor's impossibility proof
-       inline); funelim discharges all of those automatically. *)
-    Equations bvadd_cancel_pair {Σ n} (t1 t2 : Term Σ (ty.bvec n))
-      : option (Val (ty.bvec n) * Val (ty.bvec n) * Term Σ (ty.bvec n)) :=
-      bvadd_cancel_pair (term_binop bop.bvadd (term_val _ v1) s1)
-                        (term_binop bop.bvadd (term_val _ v2) s2) :=
-        if Term_eqb s1 s2 then Some (v1, v2, s1) else None;
-      bvadd_cancel_pair _ _ := None.
-
-    Lemma bvadd_cancel_pair_spec {Σ n} (t1 t2 : Term Σ (ty.bvec n)) v1 v2 s :
-      bvadd_cancel_pair t1 t2 = Some (v1, v2, s) ->
-      t1 = term_binop bop.bvadd (term_val _ v1) s /\
-      t2 = term_binop bop.bvadd (term_val _ v2) s.
-    Proof.
-      funelim (bvadd_cancel_pair t1 t2); intros Heq; try discriminate.
-      destruct (Term_eqb s1 s2) eqn:Heqb; cbn in Heq; try discriminate.
-      pose proof (Term_eqb_spec s1 s2) as Hr; rewrite Heqb in Hr; inversion Hr; subst.
-      inversion Heq; subst; auto.
-    Qed.
-
-    (* [op] is NOT restricted to eq/neq by [σ] alone -- [RelOp (ty.bvec n)]
-       also contains the four ordering relops, for which cancellation is
-       UNSOUND (bv addition wraps: 0 <=u 0xFFFFFFFF but 0+1 >u 0xFFFFFFFF+1,
-       see the comment above).  Pattern-matching on [op] itself, not just on
-       [σ], is what makes `try_bvadd_cancel_spec` below actually true for
-       every [op] -- without it the statement is provably false at, e.g.,
-       [op := bvult]. *)
-    Definition try_bvadd_cancel {w : World} {σ} (op : RelOp σ)
-      (t1 t2 : STerm σ w) : option (DList w) :=
-      match σ return RelOp σ -> STerm σ w -> STerm σ w -> option (DList w) with
-      | ty.bvec n =>
-          fun op t1 t2 =>
-            match op with
-            | bop.eq | bop.neq =>
-                match bvadd_cancel_pair t1 t2 with
-                | Some (v1, v2, s) =>
-                    if secLeakT s
-                    then Some (if bop.eval_relop_val op v1 v2 then empty else error)
-                    else None
-                | None => None
-                end
-            | _ => None
-            end
-      | _ => fun _ _ _ => None
-      end op t1 t2.
-
     (* ---- per-address access bounds, discharged against the base bound ----
        A parametric-base program asserts one access bound per distinct address
        it touches -- `unsigned a + K <= maxAddr`, K=4 for an instruction fetch,
@@ -3045,13 +2964,11 @@ Module Type GenericSolverOn
        reasoning is what `relval_fetch_upper_add` (CFGVer/Contracts.v) already
        proves per-goal, moved to where the goals are still cheap to kill.
 
-       NO PUBLICNESS GUARD IS NEEDED, and for a stronger reason than
-       `try_bvadd_cancel_propeq`'s.  `instpred_formula_relop` does send a
+       NO PUBLICNESS GUARD IS NEEDED.  `instpred_formula_relop` does send a
        NonSyncVal operand to False -- but it does so on the HYPOTHESIS too:
        if the base is secret then the base bound in `wco` is itself False and
-       the entailment is vacuous.  So the `secLeakT` check that
-       `try_bvadd_cancel` needs is here discharged by the very formula we
-       reason from.  (`relval_fetch_upper_add` takes `secLeak v` as a separate
+       the entailment is vacuous.  So a `secLeakT` check on the base is here
+       discharged by the very formula we reason from.  (`relval_fetch_upper_add` takes `secLeak v` as a separate
        premise only because it is stated without that hypothesis in scope.)
 
        NEVER `error` FROM HERE.  Failing to find the base bound means "cannot
@@ -3768,11 +3685,7 @@ End Lin.
       (t1 t2 : STerm σ w) : option (DList w) :=
       match lin_decide op t1 t2 with
       | Some d => Some d
-      | None =>
-          match rng_decide op t1 t2 with
-          | Some d => Some d
-          | None => try_bvadd_cancel op t1 t2
-          end
+      | None => rng_decide op t1 t2
       end.
 
     Definition simplify_relop {w : World} {σ} (op : RelOp σ) :
@@ -3795,7 +3708,7 @@ End Lin.
           | None => simplify_relopb bop.neq (peval t1) (peval t2)
           end
       (* Dispatch through try_fetch_bound exactly as the eq/neq arms dispatch
-         through try_bvadd_cancel; None falls straight through to the
+         through try_lin_cancel; None falls straight through to the
          pre-existing simplify_le. *)
       | bop.le => fun t1 t2 =>
           match try_fetch_bound t1 t2 with
@@ -3817,211 +3730,9 @@ End Lin.
       | op     => fun t1 t2 => simplify_relopb op (peval t1) (peval t2)
       end.
 
-    Lemma try_bvadd_cancel_spec {w : World} {σ} (op : RelOp σ)
-      (t1 t2 : STerm σ w) (d : DList w) :
-      try_bvadd_cancel op t1 t2 = Some d ->
-      instpred d ⊣⊢ instpred (formula_relop op t1 t2).
-    Proof.
-      unfold try_bvadd_cancel.
-      destruct σ; cbn; try discriminate.
-      (* [op : RelOp (ty.bvec n)] with [n] already fixed -- a genuinely
-         dependent case split, unlike `simplify_relop_spec`'s plain
-         [destruct op] on a still-generic [σ].  [depelim] (Equations,
-         already `Require Import`ed above) handles it; a bare [destruct]
-         fails trying to re-generalize [σ] because [bvadd_cancel_pair]
-         elsewhere in the goal pins it down. *)
-      depelim op; cbn; try discriminate;
-        destruct (bvadd_cancel_pair t1 t2) as [[[v1 v2] s]|] eqn:Hpair; cbn; try discriminate;
-        destruct (secLeakT s) eqn:Hleak; cbn; try discriminate;
-        intros [= <-];
-        apply bvadd_cancel_pair_spec in Hpair as [-> ->];
-        (* [Hleak : secLeakT s = true] is a bool equation, not the
-           coerced-to-Prop [secLeakT s] that `secLeakT_spec` expects --
-           `apply secLeakT_spec in Hleak` fails on the mismatch, hence the
-           detour through an intermediate [Is_true] proof. *)
-        assert (Hpub : secLeakT s) by (rewrite Hleak; exact I);
-        apply secLeakT_spec in Hpub; destruct Hpub as [fromEntails0];
-        (* [secLeakT_spec]'s conclusion is [instpred (formula_secLeak s)],
-           one [instpred]-on-[Formula] dispatch layer above
-           [instpred_formula_secLeak s].  That layer is DEFINITIONALLY
-           transparent here (`reflexivity` proves the two equal) but a bare
-           [cbn]/[unfold instpred_formula_secLeak] does not fire through it
-           -- `change ... with ...` (full conversion, not cbn's heuristics)
-           does. *)
-        change (instpred (formula_secLeak s)) with (instpred_formula_secLeak s) in fromEntails0;
-        match goal with |- instpred (if ?b then _ else _) ⊣⊢ _ => destruct b eqn:Hev end;
-        (* NOT a bracket: a bracket's slots count the FULL flat goal list at
-           that point (here 4 = 2 depelim branches x 2 from this destruct),
-           not "2 alternatives for this one destruct" -- that miscount is
-           exactly what cost the "expected 8 tactics" error two attempts
-           ago. [first] picks whichever alternative applies, per goal,
-           independent of how many goals are in flight. *)
-        first [rewrite instpred_dlist_empty | rewrite instpred_dlist_error];
-        constructor; intros ι Hwco; cbn; unfold instpred_formula_relop;
-        specialize (fromEntails0 ι Hwco I);
-        (* Peel the SECOND fold: [instpred_formula_secLeak s ι] is still
-           folded (specializing substitutes ι but does not itself unfold
-           anything) -- until [inst s ι] appears LITERALLY in fromEntails0's
-           type, destructing [inst s ι] below has nothing of fromEntails0's
-           to substitute into, no matter how the destruct's own goal
-           reduces. *)
-        change (instpred_formula_secLeak s ι) with (secLeak (inst s ι)) in fromEntails0;
-        unfold bop.evalRel; cbn;
-        (* [s] is public (secLeakT), so it denotes the SAME value [c] in
-           both worlds -- [inst s ι] is [SyncVal c], never [NonSyncVal],
-           which is what lets the cancellation go through without any
-           NonSyncVal/[secLeak] case split on [v1]/[v2] themselves (see
-           `secret-data-walls`: they are already plain [term_val]s, hence
-           trivially public).  Again NOT a bracket, for the same reason as
-           above (8 goals here, not 2) -- [match goal] reads [l]/[r] off
-           whichever hypothesis is actually in front of it, so it works
-           uniformly regardless of how many goals are in flight. *)
-        (* Under the pair model [s] need not even be public: [bv.add] cancels
-           a shared summand on EACH projection separately. *)
-        destruct (inst s ι) as [l r] eqn:Hs;
-        unfold bop.evalRel, ty.liftBinOp; cbn;
-        assert (HcancelL : v1 = v2 <-> bv.add v1 l = bv.add v2 l) by
-          (split; [intro; subst; reflexivity | eapply bv.add_cancel_r]);
-        assert (HcancelR : v1 = v2 <-> bv.add v1 r = bv.add v2 r) by
-          (split; [intro; subst; reflexivity | eapply bv.add_cancel_r]);
-        match type of Hev with (if ?E then _ else _) = _ => destruct E as [Heqv|Hne] end;
-        cbn in Hev; try discriminate;
-        subst; try rewrite <- HcancelL; try rewrite <- HcancelR;
-        (* The outer [True]/[False] here (from `instpred_dlist_empty`/
-           `_error` above) is [Pred w]'s own `bi_pure`-style embedding, not
-           literally Coq's `True`/`False` -- opaque to `cbn`'s unfolding
-           heuristics AND to [intuition]'s syntactic atom-matching, even
-           though it is fully convertible to plain `True`/`False`
-           (confirmed: an isolated opaque-wrapper replica reproduces
-           [intuition] getting stuck needing to produce the wrapped [True]
-           positively, or to eliminate the wrapped [False], exactly like
-           here). [exact I] / [destruct] / [exfalso] all check up to full
-           conversion rather than syntax, so they see through it where
-           [intuition] alone cannot; [tauto] finishes whatever is left once
-           the wrapper is gone. *)
-        split; intro HH;
-        first
-          [ solve [exact I]
-          | solve [destruct HH]
-          | solve [exfalso; tauto]
-          | solve [tauto]
-          | solve [exact HH]
-          | solve [split; reflexivity]
-          | solve [intuition congruence] ].
-    Qed.
-
-    (* ---- bvadd cancellation for formula_propeq --------------------------
-       The SAME cancellation as `try_bvadd_cancel` above, for the
-       PROPOSITIONAL equality constructor -- and, unlike that one, with NO
-       [secLeakT] guard, in either direction.
-
-       Why the guard is needed there and not here: [formula_relop]'s
-       interpretation (Formulas.v:138) goes through
-       [bop.eval_relop_relprop] and maps a [NonSyncVal] result to [False],
-       so for a secret shared operand the formula is False no matter what
-       the constants are -- which makes the "it holds" direction unsound
-       without [secLeakT].  [formula_propeq]'s interpretation is
-       [inst t1 ι = inst t2 ι], a STRUCTURAL equality on [RelVal] with no
-       such wall, so both directions are unconditional:
-
-         inst s ι = SyncVal c        -> SyncVal (add v1 c) = SyncVal (add v2 c)
-                                        <-> v1 = v2                (bv.add_cancel_r)
-         inst s ι = NonSyncVal l r   -> NonSyncVal (add v1 l) (add v1 r)
-                                      = NonSyncVal (add v2 l) (add v2 r)
-                                        <-> v1 = v2   (injectivity, then cancel
-                                                       in each component)
-
-       WHY THIS EXISTS AT ALL.  A loop whose exit compares two base-relative
-       pointers emits `formula_propeq (bvadd c1 p) (bvadd c2 p)` -- NOT
-       [formula_relop bop.eq], which is what `try_bvadd_cancel` is wired
-       into (`simplify_relop`, below).  With c1 <> c2 that is impossible, but
-       unrefuted it leaves one live dead path per trip and the whole rest of
-       the program is re-verified under each: residual goals grow as
-       `A_first + A_second * T_first`.  Measured on check_scalar's two-loop
-       rig: 92 goals where 29 addresses are touched
-       (case_study/RiscvPmp/CFGVer/diagnostics/
-        check-scalar-combined-cost-drivers.md, §5.5).
-
-       Note [formula_eq] is NOTATION for [formula_relop bop.eq]
-       (Formulas.v:409) -- do not confuse it with [formula_propeq]. *)
-    Definition try_bvadd_cancel_propeq {w : World} {σ} (t1 t2 : STerm σ w)
-      : option (DList w) :=
-      match σ return STerm σ w -> STerm σ w -> option (DList w) with
-      | ty.bvec n =>
-          fun t1 t2 =>
-            match bvadd_cancel_pair t1 t2 with
-            | Some (v1, v2, _) =>
-                Some (if bop.eval_relop_val bop.eq v1 v2 then empty else error)
-            | None => None
-            end
-      | _ => fun _ _ => None
-      end t1 t2.
-
-    Lemma try_bvadd_cancel_propeq_spec {w : World} {σ} (t1 t2 : STerm σ w)
-      (d : DList w) :
-      try_bvadd_cancel_propeq t1 t2 = Some d ->
-      instpred d ⊣⊢ instpred (formula_propeq t1 t2).
-    Proof.
-      (* [cbn] only in the HYPOTHESIS: cbn on the goal unfolds
-         [instpred (formula_propeq _ _)] into [instpred_formula_propeq _ _],
-         after which [instpred_formula_propeqₚ] no longer matches (its
-         primed twin does -- but keeping the goal folded is simpler). *)
-      unfold try_bvadd_cancel_propeq. intros Hc.
-      destruct σ; cbn in Hc; try discriminate.
-      destruct (bvadd_cancel_pair t1 t2) as [[[v1 v2] s]|] eqn:Hpair;
-        try discriminate.
-      injection Hc as <-.
-      apply bvadd_cancel_pair_spec in Hpair as [-> ->].
-      rewrite instpred_formula_propeqₚ.
-      (* Read [v1 = v2] / [v1 <> v2] off the boolean test via its reflect
-         lemma rather than by syntactically destructing the underlying
-         decidable -- the [if] shape that `try_bvadd_cancel_spec` matches on
-         is only exposed there by an earlier [depelim op; cbn]. *)
-      match goal with |- instpred (if ?b then _ else _) ⊣⊢ _ => destruct b eqn:Hev end;
-        pose proof (bop.eval_relop_val_spec bop.eq v1 v2) as Hrefl;
-        (* [cbn in Hrefl] FIRST: destructing the goal's boolean already
-           exposed it in reduced form ([eq_dec v1 v2 ||| false]), so [Hev]
-           and [Hrefl] must be brought to the same normal form before the
-           rewrite can see a match. *)
-        cbn in Hrefl; rewrite Hev in Hrefl;
-        [ rewrite instpred_dlist_empty | rewrite instpred_dlist_error ];
-        constructor; intros ι Hwco; cbn;
-        unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn;
-        (* the ONE case split: sync vs non-sync shared operand.  Both give
-           the same answer -- that is the whole point of doing this on
-           [formula_propeq], which has no NonSyncVal-to-False wall, rather
-           than on [formula_relop]. *)
-        destruct (inst s ι) as [l r] eqn:Hs; cbn;
-        inversion Hrefl as [Heqv|Hne]; subst;
-        split; intro HH;
-        first
-          [ solve [exact I]
-          | solve [destruct HH]
-          | solve [reflexivity]
-          (* NEITHER [injection] NOR [inversion] here: both dig THROUGH
-             [bv.add] into its [bv.truncn (bv.bin _ + bv.bin _)]
-             representation, so the equation they hand back is not in
-             [bv.add_cancel_r]'s shape and [exact] fails.  [congruence] on
-             the constructor arguments -- grabbed from the hypothesis by
-             pattern, since the shared operand is bound by the [destruct]
-             above and is named differently per branch -- keeps [bv.add]
-             folded.  (Verified in preamble mode before touching this file;
-             see the rocq-implementation skill.) *)
-          | solve [exfalso; apply Hne;
-                   match goal with
-                   | H : SyncVal ?a = SyncVal ?b |- _ =>
-                       assert (Hc : a = b) by congruence;
-                       exact (bv.add_cancel_r Hc)
-                   | H : NonSyncVal ?a _ = NonSyncVal ?b _ |- _ =>
-                       assert (Hc : a = b) by congruence;
-                       exact (bv.add_cancel_r Hc)
-                   end]
-          | solve [assumption] ].
-    Qed.
-
-    (* ---- the DUAL of bvadd_cancel_pair ----------------------------------
-       `bvadd_cancel_pair` recognises a shared TERM summand with differing
-       LITERALS (`c1 + p` vs `c2 + p`) and DECIDES the equation.  The mirror
+    (* ---- weaken a shared LITERAL summand: `c + x = c + y` ⟶ `x = y` -------
+       A shared TERM summand with differing literals (`c1 + p` vs `c2 + p`) is
+       a constant difference, which S1 (lin_decide) decides.  The mirror
        shape -- a shared LITERAL with differing TERMS (`c + x` vs `c + y`) --
        cannot be decided, but it can be WEAKENED to `x = y`, and that is worth
        doing because the remaining equation is the one shape the evar
@@ -4041,11 +3752,9 @@ End Lin.
        shape with k=0 on both sides (`q + 0` vs `q.1 + 0`, which every
        `gen_seg_contract` placement carries) is the other instance.
 
-       NO PUBLICNESS GUARD, for `try_bvadd_cancel_propeq`'s reason exactly:
-       `formula_propeq` is a STRUCTURAL equality on `RelVal` with no
-       NonSyncVal-to-False wall, so the weakening holds in the SyncVal and the
-       NonSyncVal case alike, componentwise.  Contrast `try_bvadd_cancel`,
-       wired into `formula_relop`, which does need `secLeakT`.
+       NO PUBLICNESS GUARD: `formula_propeq` is a STRUCTURAL equality on
+       `RelVal` with no NonSyncVal-to-False wall, so the weakening holds per
+       projection, whatever the operands' publicness.
 
        NEVER `error`: the returned DList is EQUIVALENT to the input formula
        (that is the spec), never a refutation. *)
@@ -4108,265 +3817,49 @@ End Lin.
         end.
     Qed.
 
-    Lemma secLeakT_inst {w : World} {σ} (a : Term w σ) (ι : Valuation w) :
-      Is_true (secLeakT a) -> instprop (wco w) ι -> secLeak (inst a ι).
-    Proof.
-      intros H Hw. apply secLeakT_spec in H. destruct H as [H].
-      specialize (H ι Hw I). cbn in H. exact H.
-    Qed.
-
-    (* ---- ISOLATE THE INNERMOST VARIABLE: `x + s = y` ⟶ `x = y + (-1)·s` -----
-       (PLAN-rsa.md Phase 1, 2026-10-22.)  try_unify_eq solves only a BARE
-       `var = term`, so on `x + s = y` it can only eliminate y.  In an ASSERT
-       that is the wrong variable whenever x is an angelic one introduced by a
-       consume -- a contract's or a block's logic variables are bound AFTER the
-       state they are matched against -- and y a variable of that state: the
-       obligation becomes `assert_vareq y (x + s)` on a universally bound y,
-       which postprocess cannot discharge (it would have to invert the term),
-       while `assert_vareq x (y − s)` is just a witness.  Worked case: a LoopN
-       block entered from a callee precondition, `4 + (eX − 4·mw) = 4 + xa`,
-       which try_bvadd_cancel_val_propeq weakens to `eX − 4·mw = xa`.
-
-       The solver has no quantifier information, so the INNERMOST variable
-       (smallest ctx.in_at) is the proxy for "the existential", which is
-       faithful exactly where these equations arise (a consume's evars are
-       innermost).  Where it is not (an inner universal against an outer
-       existential), neither orientation is dischargeable, so nothing is lost.
-       Either orientation states the same equation: this is a completeness
-       rule, never a soundness one.
-
-       GUARDED by secLeakT s.  The guard was load-bearing under the tagged
-       RelVal (`y − s` with x = SyncVal a, s = NonSyncVal t1 t2 was
-       NonSyncVal a a ≠ x); with RelVal a pair the inversion holds per
-       projection for ANY s, so the guard is now only a cost filter -- a
-       repair candidate, logged in relval-pair-baseline/AUDIT.md.  Fires only when the other side is a bare variable
-       y OUTER to x: if y is inner, try_unify_eq already eliminates it. *)
-    Equations bvadd_split_var {Σ n} (t : Term Σ (ty.bvec n))
-      : option (Term Σ (ty.bvec n) * nat * Term Σ (ty.bvec n)) :=
-      bvadd_split_var (term_binop bop.bvadd (@term_var _ x _ xIn) s) :=
-        Some (@term_var _ x _ xIn, ctx.in_at xIn, s);
-      bvadd_split_var (term_binop bop.bvadd s (@term_var _ x _ xIn)) :=
-        Some (@term_var _ x _ xIn, ctx.in_at xIn, s);
-      bvadd_split_var _ := None.
-
-    Lemma relval_bvadd_comm {n} (a b : RelVal (ty.bvec n)) :
-      bop.evalRel bop.bvadd a b = bop.evalRel bop.bvadd b a.
-    Proof.
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      destruct a as [a1 a2]; destruct b as [b1 b2]; cbn; f_equal; apply bv.add_comm.
-    Qed.
-
-    Lemma bvadd_split_var_inst {Σ n} (t : Term Σ (ty.bvec n)) x i s :
-      bvadd_split_var t = Some (x, i, s) ->
-      forall ι : Valuation Σ,
-        inst t ι = bop.evalRel bop.bvadd (inst x ι) (inst s ι).
-    Proof.
-      funelim (bvadd_split_var t); intros Heq; try discriminate;
-        injection Heq as <- <- <-; intros ι; [reflexivity|..];
-        apply relval_bvadd_comm.
-    Qed.
-
-    Lemma bv_add_sub_cancel {n} (a c : bv n) : bv.sub (bv.add a c) c = a.
-    Proof. unfold bv.sub. rewrite <- bv.add_assoc. rewrite bv.add_negate2. apply bv.add_zero_r. Qed.
-    Lemma bv_sub_add_cancel {n} (a c : bv n) : bv.add (bv.sub a c) c = a.
-    Proof. unfold bv.sub. rewrite <- bv.add_assoc. rewrite bv.add_negate. apply bv.add_zero_r. Qed.
-    (* multiplication by the literal -1 is negation; via the stdlib's almost-ring
-       lemmas, since bv has no generically declared `ring` *)
-    Lemma bv_mul_m1 {n} (c : bv n) : bv.mul (bv.of_Z (-1)) c = bv.negate c.
-    Proof.
-      pose proof (Coq.setoid_ring.Ring_theory.Rth_ARth
-                    (Coq.setoid_ring.Ring_theory.Eqsth (bv n))
-                    (Coq.setoid_ring.Ring_theory.Eq_ext bv.add bv.mul bv.negate)
-                    (bv.ring_theory n)) as AR.
-      (* `-1` is the numeral Z.neg 1, not syntactically `Z.opp 1` *)
-      replace (@bv.of_Z n (-1)) with (bv.negate (@bv.of_Z n 1))
-        by (rewrite bv.of_Z_negate; reflexivity).
-      rewrite bv.of_Z_one.
-      rewrite <- (Coq.setoid_ring.Ring_theory.ARopp_mul_l AR).
-      now rewrite bv.mul_one_l.
-    Qed.
-
-    (* `x + c = y ⇔ x = y − c` over RelVals, for a SYNCHRONISED c *)
-    Lemma relval_isolate {n} (x y : RelVal (ty.bvec n)) (c : bv n) :
-      bop.evalRel bop.bvadd x (SyncVal c) = y <->
-      x = bop.evalRel bop.bvsub y (SyncVal c).
-    Proof.
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      destruct x as [a1 a2]; destruct y as [b1 b2]; cbn; split; intro H.
-      (* projections, not injection: injection digs through bv.add into its
-         bv.truncn representation (see try_bvadd_cancel_val_propeq_spec) *)
-      all: pose proof (f_equal ty.projLeftRV H) as HL;
-           pose proof (f_equal ty.projRightRV H) as HR;
-           cbn in HL, HR; subst; f_equal;
-           first [ symmetry; apply bv_add_sub_cancel | apply bv_sub_add_cancel ].
-    Qed.
-
-    (* ...in the form the rule EMITS, `y + (-1)·c`: peval's ring normal form
-       folds it (`xa + (-1)·(-4·m)` is `xa + 4·m`), whereas `bvsub` is left
-       alone by peval and by the closers, so `y − c` survived as a residual
-       (measured, 2026-10-22) *)
-    Lemma relval_isolate_mul {n} (x y : RelVal (ty.bvec n)) (c : bv n) :
-      bop.evalRel bop.bvadd x (SyncVal c) = y <->
-      x = bop.evalRel bop.bvadd y
-            (bop.evalRel bop.bvmul (SyncVal (bv.of_Z (-1))) (SyncVal c)).
-    Proof.
-      rewrite (relval_isolate x y c).
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      rewrite bv_mul_m1. now destruct y.
-    Qed.
-
-    Definition term_var_at {Σ σ} (t : Term Σ σ) : option nat :=
-      match t with @term_var _ _ _ yIn => Some (ctx.in_at yIn) | _ => None end.
-
-    (* one orientation: l = x + s, r a bare variable outer to x *)
-    Definition try_isolate_aux {w : World} {n} (l r : Term w (ty.bvec n))
-      : option (Term w (ty.bvec n) * Term w (ty.bvec n)) :=
-      match bvadd_split_var l, term_var_at r with
-      | Some (x, i, s), Some j =>
-          if andb (Nat.ltb i j) (secLeakT s)
-          then Some (x, term_binop bop.bvadd r
-                          (term_binop bop.bvmul (term_val (ty.bvec n) (bv.of_Z (-1))) s))
-          else None
-      | _, _ => None
-      end.
-
-    (* both orientations *)
-    Definition try_isolate_pair {w : World} {n} (l r : Term w (ty.bvec n))
-      : option (DList w) :=
-      match try_isolate_aux l r with
-      | Some (x, e) => Some (dlist_propeq x e)
-      | None =>
-          match try_isolate_aux r l with
-          | Some (x, e) => Some (dlist_propeq x e)
-          | None => None
-          end
-      end.
-
-    (* ...also under a SHARED LITERAL, `c + l = c + r`.  That case is the one
-       that matters, and it is why this runs BEFORE try_bvadd_cancel_val_propeq
-       rather than on its output: solver_generic simplifies and then UNIFIES in
-       the same pass, so the weakened `l = r` that rule emits reaches
-       try_unify_eq before any later simplify pass could isolate it -- placed
-       after it, this rule never fired (measured, 2026-10-22). *)
-    Definition try_isolate_inner {w : World} {σ} (t1 t2 : STerm σ w)
-      : option (DList w) :=
-      match σ return STerm σ w -> STerm σ w -> option (DList w) with
-      | ty.bvec n =>
-          fun t1 t2 =>
-            match try_isolate_pair t1 t2 with
-            | Some d => Some d
-            | None =>
-                match bvadd_split_val t1, bvadd_split_val t2 with
-                | Some (v1, s1), Some (v2, s2) =>
-                    if bv.eqb v1 v2 then try_isolate_pair s1 s2 else None
-                | _, _ => None
-                end
-            end
-      | _ => fun _ _ => None
-      end t1 t2.
-
-    Lemma relval_bvadd_cancel_val {n} (v : bv n) (a b : RelVal (ty.bvec n)) :
-      bop.evalRel bop.bvadd (SyncVal v) a = bop.evalRel bop.bvadd (SyncVal v) b <->
-      a = b.
-    Proof.
-      split; [|now intros ->].
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      destruct a as [a1 a2]; destruct b as [b1 b2]; cbn; intro H;
-        pose proof (f_equal ty.projLeftRV H) as HL;
-        pose proof (f_equal ty.projRightRV H) as HR;
-        cbn in HL, HR; f_equal; eapply bv.add_cancel_l; eassumption.
-    Qed.
-
-    Lemma try_isolate_aux_inst {w : World} {n} (l r : Term w (ty.bvec n)) x e
-      (ι : Valuation w) :
-      try_isolate_aux l r = Some (x, e) -> instprop (wco w) ι ->
-      (inst l ι = inst r ι <-> inst x ι = inst e ι).
-    Proof.
-      unfold try_isolate_aux. intros H Hw.
-      destruct (bvadd_split_var l) as [[[x' i] s]|] eqn:Hl; try discriminate.
-      destruct (term_var_at r) as [j|]; try discriminate.
-      destruct (andb (Nat.ltb i j) (secLeakT s)) eqn:Hg; try discriminate.
-      injection H as <- <-.
-      apply andb_prop in Hg as [_ Hs].
-      pose proof (secLeakT_inst s ι (Is_true_eq_left _ Hs) Hw) as Hsl.
-      rewrite (bvadd_split_var_inst _ Hl ι). cbn.
-      destruct (inst s ι) as [c c2]; hnf in Hsl; cbn in Hsl; subst c2.
-      apply (relval_isolate_mul _ _ c).
-    Qed.
-
-    Lemma try_isolate_pair_spec {w : World} {n} (l r : Term w (ty.bvec n)) (d : DList w) :
-      try_isolate_pair l r = Some d ->
-      instpred d ⊣⊢ instpred (formula_propeq l r).
-    Proof.
-      unfold try_isolate_pair. intros Hc.
-      destruct (try_isolate_aux l r) as [[x e]|] eqn:H1.
-      - injection Hc as <-.
-        rewrite instpred_dlist_singleton. rewrite !instpred_formula_propeqₚ.
-        constructor; intros ι Hwco; cbn.
-        symmetry. apply (try_isolate_aux_inst l r ι H1 Hwco).
-      - destruct (try_isolate_aux r l) as [[x e]|] eqn:H2; try discriminate.
-        injection Hc as <-.
-        rewrite instpred_dlist_singleton. rewrite !instpred_formula_propeqₚ.
-        constructor; intros ι Hwco; cbn.
-        rewrite <- (try_isolate_aux_inst r l ι H2 Hwco).
-        split; intros; symmetry; assumption.
-    Qed.
-
-    Lemma try_isolate_inner_spec {w : World} {σ} (t1 t2 : STerm σ w) (d : DList w) :
-      try_isolate_inner t1 t2 = Some d ->
-      instpred d ⊣⊢ instpred (formula_propeq t1 t2).
-    Proof.
-      unfold try_isolate_inner. intros Hc.
-      destruct σ; cbn in Hc; try discriminate.
-      destruct (try_isolate_pair t1 t2) as [d'|] eqn:H1.
-      - injection Hc as <-. now apply try_isolate_pair_spec.
-      - destruct (bvadd_split_val t1) as [[v1 s1]|] eqn:E1; try discriminate.
-        destruct (bvadd_split_val t2) as [[v2 s2]|] eqn:E2; try discriminate.
-        destruct (bv.eqb_spec v1 v2) as [<-|]; try discriminate.
-        apply try_isolate_pair_spec in Hc. rewrite Hc. rewrite !instpred_formula_propeqₚ.
-        constructor; intros ι Hwco; cbn.
-        rewrite (bvadd_split_val_inst _ E1 ι) (bvadd_split_val_inst _ E2 ι).
-        symmetry. apply relval_bvadd_cancel_val.
-    Qed.
-
     Lemma try_lin_cancel_spec {w : World} {σ} (op : RelOp σ) (t1 t2 : STerm σ w) (d : DList w) :
       try_lin_cancel op t1 t2 = Some d -> instpred d ⊣⊢ instpred (formula_relop op t1 t2).
     Proof.
       unfold try_lin_cancel. destruct (lin_decide op t1 t2) as [d'|] eqn:H.
       - intros [= <-]. now apply lin_decide_spec in H.
-      - destruct (rng_decide op t1 t2) as [d'|] eqn:H2.
-        + intros [= <-]. now apply rng_decide_spec in H2.
-        + apply try_bvadd_cancel_spec.
+      - apply rng_decide_spec.
     Qed.
 
     Definition try_lin_propeq {w : World} {σ} (t1 t2 : STerm σ w) : option (DList w) :=
       match lin_decide_propeq t1 t2 with
       | Some d => Some d
-      | None =>
-          match rng_decide_propeq t1 t2 with
-          | Some d => Some d
-          | None => try_bvadd_cancel_propeq t1 t2
-          end
+      | None => rng_decide_propeq t1 t2
       end.
     Lemma try_lin_propeq_spec {w : World} {σ} (t1 t2 : STerm σ w) (d : DList w) :
       try_lin_propeq t1 t2 = Some d -> instpred d ⊣⊢ instpred (formula_propeq t1 t2).
     Proof.
       unfold try_lin_propeq. destruct (lin_decide_propeq t1 t2) as [d'|] eqn:H.
       - intros [= <-]. now apply lin_decide_propeq_spec in H.
-      - destruct (rng_decide_propeq t1 t2) as [d'|] eqn:H2.
-        + intros [= <-]. now apply rng_decide_propeq_spec in H2.
-        + apply try_bvadd_cancel_propeq_spec.
+      - apply rng_decide_propeq_spec.
     Qed.
+
+    (* the de Bruijn level of a bare variable (S2 below, SolverLin.v) *)
+    Definition term_var_at {Σ σ} (t : Term Σ σ) : option nat :=
+      match t with @term_var _ _ _ yIn => Some (ctx.in_at yIn) | _ => None end.
 
     (* ---- PLAN-bv-arith-solver S2: solve a bv propeq for one unit variable ----
        Same linear view of `t1 - t2`.  Among the atoms that are a bare variable
        with coefficient +-1 and occur in no other atom, pick one and emit
        `x = -k * rest`, so unification eliminates that variable whatever the
-       equation's orientation -- try_isolate_inner needs the `x + s = y` shape.
+       equation's orientation.  It replaced the pattern rule try_isolate_inner
+       (`x + s = y` only; removed 2026-11-09, .claude/archive/
+       old-bvadd-rules-2026-11-09.md).  Why the variable must be solved for at
+       all: try_unify_eq eliminates only a BARE `var = term`, and in an ASSERT
+       the variable to eliminate is the angelic one a consume introduced, not
+       the state's universal one (postprocess cannot invert a term).
        CHOICE (pick_pref, PLAN-rsa O5): only a variable with NO publicness
        fact (secLeakT false), the innermost (smallest ctx.in_at) of those; if
-       every candidate is public, decline (None: the older rules take over) --
-       UNLESS the rest is variable-free: `x = constant` is a pin, not an
+       every candidate is public, the innermost candidate anyway (FALLBACK,
+       2026-11-09, PLAN-bv-arith-solver O6: declining left RsaMontymulOuter's
+       mmq-block entry `n = L4 + R` with the angelic R already public, since
+       mmq_inv states `secLeakvar "R"` first; the removed try_isolate_inner had
+       isolated R there) -- a public candidate is also preferred when its
+       rest is variable-free: `x = constant` is a pin, not an
        elimination in terms of other variables, and it is pure gain (RsaCcopy's
        loop exit `5 - c + nl + s = 4 + nl + s`, c public: declined, `c = 1`
        reached the closer unsolved and cost ~1.5 s per leaf, valid_ccl_loop
@@ -4428,13 +3921,21 @@ Section Iso.
   Qed.
   (* the innermost candidate that the predicate calls non-public OR whose rest
      is variable-free (`x = constant`: a pin, eliminating x in terms of
-     nothing -- RsaCcopy's loop exit `c = 1` with c public, 2026-11-09); None
-     if there is no such candidate *)
+     nothing -- RsaCcopy's loop exit `c = 1` with c public, 2026-11-09); if
+     there is no such candidate, the innermost candidate of all (the
+     all-public fallback); None only if there is no candidate *)
   Definition pick_pref (pub : T -> bool) (l : list (nat * ((Z * T) * list (Z * T)))) :=
-    pick_min (List.filter (fun '(_, ((_, a), r)) =>
-      orb (negb (pub a)) (match r with nil => true | cons _ _ => false end)) l).
+    match pick_min (List.filter (fun '(_, ((_, a), r)) =>
+      orb (negb (pub a)) (match r with nil => true | cons _ _ => false end)) l) with
+    | Some p => Some p
+    | None => pick_min l
+    end.
   Lemma pick_pref_in pub l p : pick_pref pub l = Some p -> List.In p l.
-  Proof. unfold pick_pref. intros Hq. apply pick_min_in, List.filter_In in Hq. tauto. Qed.
+  Proof.
+    unfold pick_pref. destruct (pick_min (List.filter _ l)) as [q|] eqn:Hq.
+    - intros [= <-]. apply pick_min_in, List.filter_In in Hq. tauto.
+    - apply pick_min_in.
+  Qed.
   Lemma lin_cands_in l i k a r : List.In (i, ((k, a), r)) (lin_cands l) ->
     List.In ((k, a), r) (lin_splits l) /\ is_unit k = true.
   Proof.
@@ -4518,19 +4019,6 @@ End Iso.
       destruct (lin_iso _ t1 t2) as [[a b]|] eqn:Hl; try discriminate. injection Hc as <-.
       rewrite instpred_dlist_singleton. rewrite !instpred_formula_propeqₚ.
       constructor; intros ι Hwco; cbn. symmetry. exact (lin_iso_inst _ _ _ Hl ι).
-    Qed.
-
-    Definition try_lin_isolate {w : World} {σ} (t1 t2 : STerm σ w) : option (DList w) :=
-      match lin_isolate t1 t2 with
-      | Some d => Some d
-      | None => try_isolate_inner t1 t2
-      end.
-    Lemma try_lin_isolate_spec {w : World} {σ} (t1 t2 : STerm σ w) (d : DList w) :
-      try_lin_isolate t1 t2 = Some d -> instpred d ⊣⊢ instpred (formula_propeq t1 t2).
-    Proof.
-      unfold try_lin_isolate. destruct (lin_isolate t1 t2) as [d'|] eqn:H.
-      - intros [= <-]. now apply lin_isolate_spec in H.
-      - apply try_isolate_inner_spec.
     Qed.
 
     (* ---- soundness of the fetch-bound discharge --------------------------
@@ -4692,7 +4180,7 @@ End Iso.
       instpred (simplify_relop op t1 t2) ⊣⊢ instpred (formula_relop op t1 t2).
     Proof.
       unfold simplify_relop.
-      (* The eq and neq arms now dispatch through try_bvadd_cancel, so their
+      (* The eq and neq arms dispatch through try_lin_cancel, so their
          scrutinee has to be destructed.  Do it by NAME: an Ltac
          `context[match _ with _ => _ end]` pattern does not reliably match a
          match scrutinee, and silently not firing leaves the goal untouched.
@@ -4720,13 +4208,10 @@ End Iso.
       arw;
       rewrite ?simplify_eq_spec ?simplify_relopb_spec ?formula_relop_term' ?peval_sound;
       arw; arw_slow;
-      (* Never reached before the [try_bvadd_cancel]-dispatch was added to
-         this proof: the eq/neq arms' [try_bvadd_cancel] = None branch (the
-         cancellation rule not firing) is left needing
+      (* A decider's None branch is left needing
          [instpred_formula_relop op (peval t1) (peval t2) ⊣⊢
           instpred_formula_relop op t1 t2] -- plain peval soundness for the
-         relop (this file never actually compiled end-to-end before, see
-         `try_bvadd_cancel_spec` above, so this branch was never exercised).
+         relop.
          [peval_sound : peval t ≡ t] is stated PER-VALUATION (it takes an
          explicit ι), so [rewrite peval_sound] cannot reach into the still-
          unapplied [⊣⊢] wrapper -- confirmed in an isolated replica of
@@ -4796,22 +4281,22 @@ End Iso.
                                                 | Some F2' => singleton (formula_or (PathCondition_to_Formula F1') (PathCondition_to_Formula F2'))
                                          end
                                   end
-      (* bvadd cancellation FIRST: a base-relative pointer-compare loop exit
-         emits `formula_propeq (bvadd c1 p) (bvadd c2 p)`, which with
-         c1 <> c2 is impossible but which `simplify_propeq` (syntactic
-         equality + structural decomposition) cannot refute -- leaving one
-         live dead path per trip.  See `try_bvadd_cancel_propeq` above. *)
+      (* DECIDE first (S1 linear difference, S3 intervals): a base-relative
+         pointer-compare loop exit emits `formula_propeq (c1 + p) (c2 + p)`,
+         which with c1 <> c2 is impossible but which `simplify_propeq`
+         (syntactic equality + structural decomposition) cannot refute --
+         leaving one live dead path per trip. *)
       | formula_propeq t1 t2   =>
           let t1 := peval t1 in
           let t2 := peval t2 in
           match try_lin_propeq t1 t2 with
           | Some d => d
           | None =>
-          (* ...then `x + s = y` (also under a shared literal) with x the
-             INNERMOST variable is solved for x, so unification eliminates x
-             and not y: see `try_isolate_inner` above.  BEFORE the weakening
-             below, whose output unify would act on in the same pass. *)
-          match try_lin_isolate t1 t2 with
+          (* ...then S2 solves for one non-public unit variable, so
+             unification eliminates that one: see `lin_isolate` above.  BEFORE
+             the weakening below, whose output unify would act on in the same
+             pass. *)
+          match lin_isolate t1 t2 with
           | Some d => d
           | None =>
               (* ...and if the shared summand is the LITERAL rather than the
@@ -4901,7 +4386,7 @@ End Iso.
           | |- instpred (match ?scrut with | Some _ => _ | None => _ end) ⊣⊢ _ =>
               destruct scrut as [d|] eqn:Hv
           end.
-          * apply try_lin_isolate_spec in Hv; rewrite Hv.
+          * apply lin_isolate_spec in Hv; rewrite Hv.
             constructor; intros ι Hwco; cbn; unfold instpred_formula_propeq.
             now rewrite !peval_sound.
           * match goal with
