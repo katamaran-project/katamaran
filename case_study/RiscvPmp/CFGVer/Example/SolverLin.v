@@ -87,6 +87,26 @@ Definition s2_tests :=
 Lemma s2_tests_ok : s2_tests = (Some 0, Some 0, Some 0, Some 1, Some 2).
 Proof. vm_compute. reflexivity. Qed.
 
+(* ---- S2 choice: only a variable with NO publicness fact (PLAN-rsa O5) ----
+   With k and c known public, `T = k + c` must eliminate T, not the innermost
+   k: eliminating a public variable leaves the bare one unsplit by the
+   closer's rv_leaf and turns bounds into wrap-around differences (mmq
+   361 s -> >750 s).  If every candidate is public S2 declines (raw None):
+   an existential carries no facts, so nothing O5 needs is lost.  The [ctx]
+   rows are the same equations with no facts: innermost, as before. *)
+Definition Ckc : PathCondition ΣT := [ctx] ▻ formula_secLeak vk ▻ formula_secLeak vc.
+Definition Call : PathCondition ΣT := Ckc ▻ formula_secLeak vT.
+Definition s2_pref_tests :=
+  ( iso_lhs (sf Ckc (peq vT (vk ⊕ vc)))             (* k, c public     : T (1) *)
+  , iso_lhs (sf [ctx] (peq vT (vk ⊕ vc)))           (* no facts        : k (0) *)
+  , iso_lhs (sf Ckc (peq (vx ⊕ vq) (vk ⊕ vc)))      (* x, q non-public : x (3) *)
+  , option_map (fun '(a, _) => term_var_at a)
+      (lin_iso (fun _ => true) vT (vk ⊕ vc))        (* all public, raw : None *)
+  , iso_lhs (sf Call (peq (vk ⊕ vc) (vT ⊕ tz 1)))    (* all public, sf  : None (was k) *)
+  ).
+Lemma s2_pref_tests_ok : s2_pref_tests = (Some 1, Some 0, Some 3, None, None).
+Proof. vm_compute. reflexivity. Qed.
+
 (* ---- S2 over a SUBTRACTION: the variable to isolate sits under a bvsub ----
    canon_term prints a negative coefficient as `bvsub`, so the difference of
    `q = T + (k - x)` comes back as a chain like `q -ᵇ T -ᵇ k +ᵇ x`.  Before
@@ -108,7 +128,7 @@ Fixpoint sub_free (f : nat) (t : Term ΣT ty_xlenbits) : bool :=
            end
   end.
 Definition iso_raw (t1 t2 : Term ΣT ty_xlenbits) : option (option nat * bool) :=
-  option_map (fun '(a, b) => (term_var_at a, sub_free 64 b)) (lin_iso t1 t2).
+  option_map (fun '(a, b) => (term_var_at a, sub_free 64 b)) (lin_iso (fun _ => false) t1 t2).
 Definition s2_sub_tests :=
   ( iso_raw vq (vT ⊕ (vk ⊖ vx))                     (* k only under a bvsub : k (0) *)
   , iso_raw (vx ⊖ vk) (vT ⊖ vc)                     (* both sides bvsub      : k (0) *)

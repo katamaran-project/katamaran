@@ -4358,13 +4358,22 @@ End Lin.
         + apply try_bvadd_cancel_propeq_spec.
     Qed.
 
-    (* ---- PLAN-bv-arith-solver S2: solve a bv propeq for its INNERMOST unit variable ----
+    (* ---- PLAN-bv-arith-solver S2: solve a bv propeq for one unit variable ----
        Same linear view of `t1 - t2`.  Among the atoms that are a bare variable
-       with coefficient +-1 and occur in no other atom, pick the innermost
-       (smallest ctx.in_at) and emit `x = -k * rest`, so unification eliminates
-       that variable whatever the equation's orientation -- try_isolate_inner
-       needs the `x + s = y` shape.  UNGUARDED (D2): propeq is pair equality and
-       the rewrite is an equivalence in both runs, secret or not. *)
+       with coefficient +-1 and occur in no other atom, pick one and emit
+       `x = -k * rest`, so unification eliminates that variable whatever the
+       equation's orientation -- try_isolate_inner needs the `x + s = y` shape.
+       CHOICE (pick_pref, PLAN-rsa O5): only a variable with NO publicness
+       fact (secLeakT false), the innermost (smallest ctx.in_at) of those; if
+       every candidate is public, decline (None: the older rules take over).
+       An existential has no facts, so the eliminations O5 is for still
+       happen.  Eliminating a PUBLIC variable buys nothing and costs the
+       closer: mmq's `R := T - L4`, `k := T - c` left T unsplit by rv_leaf (it
+       destructs only variables with a secLeak fact) and turned the bounds
+       into wrap-around differences lia cannot close (361 s -> killed at
+       750 s).  Soundness only uses membership (pick_pref_in).
+       UNGUARDED (D2): propeq is pair equality and the rewrite is an
+       equivalence in both runs, secret or not. *)
 Section Iso.
   Context {Σ : LCtx} {n : nat}.
   Local Notation T := (Term Σ (ty.bvec n)).
@@ -4412,6 +4421,11 @@ Section Iso.
     induction l as [|p' l IH]; cbn [pick_min List.In]; [discriminate|].
     destruct (pick_min l) as [q|]; [destruct (Nat.ltb (fst q) (fst p'))|]; intros [= <-]; auto.
   Qed.
+  (* the innermost candidate the predicate calls non-public; None if none is *)
+  Definition pick_pref (pub : T -> bool) (l : list (nat * ((Z * T) * list (Z * T)))) :=
+    pick_min (List.filter (fun '(_, ((_, a), _)) => negb (pub a)) l).
+  Lemma pick_pref_in pub l p : pick_pref pub l = Some p -> List.In p l.
+  Proof. unfold pick_pref. intros Hq. apply pick_min_in, List.filter_In in Hq. tauto. Qed.
   Lemma lin_cands_in l i k a r : List.In (i, ((k, a), r)) (lin_cands l) ->
     List.In ((k, a), r) (lin_splits l) /\ is_unit k = true.
   Proof.
@@ -4441,22 +4455,22 @@ Section Iso.
     intros E Hw. assert (E0 : v ⊕ kk ⊗ tvZ 0 ≡ v) by (rewrite tvZ_zero; ring).
     rewrite (E ι). specialize (E0 ι). cbn in E0, Hw |- *. rewrite Hw. exact E0.
   Qed.
-  Definition lin_iso (t1 t2 : T) : option (T * T) :=
+  Definition lin_iso (pub : T -> bool) (t1 t2 : T) : option (T * T) :=
     let '(c, ms) := lin_view qfuel (lin_diff t1 t2) in
-    match pick_min (lin_cands (lin_prune ms)) with
+    match pick_pref pub (lin_cands (lin_prune ms)) with
     | Some (_, ((k, a), r)) => Some (a, canon_term (tvZ (-1) ⊗ tvZ k ⊗ lin_eval c r))
     | None => None
     end.
-  Lemma lin_iso_inst t1 t2 a b : lin_iso t1 t2 = Some (a, b) ->
+  Lemma lin_iso_inst pub t1 t2 a b : lin_iso pub t1 t2 = Some (a, b) ->
     forall ι, inst t1 ι = inst t2 ι <-> inst a ι = inst b ι.
   Proof.
     unfold lin_iso.
     pose proof (lin_view_sound qfuel (lin_diff t1 t2)) as Hs.
     destruct (lin_view qfuel (lin_diff t1 t2)) as [c ms].
     pose proof (lin_eval_prune c ms) as Hp.
-    destruct (pick_min (lin_cands (lin_prune ms))) as [[i [[k a'] r]]|] eqn:Hm; [|discriminate].
+    destruct (pick_pref pub (lin_cands (lin_prune ms))) as [[i [[k a'] r]]|] eqn:Hm; [|discriminate].
     intros [= <- <-] ι.
-    apply pick_min_in, lin_cands_in in Hm as [Hsp Hu].
+    apply pick_pref_in, lin_cands_in in Hm as [Hsp Hu].
     pose proof (lin_splits_sound c _ _ _ _ Hsp) as Hsplit.
     pose proof (is_unit_sq _ Hu) as Hkk.
     rewrite lin_diff_equiv in Hs.
@@ -4482,7 +4496,7 @@ End Iso.
     Definition lin_isolate {w : World} {σ} (t1 t2 : STerm σ w) : option (DList w) :=
       match σ return STerm σ w -> STerm σ w -> option (DList w) with
       | ty.bvec n => fun t1 t2 =>
-          match lin_iso t1 t2 with
+          match lin_iso (fun a => secLeakT (w := w) a) t1 t2 with
           | Some (a, b) => Some (dlist_propeq a b)
           | None => None end
       | _ => fun _ _ => None
@@ -4492,9 +4506,9 @@ End Iso.
     Proof.
       unfold lin_isolate. intros Hc.
       destruct σ; cbn in Hc; try discriminate.
-      destruct (lin_iso t1 t2) as [[a b]|] eqn:Hl; try discriminate. injection Hc as <-.
+      destruct (lin_iso _ t1 t2) as [[a b]|] eqn:Hl; try discriminate. injection Hc as <-.
       rewrite instpred_dlist_singleton. rewrite !instpred_formula_propeqₚ.
-      constructor; intros ι Hwco; cbn. symmetry. exact (lin_iso_inst _ _ Hl ι).
+      constructor; intros ι Hwco; cbn. symmetry. exact (lin_iso_inst _ _ _ Hl ι).
     Qed.
 
     Definition try_lin_isolate {w : World} {σ} (t1 t2 : STerm σ w) : option (DList w) :=

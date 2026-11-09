@@ -379,12 +379,16 @@ rows of 2026-11-05 for the measurements).
 ### Why now
 
 - **Elimination.** In montymul's 4-unrolled loop, `mm_bounds` with
-  `k = T + (-1)·c` eliminates the wrong existential. `try_isolate_inner` is
-  guarded by `secLeakT s`, and c's publicness fact (`c = R`) is produced after
-  `mm_bounds`, so the bare parameter T is substituted instead. Stopgap in use:
-  orient the equation `T = k + c` by hand (cfgver-contracts STOPGAP rule).
-- **Dead branches reach the closer.** With the reoriented contract,
-  `valid_mmq_loop` went from 361 s to more than 1800 s.
+  `T = k + c` (the committed form) eliminates the wrong existential.
+  `try_isolate_inner` is guarded by `secLeakT s`, and c's publicness fact
+  (`c = R`) is produced after `mm_bounds`, so the bare parameter T is
+  substituted instead. Stopgap tried: orient the equation by hand as
+  `k = T + (-1)·c`, the existential bare (cfgver-contracts STOPGAP rule).
+  (Corrected 2026-11-06: an earlier version of this bullet had the two
+  orientations swapped.)
+- **Dead branches reach the closer.** With the reoriented (stopgap)
+  contract, `valid_mmq_loop` went from 361 s to more than 1800 s, so the
+  stopgap was reverted in RsaMontymul.v; `T = k + c` stays committed.
   - The wrong branch's first leaf is the block-exit pc equation
     `q = 0x180 + q`, which is false from its syntax alone.
   - The solver does not decide it: `bvadd_cancel_pair` needs a `bvadd` on
@@ -493,9 +497,10 @@ S = solver (`issue/solver-o5`, `theories/`). C = closer (`issue/rsa-montymul`,
     the hole scan and the axiom probe by hand.
 - **O5 on `issue/rsa-montymul`.**
   - Merge KatamaranRel and rebuild the RSA chain.
-  - Revert the stopgaps: `mm_bounds` back to `k = T + (-1)·c`; the
-    `param_eliminated` lint kept as a lint; the cfgver-contracts STOPGAP
-    rule.
+  - Revert the stopgaps: `mm_bounds` stays `T = k + c` (the `k = T + (-1)·c`
+    stopgap is already reverted); the `param_eliminated` lint kept as a
+    lint; the cfgver-contracts STOPGAP rule; RsaMontymulOuter's
+    `rv_chain` / `x_state` orientation.
   - Add S4.
   - Measure `valid_mmq_loop` (baseline 361 s) and re-run the leaf-pin census.
 
@@ -709,6 +714,41 @@ max(1.5×, +10 s) of the baseline).
   (memory: merge gate disabled). Every lemma O1–O3 added is closed by `Qed`
   with no new `Axiom`/`Parameter`, so the probe can only fail on something
   that predates this plan.
+
+### O5 PROGRESS (2026-11-06, on `issue/rsa-montymul`)
+
+- **Build A** (KR merged, stopgap reverted, S1–S3 as merged): mmq REGRESSED,
+  killed by the watchdog at 750 s (baseline 499 s on this box); mmt improved
+  (22.6 s against 30 s).
+- **Stage split** (`Example/Rsa/ZZMmqStageA.v`): VC construction 208 s against
+  101.5 s, cbn on hypotheses 94 s, and 6 of 14 goals fail or time out. The
+  pinned stuck leaves (`ZZMmqStuck.v`) are TRUE bound goals lia cannot close
+  in time. They are not a false-branch search.
+- **Mechanism.** S2 picked the innermost unit variable, so mmq's ASSUMEs
+  eliminated the PUBLIC bare variables (`R := T - L4`, `k := T - c`). The
+  bounds became wrap-around differences (`0xffffffff*c + T`), and T (with no
+  direct secLeak fact) stayed an unsplit NonSyncVal pair in rv_leaf.
+- **Fix (Emiel: "Reorder + decline").**
+  - S2 now isolates only a variable with no publicness fact (`secLeakT`
+    false), the innermost of those, and declines when every candidate is
+    public (`pick_pref`). An existential carries no facts, so the
+    eliminations O5 is for still happen. SolverLin rows `s2_pref_tests`.
+  - `mmq_inv` states `mm_bounds` after `secLeakvar c, k` (mmt_inv's order).
+    `mmq_state` no longer contains it, and `mmq_post` keeps its order.
+    Expected result: `T := k + c`, with `k + c = L4 + R` left as a hypothesis
+    (all four public, so S2 declines).
+  - A first variant, "prefer non-public, else innermost", was rejected
+    before building: with `T = k + c` assumed before any fact it still
+    eliminates k.
+- **Build B** (the fix above, 2026-11-06 12:45, log `scratchpad/o5/buildB.log`
+  of session e8983f70): GREEN. `valid_mmq_loop` 429.5 s (0.86× this box's
+  499 s baseline), `mmt` 19.0 s; RsaMontymul.vo 612 s user, peak 10.5 GB.
+  No sentinel run after the `pick_pref` change yet: it is done after the
+  KatamaranRel (pub-binders) merge, on the final base (Emiel, 2026-11-09).
+- **Remaining:** merge KR + rebuild (Solver.vo, sentinels, SolverLin,
+  RsaMontymul); then the stopgap reverts (Outer's `x_state` orientation, the
+  cfgver-contracts STOPGAP rule; `param_eliminated` stays as a lint; Outer's
+  `rv_chain` belongs to O5(b) cursor arrays, not here), S4, the leaf-pin census.
 
 ### Timing
 

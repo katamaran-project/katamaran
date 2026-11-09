@@ -311,13 +311,15 @@ Definition mmq_regs {Σ} (c k L4 eY eM eD xu fm : Term Σ ty_xlenbits) : Asserti
     ∗ T3 ↦ᵣ xu ∗ T4 ↦ᵣ fm ∗ A3 ↦ᵣ mask31
     ∗ A2 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1)) )%asn.
 
-Definition mmq_state {Σ} (c k : Term Σ ty_xlenbits) (eY eM eD yE mE dS T xu fm VY VM L4 : Term Σ _)
+(* mm_bounds is NOT part of the state: mmq_inv states it after `secLeakvar c, k`,
+   so its `T = k + c` is assumed with c, k already public and the solver's S2
+   eliminates T, not k (PLAN-rsa O5; mmt_inv has the same order). *)
+Definition mmq_state {Σ} (c k : Term Σ ty_xlenbits) (eY eM eD yE mE dS xu fm VY VM L4 : Term Σ _)
     (yr yd mr md dd dw dr : Term Σ (clemv_ty 4)) : Assertion Σ :=
   ( mm_arrays c k eY eM eD yE mE dS yr yd mr md dd dw dr
     ∗ mmq_regs c k L4 eY eM eD xu fm
     ∗ asn.formula (formula_propeq VY (t_val2 yd yr))
-    ∗ asn.formula (formula_propeq VM (t_val2 md mr))
-    ∗ mm_bounds c k T )%asn.
+    ∗ asn.formula (formula_propeq VM (t_val2 md mr)) )%asn.
 
 Definition mmq_inv : Assertion (mmqCtx ▻ "a"∷ty_xlenbits) :=
   ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
@@ -325,12 +327,13 @@ Definition mmq_inv : Assertion (mmqCtx ▻ "a"∷ty_xlenbits) :=
     (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
     (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
       ( mmq_state (term_var "c") (term_var "k") (term_var "eY") (term_var "eM") (term_var "eD")
-          (term_var "yE") (term_var "mE") (term_var "dS") (term_var "T")
+          (term_var "yE") (term_var "mE") (term_var "dS")
           (term_var "xu") (term_var "fm") (term_var "VY") (term_var "VM")
           (term_var "L4")
           (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
           (term_var "dd") (term_var "dw") (term_var "dr")
         ∗ secLeakvar "c" ∗ secLeakvar "k"
+        ∗ mm_bounds (term_var "c") (term_var "k") (term_var "T")
         ∗ asn.formula (formula_relop bop.bvult (term_var "R") (term_var "c"))
         ∗ unroll_cong 4 (term_var "c") (term_var "R") )))))))))
     ∗ secLeakvar "eY" ∗ secLeakvar "eM" ∗ secLeakvar "eD"
@@ -347,11 +350,12 @@ Definition mmq_post : Assertion (mmqCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
     (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
     (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
       ( mmq_state (term_var "c") (term_var "k") (term_var "eY") (term_var "eM") (term_var "eD")
-          (term_var "yE") (term_var "mE") (term_var "dS") (term_var "T")
+          (term_var "yE") (term_var "mE") (term_var "dS")
           (term_var "xu") (term_var "fm") (term_var "VY") (term_var "VM")
           (term_var "L4")
           (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
           (term_var "dd") (term_var "dw") (term_var "dr")
+        ∗ mm_bounds (term_var "c") (term_var "k") (term_var "T")
         ∗ asn.formula (formula_propeq (term_var "c") (term_var "R")) )))))))))
     ∗ mmq_scratch )%asn.
 
