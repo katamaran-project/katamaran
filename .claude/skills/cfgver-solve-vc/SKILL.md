@@ -188,6 +188,18 @@ examples verify without it). Trap for the measurement itself: a copy of a
 tactic pasted into a probe under ANOTHER name is not the same tactic if the
 original's name is shadowed -- time the real one.
 
+**A closer leaf (`rv_leaf` / `bv_lin`, `Example/Muladd/MuladdParamClose.v`)
+times out in `lia`, a FALSE ground leaf reaches the closer, or true leaves
+spend their time translating hypotheses unrelated to the goal → implement
+S4** (`plans/PLAN-bv-arith-solver.md`, "S4 closer hardening (C)"): a
+precheck that fails a leaf at once when its negation is ground-decidable,
+plus a relevance filter that runs `bv_lin` first on only the hypotheses
+connected to the goal through shared variables (full context as fallback).
+Designed, NOT built: its one motivating case (montymul's false
+`q = 0x180 + q`, given 430 hypotheses, `lia` timeout 60 s, 2026-11-05) is
+refuted by solver rule S1 since O2. Emiel, 2026-11-09: if the symptom
+recurs, do S4 rather than another workaround.
+
 ## When `vm_compute` itself hangs
 
 A symbolic (non-literal) argument reaching `bv.of_N` at width 32 does not reduce

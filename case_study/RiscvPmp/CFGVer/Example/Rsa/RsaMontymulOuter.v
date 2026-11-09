@@ -220,13 +220,6 @@ Definition x_state {Σ} (x n VX u cx xr xd : Term Σ _) : Assertion Σ :=
     ∗ clem_arrv_angelic 4 (-4) "xd" (t_off x u 0) u x xd
     ∗ A0 ↦ᵣ u
     ∗ asn.formula (formula_propeq VX (t_val2 xd xr))
-    (* the natural orientation.  On 2026-11-05 it had to be written
-       `cx = n - u`: the solver then substituted the PARAMETER n := u + cx,
-       after which a block's `T = L4 + R` read `cx + u = L4 + R'`, no side a
-       variable, R' was never solved and the block post's facts did not
-       frame.  S2 now isolates only a non-public variable (pick_pref,
-       PLAN-bv-arith-solver O5), so the orientation should no longer matter;
-       mm_param_lint below reports whether a parameter is eliminated *)
     ∗ asn.formula (formula_propeq n (term_binop bop.bvadd u cx)) )%asn.
 
 (* the registers the body only reads (set by the prologue) *)
@@ -352,64 +345,6 @@ Definition mmb_annot : list AnnotInstr :=
     (List.combine (List.seq 0 (length mmb_instrs)) mmb_instrs).
 
 Example mmb_lint : (unbare_exists mmb_pre, unbare_exists mmb_post) = ([], []) := eq_refl.
-
-(* ---- lint 2 (DRAFT, 2026-11-05; move to Example/InvLint.v at the next
-   rebuild of its users): a BITVECTOR equation must not eliminate a
-   parameter.  `n = u + cx` with n a context variable and u, cx existentials
-   makes the solver substitute n := u + cx; every later equation over n then
-   has a sum where a variable was, so a block context variable fixed by such
-   an equation (mmq's R, by `T = L4 + R`) is never solved, and an
-   existential's publicness reaches the caller only as `secLeak (u + cx)`,
-   which the solver does not isolate.  Orient it with the existential bare:
-   `cx = n - u`.  Flagged: a bare non-existential side whose other side is
-   COMPOUND and mentions an existential (var = var is harmless either way).
-   LIST equations are exempt: there substituting the parameter (`VY = rev yd
-   ++ yr`) is what lets the value chain through blocks. *)
-Fixpoint term_vars {Σ σ} (t : Term Σ σ) : list LVar :=
-  match t with
-  | term_var x => [x]
-  | term_binop _ t1 t2 => term_vars t1 ++ term_vars t2
-  | term_unop _ t1 => term_vars t1
-  | _ => []
-  end.
-
-Definition elim_side {Σ σ} (ex : list LVar) (t1 t2 : Term Σ σ) : list LVar :=
-  match t1, t2 with
-  | term_var _, term_var _ => []
-  | term_var x, _ =>
-      if existsb (String.eqb x) ex then []
-      else if existsb (fun y => existsb (String.eqb y) ex) (term_vars t2) then [x] else []
-  | _, _ => []
-  end.
-
-Definition ty_is_bv (σ : Ty) : bool := match σ with ty.bvec _ => true | _ => false end.
-
-Fixpoint asn_param_elim {Σ} (ex : list LVar) (a : Assertion Σ) : list LVar :=
-  match a with
-  | asn.formula (@formula_propeq _ σ t1 t2) =>
-      if ty_is_bv σ then List.app (elim_side ex t1 t2) (elim_side ex t2 t1) else []
-  | asn.sep a1 a2 | asn.or a1 a2 => List.app (asn_param_elim ex a1) (asn_param_elim ex a2)
-  | asn.exist _ _ a' => asn_param_elim ex a'
-  | _ => []
-  end.
-
-Definition param_eliminated {Σ} (a : Assertion Σ) : list LVar :=
-  asn_param_elim (asn_exists a) a.
-
-(* a DIAGNOSTIC, not a check (Emiel 2026-11-09): a syntactic `param = …`
-   is harmless now that S2 picks the variable to eliminate (pick_pref), so
-   the lint only reports which equations COULD eliminate a parameter *)
-Compute
-  ( param_eliminated mmq_inv, param_eliminated mmq_post
-  , param_eliminated mmt_inv, param_eliminated mmt_post
-  , param_eliminated mmb_pre, param_eliminated mmb_post ).
-
-(* negative control: the pre-2026-11-05 orientations are flagged *)
-Example mm_param_lint_neg :
-  param_eliminated (Σ := ["n"∷ty_xlenbits])
-    (asn.exist "u" ty_xlenbits (asn.exist "cx" ty_xlenbits
-       (asn.formula (formula_propeq (term_var "n")
-          (term_binop bop.bvadd (term_var "u") (term_var "cx")))))) = ["n"] := eq_refl.
 
 (* STOPGAP closer (Emiel 2026-11-05; fold into MuladdParamClose.rv_leaf at
    the next rebuild of its users, then drop mb_search_ch): a leaf that holds

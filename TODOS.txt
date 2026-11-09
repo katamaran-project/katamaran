@@ -401,3 +401,12 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	branch-workflow + phase-check skills ("runs once, at the merge", the accepted-risk section), CLAUDE.md (Results.v
 	"the merge gate's build target", phase-check paragraph), git-workflow-guard.sh's deny text. Fold into the skill
 	streamlining. Also decide the phase-check step 2: -vos/-vok leaves no .vo (measured slower than a full rebuild).
+- S4 closer hardening: DESIGNED, NOT BUILT (Emiel, 2026-11-09: "If we ever run into such a problem again, we should
+	definitely do S4."). Design: case_study/RiscvPmp/CFGVer/plans/PLAN-bv-arith-solver.md, "S4 closer hardening (C)".
+	+ Trigger: a closer leaf (rv_leaf / bv_lin, Example/Muladd/MuladdParamClose.v) that times out in lia, a FALSE
+	  ground leaf reaching the closer, or true leaves spending their time translating irrelevant hypotheses.
+	+ Fix: (1) precheck -- fail a leaf at once if its negation is ground-decidable; (2) relevance filter -- run bv_lin
+	  first on the hypotheses transitively connected to the goal through shared variables, full context as fallback.
+	+ Why deferred: the one motivating case (ZZMmqLeafPin.v, 2026-11-05: false `q = 0x180 + q` given 430 hypotheses,
+	  lia timeout 60 s; true leaves >98% of their time in translation) is refuted by solver rule S1 since O2; the
+	  2026-11-09 census (ZZMmqQPin.v) finds no 0x180 leaf among valid_mmq_loop's 10 remaining asserts.

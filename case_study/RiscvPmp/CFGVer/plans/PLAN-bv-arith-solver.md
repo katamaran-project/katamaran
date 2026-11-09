@@ -775,9 +775,31 @@ max(1.5×, +10 s) of the baseline).
   - The lint's `++` parsed as term append; it is now `List.app`.
   - Outer is not in `_CoqProject`; build it with direct `coqc` and the
     `Makefile.coq.conf` flags.
-- **Remaining:** the cfgver-contracts STOPGAP rule (the orientation advice is
-  now obsolete); S4; the leaf-pin census. Outer's `rv_chain` belongs to
-  O5(b) cursor arrays, not here.
+- **STOPGAP removed (Emiel: "delete the stopgap and all the associated
+  bloat", 2026-11-09).** The cfgver-contracts section "Orient bitvector
+  equations: the EXISTENTIAL bare, never the parameter" and Outer's whole
+  `param_eliminated` lint block (`term_vars`, `elim_side`, `ty_is_bv`,
+  `asn_param_elim`, the `Compute`, `mm_param_lint_neg`) are deleted, verbatim
+  copies in `.claude/archive/orient-stopgap-2026-11-09.md`; `pick_pref`
+  chooses the variable to eliminate, so contract authors need not orient
+  equations. Outer recompiled: `valid_mmb` 90.5 s, 123.7 s user, peak
+  6.5 GB. Kept: `mmb_lint` (InvLint's `unbare_exists`, a different check)
+  and Outer's `rv_chain` closer (O5(b) cursor arrays, not this plan).
+- **Leaf-pin census (2026-11-09, probe `Example/Rsa/ZZMmqQPin.v`,
+  untracked):** the postprocessed `valid_mmq_loop` tree has 10 `assertk`
+  leaves, and NO assert or assume mentions 0x180 (positive control: a
+  planted `q = 0x180 + q` is found). So `q = 0x180 + q` no longer reaches
+  the closer: S1 refutes it in the solver, as O0 Finding 1 predicted. With
+  mmq at 267.6 s against the 361 s baseline, the O5 gate is met.
+- **S4 NOT added (Emiel, 2026-11-09).** Its only motivating leaf is gone, and
+  "less complexity is always better". The design above stays. **If a closer
+  leaf ever times out in `lia`, a false ground leaf reaches the closer, or
+  leaves spend their time on irrelevant hypotheses again, do S4** rather
+  than a workaround. Recorded in `TODOS.txt` and as a symptom→fix line in
+  cfgver-solve-vc ("When the TACTIC, not the executor, is slow").
+- **Remaining for O5:** nothing. O6 cleanup/docs next (core-executor-
+  internals on `pick_pref`); Outer's `rv_chain` belongs to O5(b) cursor
+  arrays.
 
 ### Timing
 
@@ -788,3 +810,4 @@ max(1.5×, +10 s) of the baseline).
 | 2026-11-05 | O3 | — | — | 26 | 21 | Solver.vo 306 s (first try); sentinels + SolverLin 946 s user / 1183 s wall (incl. -vos closure); preamble port checks ~10 s |
 | 2026-11-05 | O4 | — | — | 67 | 58 | full closure forced -j1 TIMED: 3466 s user / 4027 s wall, peak 9.95 GB; 0.960× the relval-rsa baseline; no kills |
 | 2026-11-09 | O5 KR-merge check + pick_pref constant rest + x_state revert | — | — | ~85 | 69 | phase-check 2022 s; Solver.vo + failed SolverLin (unchecked test row) 635 s; Build C 1350 s; Outer 117 s + 11 s (lint `++` parse error); pet OOMs replaying Outer's prefix (>7.6 GB) |
+| 2026-11-09 | O5 stopgap removal + leaf-pin census | — | — | ~10 | 3 | Outer 123.7 s user / 132 s wall; ZZMmqQPin 51 s user / 57 s wall (vm_compute 45 s, peak 6.3 GB); preamble walker check < 1 s |
