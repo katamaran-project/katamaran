@@ -19,6 +19,11 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   there, but the full proof check is the merge gate's.
 - **Next:** GATE S / P1-P4 below, each with Emiel's go-ahead (D3 auto-open,
   D4 auto-close still unbuilt).
+- **UPDATE (2026-11-10, later): D3 auto-open is built, light side only** (see
+  "D3 RESULT"). The heavy side (`VerifierRel`, `Adequacy`, …) is RED by
+  agreement until D4 exists; then D6a (concrete mirror + refinement of
+  `sexec_before`) once. Next: discuss D4's design with Emiel (step 3 of
+  Phase S), then GATE S.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -305,6 +310,53 @@ head-address guard.
 - Phase check: changed files + every user of a changed name (grep) full;
   their stale dependencies `-vos`. No negative controls in the touched files.
 
+## D3 RESULT (2026-11-10): auto-open, light side GREEN
+
+Emiel: "Light only" (heavy side may stay red until D3 + D4 exist, then
+D6a once), "step 1 first" (ghosts probe, then no ghosts), "Count misfires
+first", "Harden auto-open first".
+
+- **Mechanism** (`Verifier.v`, the AUTO-OPEN block before `lookup_instr`):
+  `step_after_drop` runs `sexec_before ai := sexec_ghosts (ai_ghost_before
+  ai) ;; auto_open (ai_instr ai)`. `auto_open_lems` reads `rs1`'s value off
+  the heap (`find_chunk_ptsreg_precise`, not consumed), forms `p := peval
+  (t +ᵇ sext imm)` as execute_LOAD/STORE does, and returns
+  `[AnnotCLemma (clem_arrv_take_first w s t)]` iff no `ptstomem` /
+  `ptstomem_readonly` cell sits at `p` (`chunk_cell_at`) and the FIRST arrv
+  of the access width starting at `p` whose count does not peval to `0`
+  (`chunk_arrv_at`) exists; otherwise `[]`, whose bind collapses
+  (`ghost_binds_nil`). It only CHOOSES a ghost; what runs is the ordinary
+  CLem, so soundness is take_first's. Concrete side: not built (D6a).
+- **Hardening** ("Harden auto-open first"): the count≠0 conjunct and the
+  readonly arm. Why: the cell test is syntactic and MISSES real cells,
+  because peval is not a normal form (`peval(4+(-c+nl+s))` = `4 +ᵇ (s +ᵇ nl
+  -ᵇ c)` vs `peval(4+(0xffffffff*c+nl+s))` = `4 +ᵇ (s +ᵇ nl +ᵇ 0xffffffff
+  *ᵇ c)`, Term_eqb false; TODOS.txt). A miss plus an empty array at that
+  address (a done prefix ending at the cursor) used to force a doomed
+  take_first, an unconditional failure of the path, not a discarded branch.
+- **Probe** `Example/ZZAutoOpen.v` (untracked): the copy loop with split
+  fixed `[q; e1; e2]` / entry `[d; s; m; cs; ds]`; `valid_ac_ghosts`
+  (explicit takes) 0.49 s, `valid_ac_plain` (NO ghosts; failed before D3)
+  0.79 s; both Fail controls (guard removed) still fail. Post drops the
+  arrays (no fold without D4).
+- **Misfire census** `Example/Rsa/ZZCclAutoCensus.v` (untracked):
+  RsaCcopy's valid_ccl_loop with a debug break per access, 23 heaps.
+  auto_open fired 4 times, all in the branch where the WRITTEN `take_first
+  td` matched the done "dv" array (same tag as the remaining one; the
+  CLem's array consume is angelic), a branch that fails anyway. With the
+  written takes REMOVED (`no_take`) valid_ccl still proves: 5.36 s vs
+  7.7 s warm with them, so P3 dropping them is a saving.
+- **Sentinels** (user s, after hardening): LoopI 24.15 (24.2), CSL2 14.29
+  (14.3), Cmovznz4 15.10 (15.1), RsaCcopy 31.35 (27.0; ccl 10.21 s, ccf
+  3.13 s), RsaMemcpy 14.77 (14.07; proofs 2.92 / 0.22 / 0.06 s). RsaCcopy
+  is 1.16×, inside the 1.2× gate; warm rerun of valid_ccl 7.7 s vs 10.2 s
+  in the build, so mostly noise, but the scan is not free there. RsaCcopy
+  Fail control still fails.
+- **Heavy side RED by agreement (NOT rebuilt, so the exact breakage is
+  unmeasured):** the concrete `cexec_cfg_addr` has no mirror of
+  `sexec_before`, and `VerifierRel`'s refinement unfolds `step_after_drop`
+  (~line 1920) expecting the ghosts alone. D6a fixes it together with D4.
+
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
 - **P1** Settle D5 (one rule or two) on measurements: run LoopI and one RSA
@@ -353,3 +405,5 @@ copy relations need no take/drop. Kept as O3's fallback.
 | 2026-11-09 | R1 light rest | user s: Memcpy 14.07, Memset 13.93, Memmove 19.58, SpikeSub 24.52, SpikeSub2 25.74, SpikeSb 13.61, SpikeArrv 15.26, SpikeNest 21.80, LoopD 12.46, D0 13.98, DAng 8.09, G 22.33, K 18.13, M 18.04, Tail 7.78, TailVC 117.21 (7.2 GB) | all 19 migrated light files GREEN (Fail controls still fail); RsaMontymul mmt 15.1 s (15.0), mmq 277.8 s (298.1 baseline), 9.66 GB; Outer valid_mmb 85.3 s (88.5), 6.44 GB |
 | 2026-11-10 | R2 heavy | user: Adequacy 59.57 s (7.53 GB), GenCompose 40.78 s (7.44 GB), EndToEnd 44.13 s (7.49 GB), CountdownRecResult 20.80 s | all GREEN, no Admitted |
 | 2026-11-10 | R2 users | 265.3 s wall, 193.7 s user, 7.44 GB peak | `make -j1 …vok` of MuladdParamResult, CheckScalarParamResult, RsaSpikeSubResult, RsaSpikeSub2Result, RsaCcopyGateResult, RsaSpikeNestValid, deps (GenProg, MuladdParam(VC), CheckScalarParam(Instrs/VC), RsaCcopyGate) as `-vos`: all GREEN. First timing of phase-check's vos+vok route |
+| 2026-11-10 | D3 light | user: Verifier 15.15, Tables 8.08, Contracts 8.34, GenContract 8.05, Prelude 7.46, GenSegment 11.90, MuladdParamClose 14.10 s | 4.73 GB peak |
+| 2026-11-10 | D3 sentinels (hardened) | user: LoopN 7.88, LoopI 24.15, CSL1 13.85, CSL2 14.29, Cmovznz4 15.10, RsaCcopy 31.35, RsaMemcpy 14.77 s | all GREEN, RsaCcopy Fail control still fails; ZZAutoOpen 14.37 s user (valid_ac_plain 0.79 s) |

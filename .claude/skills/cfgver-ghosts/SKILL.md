@@ -38,7 +38,11 @@ strip : list AnnotInstr -> list AST := map ai_instr
 ## Interpretation
 
 `sexec_ghost a {w : World} : SHeapSpec Unit w` is an ordinary action, bound in
-`step_after_drop` as `ghosts_before ;; sexec_instruction ;; ghosts_after`.
+`step_after_drop` as `sexec_before ai ;; sexec_instruction ;; ghosts_after`,
+where `sexec_before ai := sexec_ghosts (ai_ghost_before ai) ;; auto_open
+(ai_instr ai)` (PLAN-arrv-auto D3, 2026-11-10; symbolic side only, the
+concrete mirror is D6a). `auto_open` adds a `take_first` before a
+LOAD/STORE (cfgver-arrays, "Auto-open").
 Ghosts run AFTER `chunk_gc`, so a debug break dumps the post-GC heap.
 
 | `Annot` | symbolic | concrete | soundness |

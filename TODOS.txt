@@ -375,6 +375,13 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	+ A. AUTOMATIC take/add: when a load/store address lands inside an arrv chunk, the executor opens the cell and
 	  closes it again itself (VeriFast-style auto-open), instead of take_first/take_last/add_first/add_last
 	  annotations at every access. Removes most per-instruction annotations; LoopN's generated ones go too.
+	  STATUS (2026-11-10, PLAN-arrv-auto D3): the OPEN half is built (Verifier.v auto_open / sexec_before, light side
+	  only, heavy side red until D4 + D6a); the close half is D4.
+	+ peval is NOT a normal form for bv sums (found by PLAN-arrv-auto D3's census, 2026-11-10):
+	  peval(4+(-c+nl+s)) = 4 +ᵇ (s +ᵇ nl -ᵇ c) but peval(4+(0xffffffff*c+nl+s)) = 4 +ᵇ (s +ᵇ nl +ᵇ 0xffffffff *ᵇ c),
+	  Term_eqb false. Every syntactic-modulo-peval match (auto_open's cell test, lookup_instr, is_exit, blk_code_in)
+	  can miss equal addresses. Harmless so far (auto_open skips empty arrays, so a miss cannot force a doomed
+	  open); fix by canonicalising `-ᵇ c` and `0xffffffff *ᵇ c` to one form in peval if a match ever needs it.
 	+ B. ONE array with a cursor instead of the done/rest split in loop invariants: a load reads element i of vs, a
 	  store updates element i. No split, so no seeds/glue at loop boundaries: empty, empty_at, join, pad, split,
 	  empty_elim, nonempty, lockstep, flip become unnecessary. Needs solver/peval support for list index/update

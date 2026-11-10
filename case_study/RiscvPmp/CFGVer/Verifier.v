@@ -1126,6 +1126,91 @@ Section CFGVerificationDerived.
       SHeapSpec.bind (sexec_ghosts nil) f Φ h = T f tt Φ h.
     Proof. reflexivity. Qed.
 
+    (* ================================================================== *)
+    (* AUTO-OPEN (PLAN-arrv-auto D3).  Before a LOAD/STORE whose address   *)
+    (* is the START of a NONEMPTY-looking `arrv` (count not peval'd to 0)  *)
+    (* of the access's width, and which has no `ptstomem(_readonly)` cell  *)
+    (* yet, run that array's `take_first`.  A PURE scan of                 *)
+    (* the heap that only CHOOSES a ghost: what runs is the ordinary CLem  *)
+    (* (its premise `n ≠ 0` included), so soundness is take_first's and    *)
+    (* the concrete mirror may pick the lemma list angelically.  The scan   *)
+    (* reads the address exactly as execute_LOAD/STORE forms it            *)
+    (* (`rs1 +ᵇ sext imm`, Machine.v) and compares modulo peval, as         *)
+    (* lookup_instr does.  No match: `[]`, whose bind collapses             *)
+    (* (ghost_binds_nil), so a program without arrays is unaffected.        *)
+    (* ================================================================== *)
+    Definition ww_bytes (wd : WordWidth) : nat :=
+      match wd with BYTE => 1 | HALF => 2 | WORD => 4 end.
+
+    (* base register, offset, width in bytes *)
+    Definition mem_access (i : AST) : option (RegIdx * bv 12 * nat) :=
+      match i with
+      | LOAD imm rs1 _ _ wd => Some (rs1, imm, ww_bytes wd)
+      | STORE imm _ rs1 wd  => Some (rs1, imm, ww_bytes wd)
+      | _                   => None
+      end.
+
+    (* a cell already open at p: writable or read-only *)
+    Definition chunk_cell_at {Σ} (p : Term Σ ty_xlenbits) (c : Chunk Σ) : bool :=
+      match c with
+      | chunk_user (ptstomem _) ts          => Term_eqb (peval (env.head (env.tail ts))) p
+      | chunk_user (ptstomem_readonly _) ts => Term_eqb (peval (env.head (env.tail ts))) p
+      | _                                   => false
+      end.
+
+    (* an arrv [a; n; e; vs] of width wb starting at p, NOT an empty seed
+       (count peval'd to the literal 0).  The cell test is syntactic and can
+       miss a cell (peval keeps `s - c` and `s + 0xffffffff * c` apart), and
+       an empty array is what typically starts at an already-open cell: a
+       done prefix whose end is the cursor.  Its take_first can only fail. *)
+    Definition chunk_arrv_at {Σ} (p : Term Σ ty_xlenbits) (wb : nat) (c : Chunk Σ) :
+        option CLem :=
+      match c with
+      | chunk_user (arrv w s t) ts =>
+          let a := env.head (env.tail (env.tail (env.tail ts))) in
+          let n := env.head (env.tail (env.tail ts)) in
+          if andb (andb (Nat.eqb w wb) (Term_eqb (peval a) p))
+                  (negb (Term_eqb (peval n) (term_val ty_xlenbits bv.zero)))
+          then Some (clem_arrv_take_first w s t) else None
+      | _ => None
+      end.
+
+    Fixpoint first_some {A B} (f : A -> option B) (l : list A) : option B :=
+      match l with
+      | nil       => None
+      | cons x l' => match f x with Some y => Some y | None => first_some f l' end
+      end.
+
+    Definition auto_open_lems {Σ} (i : AST) (h : SHeap Σ) : list Annot :=
+      match mem_access i with
+      | Some (rs1, imm, wb) =>
+          match reg_convert rs1 with
+          | Some r =>
+              match find_chunk_ptsreg_precise r h with
+              | Some (t, _) =>
+                  let p := peval (term_binop bop.bvadd t
+                                    (term_val ty_xlenbits (bv.sext imm))) in
+                  if List.existsb (chunk_cell_at p) h then nil
+                  else match first_some (chunk_arrv_at p wb) h with
+                       | Some k => [AnnotCLemma k]
+                       | None   => nil
+                       end
+              | None => nil
+              end
+          | None => nil
+          end
+      | None => nil
+      end.
+
+    (* chunk_gc's pattern: read the heap, then run what it chose. *)
+    Definition auto_open (i : AST) {w : World} : SHeapSpec Unit w :=
+      fun Φ h => sexec_ghosts (auto_open_lems i h) Φ h.
+
+    (* everything before the instruction: the written ghosts, then the
+       automatic opens (on the heap the written ghosts left) *)
+    Definition sexec_before (ai : AnnotInstr) {w : World} : SHeapSpec Unit w :=
+      ⟨ θ ⟩ _ <- sexec_ghosts (ai_ghost_before ai) ;; auto_open (ai_instr ai).
+
     (* lookup_instr / is_exit: syntactic-modulo-peval matching of the     *)
     (* current pc term against the table keys.  `peval` on BOTH sides is  *)
     (* required: solver substitutions leave keys unnormalized             *)
@@ -1656,7 +1741,7 @@ Section CFGVerificationDerived.
       ⊢ Sub Σ0 -> SInstrTableW -> SExitTable -> STerm ty_xlenbits ->
         STerm ty_xlenbits -> STerm ty_word -> SHeapSpec (STerm ty_xlenbits) :=
       fun w trans tbl exits apc anp wd =>
-        ⟨ θ1 ⟩ _    <- sexec_ghosts (ai_ghost_before ai) ;;
+        ⟨ θ1 ⟩ _    <- sexec_before ai ;;
         ⟨ θ2 ⟩ apc' <- sexec_instruction (ai_instr ai)
                          (persist__term apc θ1) (persist__term anp θ1)
                          (persist__term wd  θ1) ;;
@@ -1880,6 +1965,17 @@ Section CFGVerificationDerived.
       - apply cext_bind; [apply cext_sexec_ghost|]. intros w1 th1 _. apply IH.
     Qed.
 
+    Lemma cext_auto_open (i : AST) {w : World} : CExt (auto_open i (w := w)).
+    Proof. intros P1 P2 HP h. unfold auto_open. apply cext_sexec_ghosts, HP. Qed.
+
+    Lemma cext_sexec_before (ai : AnnotInstr) {w : World} :
+      CExt (sexec_before ai (w := w)).
+    Proof.
+      unfold sexec_before.
+      apply cext_bind; [apply cext_sexec_ghosts|]. intros w1 th1 _.
+      apply cext_auto_open.
+    Qed.
+
     (* cext_evalStoreSpec + sext_sexec is the bridge down into the CORE
        executor; without those two this lemma has no way through `sexec`. *)
     Lemma cext_sexec_instruction (i : AST) {w : World}
@@ -1949,7 +2045,7 @@ Section CFGVerificationDerived.
       CExt (step_after_drop rec ai trans tbl exits apc anp wd).
     Proof.
       unfold step_after_drop.
-      apply cext_bind; [apply cext_sexec_ghosts|]. intros w1 th1 _.
+      apply cext_bind; [apply cext_sexec_before|]. intros w1 th1 _.
       apply cext_bind; [apply cext_sexec_instruction|]. intros w2 th2 apc'.
       apply cext_bind; [apply cext_sexec_ghosts|]. intros w3 th3 _.
       apply Hrec.
