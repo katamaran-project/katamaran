@@ -1759,8 +1759,8 @@ Section AdequacyTools.
             iDestruct "Hself'" as "[Hcont Hbsb]".
             iDestruct (cexec_block_at_sound _ _ _ _ _ Hselfarm with "Hh")
               as (ent) "[Hpre Hpost]".
-            iDestruct (pure_keep with "[] Hpre") as "[%Hsub Hpre]".
-            { iApply ("Hcont" $! v ent). }
+            iSpecialize ("Hcont" $! v ent).
+            iDestruct (pure_keep with "Hcont Hpre") as "[%Hsub Hpre]".
             iApply myWP2_step_join.
             iApply (blockSound_span_to_whole words instrs v b (env.cat fx ent)
                       (myWP2_loop ExitCondIprop) Hsub
@@ -1779,8 +1779,8 @@ Section AdequacyTools.
             (* every branch here takes a step, whichever `first` is *)
             iIntros "(Hbs & Hself & H) Hk". iApply myWP2_from_step.
             (* the step strips the entry step's ▷ (stripped below) *)
-            iDestruct (later_if with "Hself") as "#Hself".
-            iCombine "Hbs Hself H" as "H". iRevert "H Hk".
+            iDestruct (later_if with "Hself") as "#Hselfl". iClear "Hself".
+            iCombine "Hbs Hselfl H" as "H". iRevert "H Hk".
             destruct (instrs !! v) as [i|] eqn:Hlk.
             ++ destruct (ai_block i) as [b|] eqn:Hbl.
                { (* ---- BLOCK branch.  The executor replaced this instruction
@@ -1891,7 +1891,7 @@ Section AdequacyTools.
     (* `itable_rel ∧ etable_rel →` premise, discharged here by the   *)
     (* caller-supplied faithfulness facts at ι.                          *)
     (* ---------------------------------------------------------------- *)
-    Lemma sound_cexec_triple_addr_myWP2_w {Γ : LCtx} {pre post instrs cexit fuel loop}
+    Lemma sound_cexec_triple_addr_myWP2_w {Γ : LCtx} {pre post instrs cexit fuel self}
         (words : bv xlenbits -> bv word)
         (* the ALIASES, never a spelled-out tuple.  This is now the SIXTH
            signature caught with a literal `list (Term _ ty_xlenbits * AST)` in
@@ -1913,14 +1913,17 @@ Section AdequacyTools.
          it is what the trusted statements name — so the projection lives at
          every use site rather than inside it. *)
       (forall words : bv xlenbits -> bv word,
-         cexec_triple_addr loop pre instrs words cexit fuel post tbl exits (λ _ _, True) []) →
+         cexec_triple_addr self pre instrs words cexit fuel post tbl exits (λ _ _, True) []) →
       ⊢ blocksSound words instrs -∗
         ∀ a : RelVal ty_xlenbits,
+        (* the self-call's premise, LATER: the run's entry step strips it
+           (sound_exec_cfg_addr_myWP2).  Trivial for `self = None`. *)
+        ▷ selfSound words instrs (cself_of self ι.["a"∷ty_xlenbits ↦ a]) -∗
         asn.interpret pre ι.["a"∷ty_xlenbits ↦ a] ∗ ⌜secLeak a⌝ ∗
         pc ↦ᵣ a ∗ (∃ v, nextpc ↦ᵣ v) ∗
         ptsto_instrs_w words (ai_instr <$> instrs) -∗
         (∀ an,
-           ⌜∃ v, an = SyncVal v ∧ (loop || exit_hit cexit v) = true⌝ ∗
+           ⌜∃ v, an = SyncVal v ∧ exit_hit cexit v = true⌝ ∗
            pc ↦ᵣ an ∗ (∃ v, nextpc ↦ᵣ v) ∗
            ptsto_instrs_w words (ai_instr <$> instrs) ∗
            (* RE-THREADED 2026-09-03; commit 2b6c7753 removed exactly this
@@ -1947,7 +1950,7 @@ Section AdequacyTools.
          sound_exec_cfg_addr_myWP2.  That is why threading the value inward
          costs no change to the trusted surface. *)
       iIntros (Htrip) "#Hbsw".
-      iIntros (a) "(Hpre & %HsLa & Hpc & [%npc Hnpc] & Hinstrs) Hk".
+      iIntros (a) "#Hself (Hpre & %HsLa & Hpc & [%npc Hnpc] & Hinstrs) Hk".
       (* Name the words the memory actually holds; they instantiate both the
          uniform VC and the word half of cexec_triple_addr's demonic_ctx. *)
       specialize (Htrip words).
@@ -1976,8 +1979,9 @@ Section AdequacyTools.
                     (wtable_rel_cws_of words Hif))) a npc).
       apply produce_sound in Htrip.
       iPoseProof (Htrip with "[$] Hpre") as "(%h2 & [Hh2 %Hexec])". clear Htrip.
-      iApply (sound_exec_cfg_addr_myWP2 loop true a npc ExitCondIprop _ _ Hexec
-        with "[$Hbsw $Hpc $Hnpc $Hinstrs $Hh2]").
+      iApply (sound_exec_cfg_addr_myWP2 _ true a npc ExitCondIprop _ _ Hexec
+        with "[Hpc Hnpc Hinstrs Hh2]").
+      { iFrame "Hbsw Hpc Hnpc Hinstrs Hh2". iExact "Hself". }
       (* The fifth conjunct used to be DROPPED (`& _`).  It is
          `∃ h', interpret_scheap h' ∧ ⌜Φ an h'⌝`, and Φ here is
          cexec_triple_addr's `consume ens ι.["a"↦a].["an"↦na]` — so
@@ -1998,21 +2002,21 @@ Section AdequacyTools.
        the executor's frame carries `ptsto_instrs_w words` and needs that exact
        words back for its induction hypothesis, so a caller that went through
        the ∃ form could not continue. *)
-    Lemma sound_cexec_triple_addr_myWP2 {Γ : LCtx} {pre post instrs cexit fuel loop}
+    Lemma sound_cexec_triple_addr_myWP2 {Γ : LCtx} {pre post instrs cexit fuel}
         {tbl : SInstrTable (wlctx Γ)}
         {exits : SExitTable (wlctx Γ)}
         (ι : Valuation Γ) (ExitCondIprop : iProp Σ)
         (Hif : itable_rel (w := wlctx Γ) instrs tbl ι)
         (Hef : etable_rel (w := wlctx Γ) cexit exits ι) :
       (forall words : bv xlenbits -> bv word,
-         cexec_triple_addr loop pre instrs words cexit fuel post tbl exits (λ _ _, True) []) →
+         cexec_triple_addr None pre instrs words cexit fuel post tbl exits (λ _ _, True) []) →
       (forall words : bv xlenbits -> bv word, ⊢ blocksSound words instrs) →
       ⊢ ∀ a : RelVal ty_xlenbits,
         asn.interpret pre ι.["a"∷ty_xlenbits ↦ a] ∗ ⌜secLeak a⌝ ∗
         pc ↦ᵣ a ∗ (∃ v, nextpc ↦ᵣ v) ∗
         ptsto_instrs (ai_instr <$> instrs) -∗
         (∀ an,
-           ⌜∃ v, an = SyncVal v ∧ (loop || exit_hit cexit v) = true⌝ ∗
+           ⌜∃ v, an = SyncVal v ∧ exit_hit cexit v = true⌝ ∗
            pc ↦ᵣ an ∗ (∃ v, nextpc ↦ᵣ v) ∗
            ptsto_instrs (ai_instr <$> instrs) ∗
            asn.interpret post (ι.["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ an]) -∗
@@ -2025,7 +2029,8 @@ Section AdequacyTools.
       iPoseProof (sound_cexec_triple_addr_myWP2_w words ExitCondIprop Hif Hef
                     Htrip with "[]") as "Hrun".
       { iExact "Hbsw". }
-      iApply ("Hrun" $! a with "[$Hpre $Hpc $Hnpc $Hinstrs]").
+      iApply ("Hrun" $! a with "[] [$Hpre $Hpc $Hnpc $Hinstrs]").
+      { iModIntro. cbn [cself_of option_map selfSound]. done. }
       { iPureIntro. exact HsLa. }
       iIntros (an) "(%Hexit & Hpc & Hnpc & Hinstrs & HPOST)".
       iApply ("Hk" $! an). iFrame "Hpc Hnpc HPOST".
@@ -2076,35 +2081,54 @@ Section AdequacyTools.
              ExitCond) -∗
           myWP2_step ExitCond.
     Proof.
-      apply (sound_cexec_triple_addr_myWP2_w (loop := false) (post := post) (fuel := fuel)
-               (ι := ι) words ExitCond Hif Hef).
-      intros wds.
-      apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.
-      (* the world pinned: cfg_postprocess is stated at [ctx], from which
-         `apply` cannot recover wnil (MicroSail's symbolic_vcgen_fuel_soundness
-         does the same) *)
-      apply (LogicalSoundness.psafe_safe (w := wnil)) in Hverif; [|done].
-      revert Hverif.
-      apply rcfg_verification_condition.
-      - easy.
-      - constructor.
+      assert (Htrip : forall wds : bv xlenbits -> bv word,
+                 cexec_triple_addr None pre instrs wds
+                   cexit fuel post tbl exits (λ _ _, True) []).
+      { intros wds.
+        apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.
+        (* the world pinned: cfg_postprocess is stated at [ctx], from which
+           `apply` cannot recover wnil (MicroSail's symbolic_vcgen_fuel_soundness
+           does the same) *)
+        apply (LogicalSoundness.psafe_safe (w := wnil)) in Hverif; [|done].
+        revert Hverif.
+        apply rcfg_verification_condition.
+        - easy.
+        - constructor. }
+      iIntros "#Hbs" (a) "Hpre Hk".
+      iPoseProof (sound_cexec_triple_addr_myWP2_w words ExitCond Hif Hef Htrip with "Hbs")
+        as "Hrun".
+      iApply ("Hrun" $! a with "[] Hpre Hk").
+      iModIntro. cbn [cself_of option_map selfSound]. done.
     Qed.
 
-    (* THE LOOP VC's soundness (PLAN-loop-rule.md): as above, but the run may
-       also stop back at the head, so the continuation learns only that the
-       pc is synchronised; which stop it was is in `post` -- a loop VC's post
-       is Contracts.loop_post. *)
-    Lemma sound_scfg_loop_vc_myWP2_w {Γ pre post instrs cexit fuel}
+    (* The loop VC's self-call, at a valuation: the block `b` with its fixed
+       parameters, which are the fixed part of the run's own valuation. *)
+    Lemma cself_of_self_of_blk (b : BlkAnnot) (ι : Valuation (blk_ctx b))
+        (a : RelVal ty_xlenbits) :
+      cself_of (Some (self_of_blk b)) ι.["a"∷ty_xlenbits ↦ a]
+      = Some (existT b (inst (sub_cat_left (blk_entry b)) ι)).
+    Proof.
+      unfold cself_of, self_of_blk. cbn [option_map sc_blk sc_fix].
+      rewrite inst_subst. now rewrite inst_sub_wk1.
+    Qed.
+
+    (* THE LOOP VC's soundness (PLAN-arrv-auto R2): as above, but the run
+       may call its own block `b` back at the head, which costs the
+       self-call's premise, LATER (the Löb IH of blockSound_of_loop_vc).  The
+       continuation learns only that the pc is synchronised; that it is the
+       exit is in `post` -- a loop VC's post is Contracts.loop_post. *)
+    Lemma sound_scfg_loop_vc_myWP2_w {b : BlkAnnot} {pre post instrs cexit fuel}
         (words : bv xlenbits -> bv word)
-        {tbl : SInstrTable (wlctx Γ)}
-        {exits : SExitTable (wlctx Γ)}
+        {tbl : SInstrTable (wlctx (blk_ctx b))}
+        {exits : SExitTable (wlctx (blk_ctx b))}
         (Hverif : safeE (Contracts.cfg_postprocess (
-            scfg_loop_verification_condition
+            scfg_loop_verification_condition b
               pre tbl exits fuel post wnil)))
-        (ι : Valuation Γ) (ExitCond : iProp Σ)
-        (Hif : itable_rel (w := wlctx Γ) instrs tbl ι)
-        (Hef : etable_rel (w := wlctx Γ) cexit exits ι) :
+        (ι : Valuation (blk_ctx b)) (ExitCond : iProp Σ)
+        (Hif : itable_rel (w := wlctx (blk_ctx b)) instrs tbl ι)
+        (Hef : etable_rel (w := wlctx (blk_ctx b)) cexit exits ι) :
       ⊢ blocksSound words instrs -∗
+        ▷ selfSound words instrs (Some (existT b (inst (sub_cat_left (blk_entry b)) ι))) -∗
         ∀ a : RelVal ty_xlenbits,
           asn.interpret pre (ι.["a"∷ty_xlenbits ↦ a]) ∗ ⌜secLeak a⌝ ∗
           pc ↦ᵣ a ∗ (∃ v, nextpc ↦ᵣ v) ∗
@@ -2118,7 +2142,7 @@ Section AdequacyTools.
           myWP2_step ExitCond.
     Proof.
       assert (Htrip : forall wds : bv xlenbits -> bv word,
-                 cexec_triple_addr true pre instrs wds
+                 cexec_triple_addr (Some (self_of_blk b)) pre instrs wds
                    cexit fuel post tbl exits (λ _ _, True) []).
       { intros wds.
         apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.
@@ -2127,10 +2151,11 @@ Section AdequacyTools.
         apply rcfg_loop_verification_condition.
         - easy.
         - constructor. }
-      iIntros "#Hbs" (a) "Hpre Hk".
+      iIntros "#Hbs #Hself" (a) "Hpre Hk".
       iPoseProof (sound_cexec_triple_addr_myWP2_w words ExitCond Hif Hef Htrip with "Hbs")
         as "Hrun".
-      iApply ("Hrun" $! a with "Hpre").
+      iApply ("Hrun" $! a with "[] Hpre").
+      { rewrite cself_of_self_of_blk. iExact "Hself". }
       iIntros (an) "[%Hf H]". iApply "Hk". iFrame "H". iPureIntro.
       destruct Hf as (y & Hy & _). exists y. exact Hy.
     Qed.
@@ -2192,14 +2217,9 @@ Section AdequacyTools.
       now rewrite <- fmap_instrs_of_list.
     Qed.
 
-    (* Read a pure fact off a resource WITHOUT consuming it. *)
-    Lemma pure_keep (P : iProp Σ) (φ : Prop) :
-      ⊢ (P -∗ ⌜φ⌝) -∗ P -∗ ⌜φ⌝ ∧ P.
-    Proof. iIntros "W P". iSplit; [iApply ("W" with "P") | iExact "P"]. Qed.
-
     (* WHERE ONE BODY RUN OF A LOOP STOPS: some synced pc, the instruction
-       memory unchanged, and the loop post (Contracts.loop_post) -- the
-       post at the exit, or the invariant back at the head. *)
+       memory unchanged, and the loop post (Contracts.loop_post) -- the pc
+       is the exit, and the post (a self-call is not a stop). *)
     Definition loop_stopped (words : bv xlenbits -> bv word) (v : bv xlenbits)
         (ab : list AnnotInstr)
         (b : BlkAnnot)
@@ -2210,37 +2230,34 @@ Section AdequacyTools.
          ptsto_instrs_w words
            (ai_instr <$> instrs_of_list v ab) ∗
          asn.interpret
-           (Contracts.loop_post
-              (cfg_placement c)
-              (cfg_exit c)
-              (cfg_precondition c)
-              (cfg_postcondition c))
+           (Contracts.loop_post (cfg_exit c) (cfg_postcondition c))
            (ι.["a"∷ty_xlenbits ↦ ty.SyncVal v].["an"∷ty_xlenbits ↦ an]))%I.
 
-    (* ---- THE LOOP RULE (PLAN-loop-rule.md) -------------------------------
+    (* ---- THE LOOP RULE (PLAN-loop-rule.md, PLAN-arrv-auto R2) -----------
        A LOOP contract is sound from its LOOP VC: one run of the body from the
-       invariant (the contract's precondition), stopping at the exit (owing
-       the post) or back at the head (owing the invariant again) -- see
-       Contracts.loop_post.  This is the ONLY place the loop's induction
-       happens.  It is Löb induction, i.e. induction over the remaining steps
-       of the run: every stop back at the head comes after at least one
-       machine step (myWP2_step -- the entry step never stops), so the rest
-       of the run is under a later, and the hypothesis "this loop, from any
-       state satisfying the invariant" is available exactly there.
+       invariant (the contract's precondition) to the exit, where at the head
+       the run may CALL THE LOOP ITSELF (the self-call, a non-tail call: what
+       the body did before it stays in the frame).  This is the ONLY place the
+       loop's induction happens.  It is Löb induction, i.e. induction over the
+       remaining steps of the run: the self-call never fires at the entry
+       step (sound_exec_cfg_addr_myWP2's `first`), so the hypothesis "this
+       loop, from any state satisfying the invariant" is needed only LATER,
+       which is exactly what the IH gives (selfSound under ▷).
 
-       `Hpl`: the invariant pins the placement to the entry address, so the
-       head the run came back to IS the block's own entry, and its span is the
-       same instruction memory.  For a generated segment this is
-       GenCompose.seg_pre_placement. *)
+       The self-call's containment (selfSound's first conjunct) is pinned by
+       the precondition: `Hpl`, the invariant pins the placement to the entry
+       address, and `Hfix`, the placement depends only on the FIXED
+       parameters, which the self-call shares with this run.  So a self-call
+       at v' has v' = v and its span is this block's own.  `Hfix` is trivial
+       when there are no entry parameters (selfBlk); for a generated segment
+       `Hpl` is GenCompose.seg_pre_placement. *)
     Lemma blockSound_of_loop_vc (words : bv xlenbits -> bv word)
         (ab : list AnnotInstr)
         (b : BlkAnnot)
         (tbl : SInstrTable (wlctx (blk_ctx b)))
-        (Hv : safeE (Contracts.cfg_postprocess (scfg_loop_verification_condition
+        (Hv : safeE (Contracts.cfg_postprocess (scfg_loop_verification_condition b
                  (extend_to_minimal_pre (cfg_precondition (blk_contract b))) tbl (cfg_exit (blk_contract b)) (cfg_fuel (blk_contract b))
-                 (Contracts.loop_post
-                    (cfg_placement (blk_contract b)) (cfg_exit (blk_contract b))
-                    (cfg_precondition (blk_contract b)) (cfg_postcondition (blk_contract b)))
+                 (Contracts.loop_post (cfg_exit (blk_contract b)) (cfg_postcondition (blk_contract b)))
                  wnil)))
         (Hstrip : strip ab = cfg_instrs (blk_contract b))
         (Hbs : forall v, ⊢ blocksSound words (instrs_of_list v ab))
@@ -2248,7 +2265,10 @@ Section AdequacyTools.
             asn.interpret (extend_to_minimal_pre (cfg_precondition (blk_contract b)))
               (ι.["a"∷ty_xlenbits ↦ ty.SyncVal v]) ⊢
             ⌜inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement (blk_contract b)) ι
-             = ty.SyncVal v⌝) :
+             = ty.SyncVal v⌝)
+        (Hfix : forall (fx : Valuation (blk_fixed b)) (e1 e2 : Valuation (blk_entry b)),
+            inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement (blk_contract b)) (env.cat fx e1)
+            = inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement (blk_contract b)) (env.cat fx e2)) :
       (∀ v, blockFaithful ab v b tbl) ⊢ ∀ v, blockSound words v b.
     Proof.
       iIntros "#Hf".
@@ -2261,13 +2281,25 @@ Section AdequacyTools.
       iPoseProof ("Hf" $! v ι) as "Hfaith".
       iDestruct (pure_keep with "Hfaith Hpre") as "[%Hfi Hpre]".
       destruct Hfi as [Hif Hef].
-      (* 3. One run of the body, by the loop VC, stopping in loop_stopped. *)
+      (* 3. One run of the body, by the loop VC, stopping in loop_stopped.
+         Its self-call is paid by the IH (later) and the pin (Hpl + Hfix). *)
       iDestruct (span_to_run words v b ab Hstrip with "Hinstrs") as "Hinstrs".
       iPoseProof (sound_scfg_loop_vc_myWP2_w words Hv (loop_stopped words v ab b ι)
-                    Hif Hef with "[]") as "Hrun".
+                    Hif Hef with "[] []") as "Hrun".
       { iApply (Hbs v). }
+      { iModIntro. cbn [selfSound]. iModIntro. iSplit; [|iExact "IH"].
+        iIntros (v' ent) "Hpre'".
+        iPoseProof (Hpl v' (env.cat (inst (sub_cat_left (blk_entry b)) ι) ent)
+                      with "Hpre'") as "%Hp'".
+        iPureIntro.
+        rewrite inst_sub_cat_left_drop in Hp'.
+        rewrite (Hfix _ ent (env.take (blk_entry b) ι)) in Hp'.
+        rewrite env.drop_take in Hp'. rewrite Hp in Hp'.
+        injection Hp' as Hvv. subst v'.
+        unfold blk_span. rewrite <- Hstrip. unfold strip.
+        rewrite <- fmap_instrs_of_list. reflexivity. }
       (* 4. The run takes at least one step, so what follows its stop sits
-         under a later -- the same later that strips the induction hypothesis. *)
+         under a later. *)
       (* `⌜secLeak (SyncVal v)⌝` is `v = v` now, not `True`: iFrame no longer
          closes it on the way in (relval-pair). *)
       iApply (myWP2_step_bind with "[Hk] [Hpre Hpc Hnpc Hinstrs]");
@@ -2275,18 +2307,12 @@ Section AdequacyTools.
            [iPureIntro; reflexivity | iIntros (an) "H"; iExists an; iExact "H"] ].
       iNext. iIntros "(%an & %Hsync & Hpc & Hnpc & Hinstrs & Hpost)".
       destruct Hsync as (y & ->).
-      (* 5. Which stop: the loop post's pc equations decide. *)
+      (* 5. The one stop is the exit: the loop post's pc equation. *)
       rewrite Contracts.loop_post_interpret.
       iDestruct (run_to_span words v b ab Hstrip with "Hinstrs") as "Hinstrs".
-      iDestruct "Hpost" as "[[[%Hex _] HQ] | [[%Hhd _] HP]]".
-      - (* at the EXIT: the loop's post, handed to the caller *)
-        iApply exitCondImpliesMyWP2_loop.
-        iApply "Hk". unfold blk_exit. rewrite <- Hex. iFrame.
-      - (* back at the HEAD, which is v (Hp): the invariant holds again, and
-           the induction hypothesis finishes the run *)
-        rewrite Hp in Hhd. injection Hhd as ->.
-        iApply myWP2_step_loop.
-        iApply ("IH" $! v ι ExitCond with "[$HP $Hpc $Hnpc $Hinstrs] Hk").
+      iDestruct "Hpost" as "[[%Hex _] HQ]".
+      iApply exitCondImpliesMyWP2_loop.
+      iApply "Hk". unfold blk_exit. rewrite <- Hex. iFrame.
     Qed.
 
     Lemma sound_scfg_verification_condition_myWP2 {Γ pre post instrs cexit fuel}
@@ -2324,7 +2350,7 @@ Section AdequacyTools.
           myWP2_loop ExitCond.
     Proof.
       assert (Htrip : forall wds : bv xlenbits -> bv word,
-                 cexec_triple_addr false pre instrs wds
+                 cexec_triple_addr None pre instrs wds
                    cexit fuel post tbl exits (λ _ _, True) []).
       { intros wds.
         apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.

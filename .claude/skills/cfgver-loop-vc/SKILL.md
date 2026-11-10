@@ -16,12 +16,10 @@ Part of the **cfgver-executor** hub. History:
 `.claude/archive/skill-history-cfgver-executor-2026-11-10.md` ("Loops: the LOOP
 VC") and `.claude/archive/loop-rule-2026-10-14.md`.
 
-> **In progress on `issue/arrv-auto` (PLAN-arrv-auto, 2026-11-10).** The
-> self-call REPLACED PLAN-loop-rule's "stop at the head". `Verifier.v`,
-> `Contracts.v`, `VerifierRel.v` and `TablesRel.v` build. `Adequacy.v`
-> (`sound_exec_cfg_addr_myWP2`, `blockSound_of_loop_vc`) and `GenCompose.v`
-> are mid-edit. Check the PLAN's handoff before trusting the heavy-side names
-> below.
+> **On `issue/arrv-auto` (PLAN-arrv-auto), not yet merged.** The self-call
+> REPLACED PLAN-loop-rule's "stop at the head". Light side (R1) and heavy
+> side (R2, 2026-11-10) both build. The existing loops are only re-pinned
+> (`selfBlk`, entry `[ctx]`); split fixed/entry blocks come with P3.
 
 ## The loop contract
 
@@ -83,7 +81,7 @@ table.
   For `Some (b, fx)` it says that whenever the precondition holds at `fx`,
   `ent` and address `v`:
   - `blk_span v b ⊆ ai_instr <$> instrs` (the pin: the precondition fixes the
-    placement, so only the head qualifies, `Hfix`), and
+    placement, so only the head qualifies), and
   - `∀ v, blockSound words v b`.
 - `sound_exec_cfg_addr_myWP2 self first` takes `blocksSound ∗ (if first then ▷
   selfSound else selfSound) ∗ …` and concludes `myWP2_from first`.
@@ -94,10 +92,21 @@ table.
 - `Adequacy.blockSound_of_loop_vc` is THE loop rule: `iLöb`, with the IH
   supplying `▷ selfSound`.
   - Premises: the VC `Hv`, `Hstrip : strip ab = cfg_instrs`, `Hbs` (inner
-    blocks), and `Hpl` (the invariant pins the placement; `seg_pre_placement`
-    for a generated segment).
-  - Wrappers: `GenCompose.blockSound_of_loop_contract`,
-    `blkValid_of_loop_contract`, `blkValid_of_loop_seg`.
+    blocks), `Hpl` (the invariant pins the placement; `seg_pre_placement`
+    for a generated segment), and `Hfix` (the placement's value does not
+    depend on the ENTRY valuation, stated semantically over `env.cat fx e1`
+    vs `env.cat fx e2`; `Hpl` at the self-call's entry plus `Hfix` give
+    v' = v). For `selfBlk` `Hfix` is `env.view` on the two empty entry
+    envs (`blkValid_of_loop_contract`).
+  - The pin reaches the proof through `cself_of_self_of_blk`, which rewrites
+    `cself_of (Some (self_of_blk b)) ι.[a↦_]` to the fixed half
+    `inst (sub_cat_left (blk_entry b)) ι` (= `env.drop`).
+  - Wrappers: `GenCompose.blockSound_of_loop_contract` (also takes `Hfix`),
+    `blkValid_of_loop_contract`, `blkValid_of_loop_seg`. `seg_vc_loop b`
+    takes the BlkAnnot.
+- The top-level triple lemma `sound_cexec_triple_addr_myWP2` is specialised
+  to `self := None` (its only caller is the top-level VC); `_w` stays
+  generic and takes `▷ selfSound … (cself_of self ι.[a↦_])`.
 - Every block is verified by its loop VC. Top-level programs stay on `cfg_vc`.
 
 ## Blocks inside a run

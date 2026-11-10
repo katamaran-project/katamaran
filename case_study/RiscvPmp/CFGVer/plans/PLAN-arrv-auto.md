@@ -1,50 +1,27 @@
 # PLAN: loops as non-tail self-calls (VeriFast/Tuerk loop contracts) + automatic array access
 
-Status (2026-11-09): v3. Branch `issue/arrv-auto` off `issue/rsa-montymul`
+Status (2026-11-10): v3, R1 + R2 GREEN. Branch `issue/arrv-auto` off `issue/rsa-montymul`
 3a60a935. Phase S's "second mode" is SUPERSEDED by "Real deal: one rule"
 below. The census is done (all green pinned); R1 (light side of the one
 rule) is implemented, see "R1" below.
 
-## HANDOFF (2026-11-10) -- R2 in progress, Adequacy.v
+## HANDOFF (2026-11-10, end of R2) -- R1 + R2 GREEN, next GATE S / P1
 
 Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
 
-- **Built (fresh .vo):** R1 light side (Verifier, Tables, Contracts, all
-  migrated examples, sentinels within baseline: timing log); R2 in
-  VerifierRel.v (`CSelf := option {b & Valuation (blk_fixed b)}`,
-  `cexec_cfg_addr … self first …` with a third angelic arm
-  stop | self (`cexec_block_at b fx v`, error if `first`) | execute,
-  `cexec_triple_addr self …`, refinement) and TablesRel.v.
-- **R2 decision update (Emiel, after "Pinned mirror"): "Pin via
-  precondition".** The concrete self arm stays UNGUARDED and angelic. Its
-  soundness is a premise, `selfSound words instrs self` (Adequacy.v ~1675,
-  persistent): for every v and entry valuation, the loop precondition at
-  `env.cat fx ent` gives `blk_span v b ⊆ instrs` (containment), and
-  `∀ v, blockSound words v b`. `blockSound_of_loop_vc` supplies it from its
-  Löb IH (hence `▷` at the entry step, `later_if`), the containment from
-  `Hpl` + a new `Hfix` premise: the placement mentions only FIXED parameters
-  (trivial for `selfBlk`, entry `[ctx]`). No change to authors, nested
-  loops unaffected.
-- **Adequacy.v (does NOT build):** `cexec_block_at_sound`,
-  `cexec_block_sound`, `pure_keep`, `selfSound`, `later_if` added;
-  `sound_exec_cfg_addr_myWP2` takes `(if first then ▷ selfSound else
-  selfSound)`; its self arm is written. **First error ~line 1763** (self
-  arm, `pure_keep with "[] Hpre"`). Proposed fix, untried:
-  `iSpecialize ("Hcont" $! v ent). iDestruct (pure_keep with "Hcont Hpre")
-  as "[%Hsub Hpre]".`
-- **Next, in order:** (1) finish `sound_exec_cfg_addr_myWP2` (the block and
-  execute arms thread `Hself`); (2) `sound_cexec_triple_addr_myWP2(_w)`
-  still take the old `loop : bool` -> `self`, thread selfSound;
-  (3) `sound_scfg_loop_vc_myWP2_w` (~2097); (4) `blockSound_of_loop_vc`
-  (~2235): Löb IH -> selfSound, add `Hfix`; (5)
-  `sound_scfg_verification_condition_myWP2` (`self := None`, selfSound =
-  True); (6) GenCompose `blkValid_of_loop_contract` + its two literal
-  BlkAnnot records; (7) EndToEnd + one Result file (CountdownRecResult),
-  then the phase check (phase-check skill: changed files + users + the
-  sentinel Result); (8) timing log, R2 RESULT here, cfgver-loop-vc skill.
-  Then GATE S / P1-P4 below (D3 auto-open, D4 auto-close still unbuilt).
-- Untracked `ZZ*.v` probes (census `ZZLoopCall.v`, `ZZPinCensus.v`, LoopI
-  debugging) are kept out of commits; delete when R2 is green.
+- **R1 (light) and R2 (heavy) are both built**; see "R2 RESULT" and the
+  timing log. Every existing loop is re-pinned (`selfBlk`, entry `[ctx]`),
+  so nothing yet USES split fixed/entry parameters.
+- **Not re-checked since R1:** the top-level VCs `MuladdParamVC.v`,
+  `CheckScalarParamVC.v` (and `MuladdParam.v`, `CheckScalarParam.v`,
+  `RsaCcopyGate.v`, `GenProg.v`) only got `-vos` in the R2 phase check.
+  They run `sexec_cfg_addr` with `self := None`, so the self arm is dead
+  there, but the full proof check is the merge gate's.
+- **Next:** GATE S / P1-P4 below, each with Emiel's go-ahead (D3 auto-open,
+  D4 auto-close still unbuilt).
+- Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
+  `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
+  R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
 
 Origin: TODOS.txt "arrv ghost-lemma bloat", items A (auto-open) and B
 (cursor arrays); PLAN-bv-arith-solver O5(b). Evidence: RsaMontymulOuter's
@@ -302,6 +279,32 @@ alternative (fully angelic concrete) needs a code-in check on the self arm
 (blockSound owns only its span, so containment needs v' = v) or a
 head-address guard.
 
+## R2 RESULT (2026-11-10): heavy side GREEN
+
+- **Adequacy.v** ("Pin via precondition"): `selfSound words instrs self`
+  (persistent; True for `None`; for `Some (b, fx)`: the precondition at
+  `env.cat fx ent` and address v gives `blk_span v b ⊆ instrs`, plus
+  `∀ v, blockSound words v b`). `sound_exec_cfg_addr_myWP2 self first`
+  takes `(if first then ▷ selfSound else selfSound)` (`later_if` strips the
+  `▷` at the entry step). `sound_cexec_triple_addr_myWP2_w` takes
+  `▷ selfSound … (cself_of self ι.[a↦_])`; the non-`_w` form is
+  specialised to `None` (only caller: the top-level VC).
+  `sound_scfg_loop_vc_myWP2_w` takes the BlkAnnot and the `▷ selfSound` at
+  the fixed half (`cself_of_self_of_blk`). `blockSound_of_loop_vc`: the Löb
+  IH supplies `selfSound`, the containment comes from `Hpl` at the
+  self-call's entry + the new premise
+  `Hfix : ∀ fx e1 e2, inst placement (env.cat fx e1) = inst placement (env.cat fx e2)`
+  (stated semantically, not as "the term mentions only fixed variables").
+  `loop_stopped` and the post use the 2-argument `Contracts.loop_post`; the
+  head-stop case of the proof is gone. Duplicate `pure_keep` removed.
+- **GenCompose.v:** `seg_vc_loop (b : BlkAnnot)`; the two literal records
+  are `selfBlk (…)`; `blockSound_of_loop_contract` takes `Hfix`;
+  `blkValid_of_loop_contract` discharges it for `selfBlk` by `env.view` on
+  the empty entry envs; `Hv`s are `cfg_vc_loop (selfBlk c)`.
+- **EndToEnd.v**: unchanged, builds. No authoring change in any Result file.
+- Phase check: changed files + every user of a changed name (grep) full;
+  their stale dependencies `-vos`. No negative controls in the touched files.
+
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
 - **P1** Settle D5 (one rule or two) on measurements: run LoopI and one RSA
@@ -348,3 +351,5 @@ copy relations need no take/drop. Kept as O3's fallback.
 | 2026-11-09 | R1 light | 59.71 s (41.53 s user, 4.71 GB) | make Example/CountdownRec.vo (GenContract, GenSegment, Prelude, CountdownComposed, CountdownRec): valid_cd_rec GREEN under the self-call rule |
 | 2026-11-09 | R1 sentinels | user: CSL2 14.17, LoopI 22.51, Cmovznz4 14.99, RsaCcopy 26.97 s | all within baseline (14.3 / 24.2 / 15.1 / 27.1); CSL1 13.64, LoopN 7.55 s; RsaCcopy Fail control still fails |
 | 2026-11-09 | R1 light rest | user s: Memcpy 14.07, Memset 13.93, Memmove 19.58, SpikeSub 24.52, SpikeSub2 25.74, SpikeSb 13.61, SpikeArrv 15.26, SpikeNest 21.80, LoopD 12.46, D0 13.98, DAng 8.09, G 22.33, K 18.13, M 18.04, Tail 7.78, TailVC 117.21 (7.2 GB) | all 19 migrated light files GREEN (Fail controls still fail); RsaMontymul mmt 15.1 s (15.0), mmq 277.8 s (298.1 baseline), 9.66 GB; Outer valid_mmb 85.3 s (88.5), 6.44 GB |
+| 2026-11-10 | R2 heavy | user: Adequacy 59.57 s (7.53 GB), GenCompose 40.78 s (7.44 GB), EndToEnd 44.13 s (7.49 GB), CountdownRecResult 20.80 s | all GREEN, no Admitted |
+| 2026-11-10 | R2 users | 265.3 s wall, 193.7 s user, 7.44 GB peak | `make -j1 …vok` of MuladdParamResult, CheckScalarParamResult, RsaSpikeSubResult, RsaSpikeSub2Result, RsaCcopyGateResult, RsaSpikeNestValid, deps (GenProg, MuladdParam(VC), CheckScalarParam(Instrs/VC), RsaCcopyGate) as `-vos`: all GREEN. First timing of phase-check's vos+vok route |

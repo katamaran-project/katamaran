@@ -56,8 +56,9 @@ has been loaded once in the session. Builds of individual files are not gated.
      under `-vos`, because the section's variable usage has to be read off the proof.
      Here that is `Adequacy.v` and `VerifierRel.v`'s Soundness section, so that part is
      a fixed cost (**rocq-implementation** §1).
-   - The `-vos`+`-vok` route had not been timed on this closure as of 2026-11-03.
-     Measure it the first time, and replace this line with the number.
+   - Measured 2026-11-10 (PLAN-arrv-auto R2): `make -j1 -f Makefile.coq <users>.vok`
+     for six Result files, with GenProg and MuladdParamVC (≈10 GB as a `.vo`) among the
+     `-vos` deps: 193.7 s user, 7.44 GB peak in total.
 3. **Negative controls** in the touched files must still fail. A `Goal … Fail solve…
    Abort.` that starts succeeding means the change made the verifier accept something
    it must refuse, so read it as a soundness alarm, not as progress.
