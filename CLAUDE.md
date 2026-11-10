@@ -7,11 +7,12 @@ programs. Active development: `case_study/RiscvPmp/CFGVer/`. Commits tagged
 ## Skills — where to start
 
 - CFGVer work: the **`cfgver`** hub (routing map); a new program:
-  **`cfgver-new-example`**.
+  **`cfgver-new-example`**. Topic skills `cfgver-loop-vc`, `cfgver-ghosts`,
+  `cfgver-arrays` are name-only, gated by edit content.
 - Writing, repairing or understanding a proof script: **`rocq-implementation`**
   (load it BEFORE the first attempt). It is the only route to the tier-2 skills,
   which are listed by NAME only: `bv-pitfalls`, `rocq-pitfalls`, `iris-proofmode`,
-  `core-executor-internals`, `relval-model`, `relval-rewrite-over-secrets`,
+  `core-solver`, `core-monads`, `relval-model`, `relval-rewrite-over-secrets`,
   `pred-modalities`, `cfgver-rsolve`, `cfgver-wp2`,
   `cfgver-gen-contract-internals`, `cfgver-endtoend-internals`.
 - Tier-1 skills that fire on their own: `cfgver-solve-vc`, `secret-data-walls`,

@@ -9,7 +9,7 @@
 #
 # WHY THIS EXISTS. Advisory nudging does not work. `skill-nudge.sh` fired early
 # in the 2026-08-17 session, was read, and the session still hand-derived
-# material that `core-executor-internals` documents -- while editing the very
+# material that `core-executor-internals` (now core-solver) documented -- while editing the very
 # file that skill covers, with the skill named in a routing table it had just
 # read. Two data points (2026-07-28 zero-Skill-calls; 2026-08-17) say the same
 # thing: only DENY changes behaviour.
@@ -86,14 +86,39 @@ base=${path##*/}
 # ---- blanket rule: any Rocq source ------------------------------------------
 case $path in
   *.v) req rocq-implementation \
-    "tier-1 entry point for writing/repairing a proof here; carries the rocq-mcp preamble-mode workflow (no longer hook-enforced: coqc-guard.sh was unwired 2026-09-25), and is the ONLY route to the tier-2 library skills (bv-pitfalls, rocq-pitfalls, iris-proofmode, core-executor-internals, relval-model, pred-modalities, cfgver-rsolve, cfgver-wp2, the two -internals), which are listed WITHOUT descriptions so nothing else surfaces them" ;;
+    "tier-1 entry point for writing/repairing a proof here; carries the rocq-mcp preamble-mode workflow (no longer hook-enforced: coqc-guard.sh was unwired 2026-09-25), and is the ONLY route to the tier-2 library skills (bv-pitfalls, rocq-pitfalls, iris-proofmode, core-solver, core-monads, relval-model, pred-modalities, cfgver-rsolve, cfgver-wp2, the two -internals), which are listed WITHOUT descriptions so nothing else surfaces them" ;;
 esac
 
 # ---- core framework ----------------------------------------------------------
 case $path in
-  */theories/Symbolic/Solver.v|*/theories/Symbolic/Monads.v|*/theories/MicroSail/SymbolicExecutor.v)
-    req core-executor-internals \
-      "how an \`assert\` is discharged against the path condition (solver_generic's stages, the wco walk, the wpathcondition world-extension) AND the \"Adding a NEW solver rule\" recipe -- where to hook, why returning \`error\` for \"cannot decide\" is unsoundness that does NOT fail the build, the Equations two-type-index refusal, and the iteration order that keeps you off ~6-minute rebuilds. On 2026-08-17 this file was edited without it and two builds were burned on a trap the recipe now documents" ;;
+  */theories/Symbolic/Solver.v)
+    req core-solver \
+      "how an \`assert\` is discharged against the path condition (solver_generic's stages, the wco walk) AND the \"Adding a NEW solver rule\" recipe -- where to hook, why returning \`error\` for \"cannot decide\" is unsoundness that does NOT fail the build, the Equations two-type-index refusal, and the iteration order that keeps you off ~6-minute rebuilds. On 2026-08-17 this file was edited without it and two builds were burned on a trap the recipe now documents" ;;
+  */theories/Symbolic/Monads.v|*/theories/MicroSail/SymbolicExecutor.v|*/theories/Refinement/Monads.v)
+    req core-monads \
+      "the generic monad's choice combinators, construction-time pruning, the niladic-action {w : World} rule, and the refine_<combinator> lemma every change here must re-prove" ;;
+esac
+
+# ---- CFGVer topic skills: CONTENT-gated (same mechanism as the leakage rule
+# below). The topics cut across files (a loop VC lives in Verifier.v,
+# Contracts.v, VerifierRel.v, Adequacy.v, GenCompose.v and the examples), so a
+# path rule cannot express them. Fires on any RiscvPmp .v edit except ZZ probes.
+case $path in
+  */RiscvPmp/*/ZZ*.v) : ;;     # `*` matches `/` in case: any depth
+  */RiscvPmp/*.v)
+    topicpayload=$(printf '%s' "$input" | jq -r '[.tool_input.new_string // "", .tool_input.old_string // "", .tool_input.content // ""] | join("\n")' 2>/dev/null) || topicpayload=""
+    case $topicpayload in
+      *cfg_vc_loop*|*SelfCall*|*self_of_blk*|*selfSound*|*blockSound_of_loop_vc*|*is_head*|*loop_post*|*CSelf*|*cself_of*|*sexec_block_at*|*cexec_block_at*|*blk_code_in*|*AnnotInstrV*|*blkValid*)
+        req cfgver-loop-vc "loops and blocks: the self-call at the loop head, fixed vs entry parameters, the loop rule (Löb), blk_code_in, the V-lists" ;;
+    esac
+    case $topicpayload in
+      *sexec_ghost*|*cexec_ghost*|*rexec_ghosts*|*sound_cexec_ghosts*|*clemSem*|*clem_lemma*|*havoc_regs*|*AST_AnnotInstr*|*strip_length*|*fmap_instrs_of_list*|*AnnotDebugBreak*|*AnnotLemmaInvocation*)
+        req cfgver-ghosts "ghost annotations: both sides move together or neither does, the {w : World} rule, the coercions and the strip boundary" ;;
+    esac
+    case $topicpayload in
+      *arrv*)
+        req cfgver-arrays "the arrv chunk, its tags, and the clem_arrv_* catalogue (which take, where seeds go, why a count must stay syntactically 4 *ᵇ k)" ;;
+    esac ;;
 esac
 
 # ---- the leakage model -------------------------------------------------------

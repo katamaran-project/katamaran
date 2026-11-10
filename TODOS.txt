@@ -395,7 +395,7 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 - skills describe the TAGGED RelVal model (2026-11-03, Emiel: leave them for now, he is streamlining the skills): after
 	the relval-pair merge, formula_bool/formula_relop are POINTWISE (P l /\ P r) and secLeak rv := projLeft rv =
 	projRight rv; there is no "NonSyncVal => False" any more. Stale text in secret-data-walls (whole premise),
-	relval-model, relval-rewrite-over-secrets, core-executor-internals, cfgver-solve-vc, cfgver-executor,
+	relval-model, relval-rewrite-over-secrets, core-solver/core-monads, cfgver-solve-vc, cfgver-executor,
 	rocq-implementation + references/peval-mask-algebra.md (grep 'NonSyncVal.*False' under .claude/skills).
 - merge gate DISABLED (2026-11-03, Emiel: "cost us more than it has gained us"): .git/hooks/pre-merge-commit renamed to
 	pre-merge-commit.disabled-2026-11-03; scripts/gate.sh kept for manual use. Docs still describe it as mandatory:

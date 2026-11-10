@@ -61,6 +61,11 @@ on the verifier — it requires neither `CFGVer.Spec` nor `RiscvPmp.Sig`.
 files downstream of it** — otherwise `Cannot find a physical path bound to …`
 errors on the dependents.
 
+Besides the per-file skills below, three topic skills span files and are
+gated by edit CONTENT (`skill-path-guard.sh`): **cfgver-loop-vc** (loop/block
+VCs, self-calls), **cfgver-ghosts** (annotations, `havoc_regs`),
+**cfgver-arrays** (`arrv`).
+
 | File | Contents | Matching skill |
 |------|----------|----------------|
 | `Spec.v` | `Assembly` instruction-builder synonyms; CFGVer's own leakage-aware `Specification` instance (`secLeakvar`/`inv_leakage`-annotated contracts, distinct from `../Contracts.v`); the SYMBOLIC executor. Iris-free | cfgver-contracts |

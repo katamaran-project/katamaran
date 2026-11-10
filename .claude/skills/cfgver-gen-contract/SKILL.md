@@ -26,16 +26,13 @@ Inductive val_spec (V : Type) := Secret | Public | Known (v : V).   (* Noninterf
 Definition reg_spec : Type := gpr * val_spec (Val ty_xlenbits).
 ```
 
-Per register `(r, s)` (since PLAN-spec-layer, 2026-10-09; `r : gpr` is x1–x31 —
+Per register `(r, s)` (`r : gpr` is x1–x31 —
 `A0`, `T1`, `S0`… from `Tables.v`; `X0` cannot be written as a key):
 - `Known v` — the register is **pinned**: it holds exactly `v` in both runs.
 - `Public` — arbitrary value, the same in both runs (attacker-visible / allowed to
   influence leakage).
 - `Secret` — arbitrary, may differ between the runs; must NOT influence leakage —
   that is what the verifier checks.
-
-The old `(r, is_public, option v)` triple is gone: `(r, false, Some v)` read as
-"secret" but was public, which is the trap `val_spec` closes.
 
 You never write assertions here — the generator emits them (public compiles to a
 `secLeakvar` conjunct under the hood). For the assertion-level vocabulary — needed
@@ -79,29 +76,23 @@ entries**, not 32.
 
 An existential (`Secret`/`Public`) entry costs **one** logic variable, not four: the entry
 declares one `ty_xlenbits` variable and the four chunks are byte projections
-(`term_word_byte j`) of it. This is a performance decision, measured — four
-independent byte variables cost +43% `vm_compute` and +56% `Qed` at 32 bytes, and
-turn a VC doubling-slope of 1.02 into 1.39. The general rule behind it: cost tracks
-the size of state TRANSPORTED PER WORLD EXTENSION, and `|Σ|` feeds the
-`Sub`/`Valuation` rebuilt at every extension — so prefer fewer, larger symbolic
-objects even when the small ones have smaller individual terms. The same rule is
-why speeding up heap LOOKUP is a dead end (≤7%) while shrinking the heap is not.
+(`term_word_byte j`) of it. Keep it so: `|Σ|` feeds the `Sub`/`Valuation` rebuilt
+at every world extension, so prefer fewer, larger symbolic objects. Don't
+speed up heap LOOKUP instead: it is a dead end (archive/skill-history-cfgver-gen-contract-2026-11-10.md, "Memory-word specs (contract side) / Byte-granular cells").
 
 Public existential entries are fine to byte-expand: the precondition asks for
 `secLeakvar` on the *word* variable, which is exactly the SyncVal word
 `interp_mem_with_public_memory` provides.
 
-`gen_contract_rel` itself is deliberately NOT refactored to delegate to the bytes
-variant — nine `vm_compute` VC proofs reduce through it, so the duplication is
-cheaper than the perturbation.
+Don't make `gen_contract_rel` delegate to the bytes variant: nine `vm_compute` VC proofs reduce through it (archive/skill-history-cfgver-gen-contract-2026-11-10.md, "Memory-word specs (contract side) / Byte-granular cells").
 
 `Tables.v` supplies `LBU rd rs imm` (= `LOAD imm rs rd true BYTE`; the `true` is
 the zero-extend flag, and `LW` passes `false`). Byte programs DO have end
 theorems: the whole `check_scalar` at every klen, via `DBytes` data and ONE
 `GenProg.gen_prog_noninterferent` application each
 (`CheckScalarParamResult.check_scalar_param_noninterferent` with `DAt`,
-`CheckScalarPtrResult.check_scalar_ptr_noninterferent` with `DPtr`; since
-2026-10-25 both contracts are `gen_prog_contract`, no hand-written ImplPre).
+`CheckScalarPtrResult.check_scalar_ptr_noninterferent` with `DPtr`; both
+contracts are `gen_prog_contract`, no hand-written ImplPre).
 Residual shapes a byte program leaves → **cfgver-solve-vc**.
 
 ## The generator call
@@ -117,15 +108,11 @@ gen_contract (init_addr : N)
 The exit is always the fall-through `base + 4*|instrs|` (`cfg_exit :=
 exit_of_off base (4 * |instrs|)`); no generator takes an exit argument.
 
-`instrs` used to be `list AST`; it is `list AnnotInstr` since the AnnotInstr
-migration (PLAN-annotinstr.md, Phase 1). This is invisible to every existing
-caller: a plain `_instrs : list AST` value (e.g. `cmovznz4_instrs`) still passes
-straight in, via a non-Local `Coercion` in `Verifier.v` (`AST -> AnnotInstr`
-per-element, plus a second `list AST -> list AnnotInstr` coercion for reusing an
-already-typed list wholesale — both needed, see **cfgver-executor**). All six
-builders (`gen_contract(_param/_rel/_u/_rel_classed/_rel_bytes)`) took the same
-change; the four that compute an exit offset or bound from `length instrs`
-switched to `length (strip instrs)`, since ghost entries occupy no address.
+`instrs : list AnnotInstr`. A plain `_instrs : list AST` value (e.g.
+`cmovznz4_instrs`) passes straight in, via non-Local `Coercion`s in `Verifier.v`
+(`AST -> AnnotInstr` per element, and `list AST -> list AnnotInstr` wholesale;
+both needed, see **cfgver-executor**). Builders that compute an exit offset or
+bound use `length (strip instrs)`, since ghost entries occupy no address.
 
 - **One exit only.** A program whose control flow leaves other than by falling
   off the end is a SEGMENT: use `gen_seg_contract` (`GenSegment.v`), which takes
@@ -162,13 +149,9 @@ discharging the exit fact internally. The end theorem itself is reached through
 - **`gen_contract_noninterferent_rel_bytes_simple`** — the same premises for a
   BYTE-granular data block (`gen_contract_rel_bytes`).
 
-The classed bridge's unclassed predecessor `gen_contract_noninterferent_rel_simple`
-(over `gen_contract_rel`) was **deleted 2026-08-18** as dead — stage 0 of
-`plans/PLAN-unify-generators.md`. Its conclusion was byte-identical to the classed
-one's, which is why switching an example between them was a one-identifier change
-in each of its two files and never touched the trusted statement surface. Note the
-builder `gen_contract_rel` itself was KEPT: it has no example users but 26 rig
-users, and is the unclassed control arm for the `|Σ|` cost measurements.
+`gen_contract_noninterferent_rel_simple` (over `gen_contract_rel`) is deleted. The
+builder `gen_contract_rel` stays (rig users; unclassed control arm for `|Σ|` cost
+measurements).
 
 For these three the **"discharge valid_contract FIRST" ordering hazard below
 cannot arise** (only `fuel` floats, and it appears only in the VC premise — so
@@ -189,12 +172,10 @@ Qed.
 **For the `_rel_*` bridges name the bound:** `eapply
 (gen_contract_noninterferent_rel_classed_simple (bound := 164))`. Without it
 `?bound` floats until `solve_valid` (last bullet) and the `Hbound` bullet sees an
-evar — the old proofs pinned it with `exact Hb` against a literal premise, which
-the `fits` premise no longer provides.
+evar.
 
-Since `plans/PLAN-exit-targets.md` there is no difference between the general and
-`_simple` forms regarding exits: `_param_simple` / `_u_simple` are aliases of
-`_param` / `_u`, and the `_rel_*_simple` ones are thin delegations onto `_u`.
+`_param_simple` / `_u_simple` are aliases of `_param` / `_u`, and the
+`_rel_*_simple` ones are thin delegations onto `_u`.
 
 ### General bridges: premises
 
@@ -215,7 +196,7 @@ instrs)) reg_specs cells` (for `_u`, over `map (concretize_reg/mem init_addr)
 specs_rel`). There is no exit premise: the exit fact is discharged inside the
 bridge.
 
-### The end theorem (statement side, PLAN-spec-layer 2026-10-09)
+### The end theorem (statement side)
 
 A Result file states its own SHALLOW data, not the generator's specs: a region
 list (`Layout.v`: `Word s | Array n s | Bytes n s | Gap n`) and a register list
@@ -252,25 +233,17 @@ reflexivity.` (`cbn; lia` fails: `lenAddr` stays `2 ^ 12`).
 
 ### CRITICAL — discharge `valid_contract` FIRST, not last
 
-**Scope since `plans/PLAN-exit-targets.md`:** the historical instances involved a
-floating exit condition, which no longer exists; `_param` and all `_simple`
-bridges now leave only `fuel` floating (VC premise only), so the hazard applies at
-most to a direct `eapply gen_contract_noninterferent_u` whose data lists /
-`bound` / `fuel` are not pinned by name. The advice below is kept as a cheap
-precaution.
+Applies only to a direct `eapply gen_contract_noninterferent_u` whose data lists /
+`bound` / `fuel` are not pinned by name (`_param` and the `_simple` bridges leave
+only `fuel` floating, in the VC premise).
 
 An `eapply` can leave existential metavariables shared across ALL the goals
 (from unifying spec lists / `bound` / `fuel` against the conclusion). Solving the OTHER bullets
 first lets their tactics (especially `constructor`) resolve those shared
 metavariables to the WRONG instantiation. The symptom is NOT a clean tactic
 failure — it's a `Qed` that either **hangs indefinitely** or fails with a
-bizarre, ambient-import-dependent error (observed directly: hangs with the
-project's Iris/Equations imports in scope, but fails fast with a clean "no
-subterm found" error without them — same underlying bug, different symptom
-depending on which `rewrite` engine, plain Coq's or transitively-imported
-SSReflect's, is active). This cost a multi-hour debugging session that initially
-looked like a memory/OOM/environment problem (see **rocq-compile-oom**) before
-being traced here.
+bizarre, import-dependent error (a "no subterm found" without the project's
+Iris/Equations imports). It looks like a memory/OOM problem (**rocq-compile-oom**) but is this.
 
 **Fix: always discharge the LAST premise (`valid_contract`) by explicit goal
 number, before any bullet:**
@@ -283,12 +256,9 @@ eapply gen_contract_noninterferent_u.
 - ...                                                            (* Hbound *)
 Qed.
 ```
-No tracked call site needs this any more (all use `_simple` or name-pinned
-`eapply`s); history in `plans/PLAN-exit-targets.md`.
+## Whole-program generator form: `gen_prog_contract` + data specs
 
-## Whole-program generator form: `gen_prog_contract` + data specs (2026-10-02)
-
-The newest and most general form, for programs with pointer arguments,
+The most general form, for programs with pointer arguments,
 symbolic sizes, or arrays (`GenSegment.v` defs, `GenProg.v` bridge):
 
 ```coq
@@ -332,8 +302,7 @@ Worked example: `Example/CheckScalar/CheckScalarPtr{,VC,Result}.v`. Discharge
 the VC with `solve_mb_vc` (`Example/Muladd/MuladdParamClose.v`), which handles
 angelic array matches on pointer variables.
 
-The older `gen_contract*` builders and their 7 bridges stay (kept 2026-10-02
-for their perf work, e.g. classed existentials).
+The older `gen_contract*` builders and their bridges stay available.
 
 ## Parametric base
 
@@ -341,15 +310,13 @@ These variants build a contract over a *symbolic* placement term
 `term_var "p"` (`Σ = ["p"∷ty_xlenbits]`) instead of a concrete
 `term_val (bv.of_N init_addr)` — the base stays a genuine variable, so the VC is
 proved ONCE for `∀ init_addr`, not per concrete address. **The contract takes no
-load address at all** (since PLAN-valid-blk-annot §8.2, 2026-09-28, which dropped
-the record's `cfg_init_addr` field): `<prog>_cfg_contract_param` and its
+load address at all** (no `cfg_init_addr` field): `<prog>_cfg_contract_param` and its
 `valid_…` lemma are closed terms, and only the BRIDGE takes `init_addr`, for
 the placement valuation and the trusted statement.
 
-**Since 2026-08-18 there is only ONE real implementation, `gen_contract_u`**
-(`PLAN-unify-generators.md` stage 3); everything below it is a one-line wrapper.
-Which name you *call* is an ergonomics choice, but a change to the contract record
-now touches `gen_contract_u` alone.
+There is only ONE real implementation, `gen_contract_u`; everything below it is a
+one-line wrapper. Which name you *call* is an ergonomics choice, but a change to
+the contract record touches `gen_contract_u` alone.
 
 - **`gen_contract_u`** — the unified builder:
   `reg_specs word_data byte_data instrs bound fl`,
@@ -359,15 +326,14 @@ now touches `gen_contract_u` alone.
   deliberately no `gran` field on entries: a class's grouped existential width
   must be computable from a list you induct on directly, and a
   filtered-and-projected list needs a dependent transport across a type index (the
-  width-index trap, `core-executor-internals` §6). Keep word cells first; the
+  width-index trap, **core-solver**, "Adding a NEW solver rule" step 6). Keep word cells first; the
   trusted side sees `word_data ++ byte_data`.
 - **`gen_contract_param`** — wrapper for a **register-only** program whose register
   values are BASE-INDEPENDENT, keeping the plain `reg_spec` (`Secret` / `Public` /
   `Known v`) vocabulary rather than making you write `Known (PVConst v)`. It absorbs the
   `reg_spec_to_rel` translation *and* fixes `bound = 4·|instrs|`, which is why it
-  is worth keeping. **Three arguments** — `reg_specs instrs fl`
-  (the exit arguments went 2026-09-25, `init_addr` 2026-09-28); the concrete
-  memory list it used to accept was removed (all 15 call sites passed `[]`). Data memory → call `gen_contract_u`.
+  is worth keeping. **Three arguments** — `reg_specs instrs fl`. It takes no
+  memory list: data memory → call `gen_contract_u`.
 - **`gen_contract_rel`** — for reg/mem specs whose values are BASE-RELATIVE:
   entries `(x, val_spec param_val)` with `param_val = PVConst v | PVBaseOff k`
   (meaning `p+k`) under `Known`, needed when a
@@ -379,34 +345,24 @@ now touches `gen_contract_u` alone.
   `gen_contract_rel`, but the data block emits **one existential per publicness
   class** instead of one per `Secret`/`Public` entry: an N-cell class becomes a single
   `bv (xlenbits * N)` variable whose cells are `bvtake`/`bvdrop` slices. This is
-  *equivalent*, not weaker (N independent words are in bijection with one N-word
-  vector), and it exists because `|Σ|` is the dominant VC cost driver — measured
-  quadratic, and ~30–46× more expensive per unit than a chunk. **This is the
-  default choice for a new base-relative example with data memory.** Its
-  bridge is `gen_contract_noninterferent_rel_classed_simple` (above).
+  *equivalent*, not weaker, and it exists because `|Σ|` is the dominant VC cost
+  driver. **This is the default choice for a new base-relative example with data
+  memory.** Its bridge is `gen_contract_noninterferent_rel_classed_simple` (above).
 
-  Two things to know. **The win scales with declared cell count**: 3.31× at 32
-  cells, but only ~1.19× at 12 — so for a handful of cells it is close to a
-  wash. And **the heap order changes** to pinned, then public, then private,
-  rather than spec order; `consume` is order-sensitive, so a VC residual shape
-  can in principle move. In practice it did not for any of the four migrated
-  examples, because their data blocks are homogeneous (all `Secret`),
-  which makes the reordering the identity. Expect to have to look only when a
-  data block genuinely MIXES pinned/public/private cells.
+  Two things to know. The win scales with declared cell count (close to a wash
+  for a handful of cells). And **the heap order changes** to pinned, then public,
+  then private, rather than spec order; `consume` is order-sensitive, so a VC
+  residual shape can move. Look only when a data block MIXES pinned/public/private
+  cells (homogeneous blocks keep their order).
 
-  There is deliberately **no classed counterpart of `gen_contract_rel_bytes`**.
-  For `gen_contract_param` the situation CHANGED on 2026-08-18: it is now itself a
-  classed builder, delegating to `gen_contract_rel_classed` at `mem_specs = []`
-  (`PLAN-unify-generators.md` stage 1). What stays impossible is classing a
-  **non-empty concrete `mem_cell` block** — the two sides' existential widths
-  are `mem_class_width (mem_rel_keys L)` and
-  `mem_class_width (mem_full_keys (map (concretize_mem ia) L))`, equal only
-  propositionally, so the bridge would need a dependent transport across a type
-  index (`core-executor-internals` §6; note at `GenContract.v:536`). That case is
-  now *unrepresentable* rather than merely unimplemented, since the parameter is
-  gone. The deeper reason it could never have worked: a `mem_cell` carries
-  ABSOLUTE addresses and the classed block needs base-relative `mem_spec_rel`
-  offsets, and you cannot translate one to the other without knowing the base.
+  There is **no classed counterpart of `gen_contract_rel_bytes`**.
+  `gen_contract_param` is itself classed (delegates to `gen_contract_rel_classed`
+  at `mem_specs = []`). Don't class a **non-empty concrete `mem_cell` block**: the
+  two sides' existential widths (`mem_class_width (mem_rel_keys L)` vs
+  `mem_class_width (mem_full_keys (map (concretize_mem ia) L))`) are equal only
+  propositionally (dependent transport across a type index, **core-solver**
+  "Adding a NEW solver rule" step 6; note at `GenContract.v:536`), and a `mem_cell` carries ABSOLUTE addresses
+  where the classed block needs base-relative offsets.
 
 **Bridges**: `gen_contract_noninterferent_param`/`_rel` (in `EndToEnd.v`) take the
 premises in the table above and instantiate the
@@ -422,10 +378,6 @@ satisfiable (PLAN-spec-layer D20):
 apply <x>_noninterferent_param.
 unfold fits; vm_compute; reflexivity.
 ```
-(The `ni_rel_corollary` tactic that used to fold a spec-equality ritual here was
-deleted 2026-10-09: the corollary now states the same shallow data as the
-parametric theorem, so there is nothing to prove equal.)
-
 **Register choice for base-relative memory addressing.** RISC-V's `X0` is
 architecturally hardwired to the constant `0` (`Machine.v`'s `rX`/`wX` special-
 case register index `00000` to `[bv 0]` / a no-op write) — a `LOAD`/`STORE`

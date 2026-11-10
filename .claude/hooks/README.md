@@ -68,7 +68,7 @@ if that file is ever uncommitted.
 
 **Skills do not reliably load unless a hook makes them load (2026-08-17).** Two
 data points — the 2026-07-28 zero-Skill-calls session, and a 2026-08-17 session
-that edited `Symbolic/Solver.v` without `core-executor-internals` *while the
+that edited `Symbolic/Solver.v` without `core-executor-internals` (now `core-solver`) *while the
 skill was named in a routing table it had just read* — say advisory nudges are
 decoration. `skill-nudge.sh` fired in the second case, was read, and changed
 nothing. Three tiers of intervention now exist, and only the last two work:
@@ -77,8 +77,8 @@ nothing. Three tiers of intervention now exist, and only the last two work:
 - **deny** — `.claude/hooks/skill-path-guard.sh` (PreToolUse Write|Edit), a
   TABLE of path → required-skill rules. Any `*.v` write requires
   `rocq-implementation`; on top of that each documented file demands its own
-  skill (`Solver.v`/`Monads.v`/`SymbolicExecutor.v` →
-  `core-executor-internals`; `Worlds.v`/`UnifLogic.v` → `pred-modalities`; `Verifier.v` → `cfgver-executor`; `VerifierRel.v` →
+  skill (`Solver.v` → `core-solver`; `Monads.v`/`SymbolicExecutor.v`/
+  `Refinement/Monads.v` → `core-monads`; `Worlds.v`/`UnifLogic.v` → `pred-modalities`; `Verifier.v` → `cfgver-executor`; `VerifierRel.v` →
   `cfgver-refinement`; `Adequacy.v`/`SpecIris.v` → `cfgver-soundness`;
   `GenContract.v` → `cfgver-gen-contract-internals`; `EndToEnd.v` →
   `cfgver-endtoend-internals`; `Example/*Result.v` + `Noninterference.v` + `Layout.v` →
@@ -99,6 +99,14 @@ nothing. Three tiers of intervention now exist, and only the last two work:
   caught: that direction silently weakens every noninterference theorem and
   still compiles green. Test suite:
   `.claude/hooks/test-skill-path-guard-leakage.sh` (11 cases).
+  **The CFGVer topic skills are content-gated the same way (2026-11-10):** any
+  `RiscvPmp/**/*.v` edit (ZZ probes exempt) whose payload carries a loop/block
+  token (`cfg_vc_loop`, `SelfCall`, `blockSound_of_loop_vc`, `blkValid`, …) →
+  `cfgver-loop-vc`; a ghost token (`sexec_ghost`, `rexec_ghosts`, `clemSem`,
+  `havoc_regs`, `strip_length`, …) → `cfgver-ghosts`; `arrv` →
+  `cfgver-arrays`. A topic spans several files, so no path rule can express it.
+  Test suite: `.claude/hooks/test-skill-path-guard-topics.sh` (18 cases, also
+  covering the core-solver / core-monads split).
 - **deny** — `.claude/hooks/git-workflow-guard.sh` (PreToolUse Bash), now TWO
   mechanisms. (1) A **hard deny**: `main` is never a push or merge TARGET —
   `git push` naming `main`, `git push --all/--mirror`, a bare `git push` or any

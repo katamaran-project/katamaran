@@ -49,7 +49,7 @@ description) precisely so they stop competing for this decision:
   - about to write, repair, or iterate on any Rocq PROOF SCRIPT / tactic block
       -> rocq-implementation
       (owns the rocq-mcp preamble-mode workflow, and routes to bv-pitfalls,
-       rocq-pitfalls, iris-proofmode, relval-model, core-executor-internals,
+       rocq-pitfalls, iris-proofmode, relval-model, core-solver, core-monads,
        cfgver-rsolve, cfgver-wp2 and the two -internals skills)
   - verifying a new program end-to-end        -> cfgver-new-example
   - VC residuals / solve_vc / bare False      -> cfgver-solve-vc

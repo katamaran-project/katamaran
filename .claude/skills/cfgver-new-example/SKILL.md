@@ -68,9 +68,9 @@ a concrete-base VC is dead compile time.
    → **cfgver-solve-vc**). **Scaling an EXISTING backward-branch loop example to a
    bigger trip count is NOT just a fuel-tuning exercise**: `vm_compute` itself
    can blow up exponentially in trip count (confirmed on `key_schedule_loop2`,
-   N=2→8 already unfinished after minutes) — see **cfgver-executor**'s
-   "Backward-branch loops" section before assuming more fuel/timeout will
-   eventually get there.
+   N=2→8 already unfinished after minutes) — prove the loop by a loop VC
+   instead (**cfgver-loop-vc**), and see **cfgver-scaling-diagnostics** before
+   assuming more fuel/timeout will eventually get there.
 3. **Contract.** `gen_contract init_addr reg_specs mem_specs instrs fl` (or
    `gen_contract_param reg_specs instrs fuel` — no load address: a parametric
    contract is closed, the bridge takes `init_addr`) — spec-triple formats and public/private/pinned semantics in
@@ -98,5 +98,5 @@ right after the code (the `countdown_mem` pattern). Since 2026-10-02 real
 POINTER ARGUMENTS work: use `gen_prog_contract` with `DPtr x` data specs and
 `GenProg.gen_prog_noninterferent` (worked example `Example/CheckScalar/
 CheckScalarPtr*.v`; see **cfgver-gen-contract**). Loops over arrays: the `arrv`
-chunk + ghost-lemma catalogue (**cfgver-contracts**, "Arrays"), template
+chunk + ghost-lemma catalogue (**cfgver-arrays**), template
 `Example/Muladd/MuladdParamLoopN.v`. Data-memory proof plumbing: **cfgver-memory**.

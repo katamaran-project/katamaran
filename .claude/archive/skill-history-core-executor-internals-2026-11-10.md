@@ -1,3 +1,8 @@
+# core-executor-internals SKILL.md before the 2026-11-10 split (verbatim)
+
+Split into core-solver (Solver.v) and core-monads (Monads.v, SymbolicExecutor.v, Refinement/Monads.v). The DON'T lines in those skills cite the headings below.
+
+````markdown
 ---
 name: core-executor-internals
 description: >
@@ -688,3 +693,4 @@ symbolic register values each iteration). Any core change here still
 carries the refinement burden: the matching `refine_*` lemmas must be
 re-proved and every case study recompiled. Tracked in `TODO.md`'s
 `GHASH::key_schedule` section.
+````

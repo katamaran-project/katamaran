@@ -42,58 +42,38 @@ lemmas (`relval_secLeak_bvadd`, `relval_fetch_lower`, `relval_fetch_upper_bare`,
 `relval_fetch_upper_add`, `relval_neq_irrefl`). The upper-bound-with-offset
 numeric sides are discharged via `Z.leb_le; vm_compute; reflexivity` rather than
 `lia`, because with stdpp's gmap Zify instances in scope `lia` mis-handles
-`bv.bin` of a literal (see `gmap-pitfalls`). This replaces the old hand-copied
-15-line `destruct secLeak … / bv.bin_add_small / lia` tail that used to sit in
-every `_param` proof.
+`bv.bin` of a literal (see `gmap-pitfalls`). History of these shapes:
+`.claude/archive/skill-history-cfgver-solve-vc-2026-11-10.md`.
 
-Despite the tactic's name, two of those shapes are NOT about instruction fetch —
-worth knowing before concluding "the residual is unrelated, the tactic can't
-help":
+Two of those shapes are NOT about instruction fetch, despite the tactic's name:
 
-- **Data-access bounds are WIDTH-GENERIC, not always offset 4** (2026-08-05).
-  `sep_contract_mem_read`'s bound is `unsigned paddr + bytes ≤ maxAddr`, so an
-  `lbu` (`mem_read 1`) leaves an upper bound with goal-side offset **1** and an
-  `lh` would leave **2**, where fetch and word accesses leave 4.
-  `relval_fetch_upper_bare`/`_add` therefore take the goal-side offset as a
-  PARAMETER `A` (`… (v) (A B : Z)` / `… (v) (cbv) (A B : Z)`) rather than
-  hardcoding 4 — do not "fix" a width-1 residual by adding a duplicate lemma.
-  `_add` carries an extra `0 ≤ A` premise because its no-wrap step bounds
-  `bin cbv + bin a` via `maxAddr - A` (written symbolically since 2026-09-08;
-  it used to be a literal `1024`).
-- **`relval_neq_irrefl` closes a loop-EXIT residual, not a bound.** A loop whose
-  exit test is a POINTER COMPARE — `bne a0, a1` with both operands
-  base-relative, which is what clang emits for BearSSL `check_scalar`'s byte
-  loops — leaves, on the final not-taken iteration, `p+k ≠ p+k → False`. A
-  counter-vs-zero loop (`Example/KeyScheduleLoop.v`) never produces this shape,
-  which is why it appeared only when the first pointer-walking loop was
-  verified. Both `RelVal` cases are immediate (`SyncVal` gives `x <> x`;
-  `NonSyncVal` collapses the match to `False`).
+- **Data-access bounds are WIDTH-GENERIC.** `sep_contract_mem_read`'s bound is
+  `unsigned paddr + bytes ≤ maxAddr`, so `lbu` leaves goal-side offset **1**,
+  `lh` **2**, fetch and word accesses 4. `relval_fetch_upper_bare`/`_add` take
+  the offset as a PARAMETER `A`; `_add` adds a `0 ≤ A` premise (its no-wrap
+  step bounds `bin cbv + bin a` via `maxAddr - A`). Don't add a duplicate
+  lemma for a width-1 residual.
+- **`relval_neq_irrefl` closes a loop-EXIT residual.** A loop whose exit test is
+  a POINTER compare (`bne a0, a1`, both base-relative, as clang emits for
+  BearSSL `check_scalar`) leaves `p+k ≠ p+k → False` on the final not-taken
+  iteration. Counter-vs-zero loops never produce it.
 
-**A fourth residual shape used to be listed here and is GONE (2026-07-29,
-commit `55421905`): `secLeak` of a constant-offset pc.** It was never "by
-design" — it came from a conjunct-ORDER bug in `sep_contract_fetch_instr`
-(`CFGVer/Spec.v`), fixed by moving `secLeakvar "a"` after the
-`chunk_ptsreg pc (term_var "a")` chunk. `relval_secLeak_bvadd` and the
-`relval_fetch_lower` branch that calls it are now believed dead as top-level
-`solve_symbase_fetch` alternatives; they were left in place (a dead `solve[…]`
-alternative is harmless) and NOT verified dead. Do not re-derive per-proof
-workarounds for a leftover `secLeak (c +ᵇ p)` — if one reappears, a contract's
-precondition has the ordering bug. See **cfgver-contracts** for the authoring
-rule and **core-executor-internals** for the mechanism.
+**A leftover `secLeak (c +ᵇ p)` (constant-offset pc) means a contract has the
+conjunct-ORDER bug**: a pure conjunct placed before the chunk that pins its
+variable (**cfgver-contracts**). Fix the order; don't write a per-proof
+workaround.
 
 ### A residual that looks trivially provable may be post-`solve_evars`
 
 The single most expensive trap in reading a VC. `ValidCFGVerifierContract` is
 `safeE (cfg_postprocess …)`, and `postprocess` runs `solve_evars`/`solve_uvars`,
-which SUBSTITUTE angelic/demonic variables throughout the tree.  Since
-2026-10-01 `cfg_postprocess` is `postprocess ∘ replay ∘ postprocess`, so the
-substituted asserts ARE re-offered to the solver once (`replay`); a residual
-that still looks trivial after that is genuinely beyond the solver, e.g. a
-ring identity whose atoms differ (see core-executor-internals). So the formula
-you read in a residual is not necessarily the formula the solver was given. The
-tell is a residual that is obviously discharged by an `assumek` sitting directly
-above it — as `assumek (secLeak p)` / `assertk (secLeak p)` did for a year.
-Before concluding the solver is broken:
+which SUBSTITUTE angelic/demonic variables throughout the tree.
+`cfg_postprocess` is `postprocess ∘ replay ∘ postprocess`, so the substituted
+asserts are re-offered to the solver once; a residual that still looks trivial
+after that is genuinely beyond the solver (e.g. a ring identity whose atoms
+differ, see core-solver). The formula you read is still not necessarily the one
+the solver was given. The tell is a residual obviously discharged by an
+`assumek` directly above it. Before concluding the solver is broken:
 
 1. Reproduce on the SMALLEST example with the same shape, not on the big one.
    For any parametric-base residual that is `SetX2` — one instruction, whole VC
@@ -178,27 +158,18 @@ the tell.
 ## When the TACTIC, not the executor, is slow
 
 Split the cost before guessing: `Time vm_compute` alone, then each stage of
-`solve_vc` separately (`Time all: try <stage>`). On the muladd flat program
-(2026-09-29) `vm_compute` was 4.5 s and `solve_vc` 79 s, 77 of it in one
-`try solve_bv` -- which turned out to be theories/Bitvector.v's
-`Tactic Notation "solve_bv" := bv.bv_zify` (zify + lia on every goal),
-SHADOWING Contracts.v's same-named Ltac: a tactic notation wins over an
-Ltac. The call is gone from `solve_vc` (commit bd3ff6b7; all tracked
-examples verify without it). Trap for the measurement itself: a copy of a
-tactic pasted into a probe under ANOTHER name is not the same tactic if the
-original's name is shadowed -- time the real one.
+`solve_vc` separately (`Time all: try <stage>`). Time the REAL tactic: a copy
+pasted into a probe under another name differs if the original name is
+shadowed (a `Tactic Notation` beats a same-named Ltac — that is how
+`Bitvector.v`'s `solve_bv` once cost muladd 77 s inside `solve_vc`).
 
 **A closer leaf (`rv_leaf` / `bv_lin`, `Example/Muladd/MuladdParamClose.v`)
 times out in `lia`, a FALSE ground leaf reaches the closer, or true leaves
-spend their time translating hypotheses unrelated to the goal → implement
-S4** (`plans/PLAN-bv-arith-solver.md`, "S4 closer hardening (C)"): a
-precheck that fails a leaf at once when its negation is ground-decidable,
-plus a relevance filter that runs `bv_lin` first on only the hypotheses
-connected to the goal through shared variables (full context as fallback).
-Designed, NOT built: its one motivating case (montymul's false
-`q = 0x180 + q`, given 430 hypotheses, `lia` timeout 60 s, 2026-11-05) is
-refuted by solver rule S1 since O2. Emiel, 2026-11-09: if the symptom
-recurs, do S4 rather than another workaround.
+spend their time translating unrelated hypotheses → implement S4**
+(`plans/PLAN-bv-arith-solver.md`, "S4 closer hardening (C)": a ground-decidable
+negation precheck plus a shared-variable relevance filter). Designed, not
+built; Emiel (2026-11-09): if the symptom recurs, do S4 rather than another
+workaround.
 
 ## When `vm_compute` itself hangs
 

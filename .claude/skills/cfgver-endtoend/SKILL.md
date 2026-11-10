@@ -24,8 +24,7 @@ the matching `gen_contract_noninterferent_param` / `_rel*` bridge
 (→ **cfgver-gen-contract**) wraps the whole wiring. This skill matters for
 hand-written contracts, for understanding/debugging the `ImplPre` obligation, and
 for a literal-base `gen_contract` contract: that builder is still live (it has
-example and rig users) but its bridge `gen_contract_noninterferent` was **deleted
-2026-08-18** as dead, so a concrete-base end theorem must either wire through
+example and rig users) but its bridge `gen_contract_noninterferent` is **deleted**, so a concrete-base end theorem must either wire through
 `cfg_instrs_endToEnd` here or recover that lemma from git history.
 
 > **Data memory?** For programs that read/write data memory use the
@@ -37,7 +36,7 @@ example and rig users) but its bridge `gen_contract_noninterferent` was **delete
 > **cfgver-endtoend-internals**. The register predicates in the premises are
 > documented in `.claude/skills/cfgver/references/registers.md`.
 
-## Which end-to-end lemma (2026-10-02)
+## Which end-to-end lemma
 
 - **`cfg_instrs_endToEnd_gen`** is THE core: data memory anywhere
   (`data_layout_ok`, see **cfgver-memory**). Every other end-to-end lemma is a
@@ -86,7 +85,7 @@ term — for `cfg_exit := exit_of_off p off` discharge it with
 `etable_faith_exit_of_off` (`TablesRel.v`), or for a segment with
 `seg_exit_table_ok` (`GenCompose.v`).
 
-**No annotation appears here (PLAN-valid-blk-annot.md Phase 4).** Every bridge —
+**No annotation appears here.** Every bridge —
 this one, `_with_memory`, `cfg_instrs_verified`/`_safe`(`_with_mem`),
 `GenCompose.contract_run`/`seg_run`/`loop_*` — takes only the SEALED
 `ValidCFGVerifierContract contract` (`Validity.v`) and states memory over the
@@ -96,8 +95,7 @@ inside the seal, and are supplied only where the contract is proved valid:
 `@ValidCFGVerifierContract_intro _ c LV` with a TYPED list
 `LV : list (AnnotInstrV blkValid)` (each block carries its own validity), the
 VC by `exact` (conversion) and `reflexivity` when it
-carries blocks (`Example/CountdownRecResult.cdLink_valid`). There is no `blocksSound` premise
-any more.
+carries blocks (`Example/CountdownRecResult.cdLink_valid`). There is no `blocksSound` premise.
 
 ## Call pattern
 
@@ -115,11 +113,8 @@ Live example: `Example/CountdownRecResult.v` (placement by `reflexivity`, exit b
 `seg_exit_table_ok`).
 
 `my_cfg_contract` / `valid_my_cfg_contract` are placeholders for a **hand-written**
-concrete-base (`Σ = [ctx]`) contract. None of CFGVer's own examples supply one any
-more: since the Phase 4.2 parametric migration each `Example/*.v` proves only a
-`valid_*_cfg_contract_param` VC and reaches its concrete result as a corollary of the
-parametric theorem, so the concrete-base contracts and their VCs were removed as dead
-compile time.
+concrete-base (`Σ = [ctx]`) contract. No CFGVer example supplies one: each
+`Example/*.v` proves only a `valid_*_cfg_contract_param` VC.
 
 - `@` is required: `instrs` is implicit.
 - **`all: try eauto.` must come BEFORE the `-` bullets** — it discharges the routine

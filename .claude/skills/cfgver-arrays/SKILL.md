@@ -1,0 +1,136 @@
+---
+name: cfgver-arrays
+description: >
+  Katamaran CFGVer arrays: the arrv chunk (Sig.v), its tags, value lists and
+  publicness, the clem_arrv_* ghost-lemma catalogue (Verifier.CLem, soundness
+  SpecIris.clemSem), the word ⇄ byte view (regroup, to_bytes / of_bytes), and
+  loops over arrays (LoopN template, done-array seeds, tracking a read-only
+  array's value). Name-only; gated by content (any RiscvPmp .v edit mentioning
+  arrv) in the skill-path guard.
+---
+
+# CFGVer arrays: `arrv` and its ghost lemmas
+
+Part of the **cfgver-executor** hub. Ghosts in general (where they run, how
+they are interpreted): **cfgver-ghosts**. Loop and block VCs: **cfgver-loop-vc**.
+History: `.claude/archive/skill-history-cfgver-contracts-2026-11-10.md`,
+"Arrays: the `arrv` chunk …".
+
+## The chunk
+
+`arrv w s t [a; n; e; vs]` (`Sig.v`): n cells of **w bytes** at a, a+s, …,
+a+s(n−1), cell i holding the i-th element of `vs : list (bvec 8w)`, and
+e = a + s·n.
+
+- w = |s| tiles: words `4 4` / `4 (-4)`, bytes `1 1`. |s| > w is an array of
+  structs.
+- a, n, e must be PUBLIC (the interpretation is False on NonSyncVal). State
+  `secLeakvar` of the count in a loop invariant; the executor does not infer it.
+- Ghost lemmas are `Verifier.CLem` constructors (`clem_arrv_*`), written
+  `AnnotCLemma (...)` in `ai_ghost_before/after`. Soundness:
+  `SpecIris.clemSem`, `SpecIris.clem_arrv_*_sound`.
+- The array argument is matched ANGELICALLY.
+
+## Tags
+
+`t : string` is a Coq-level index the Iris interpretation ignores. It tells
+same-shape arrays apart in the executor's angelic chunk match; without it every
+match among same-shape arrays branches per candidate. It is NOT a logic
+variable: a callee would bind that angelically and the ambiguity would return.
+
+- A top-level `DArr`/`DBytes` array's tag is its value name (`gen_data_at`).
+- A template takes its arrays' tags as Coq parameters (`LoopN`'s
+  `ln_tm ln_tx ln_tdm ln_tdx`, RSA's `sub_mem ta tb`).
+- Every lemma names the tag of EACH array it matches: `join w s t1 t2 t`
+  (result `t`), `lockstep w s t1 t2`, all others one `t`, which is kept
+  (`flip` included). A done array therefore keeps its tag until a `join` gives
+  the result the source's (`join "db" "vb" "vb"`, RsaSpikeSub).
+- A tag mismatch is a FAILED match, not an ambiguity: the ghost or block
+  consume errors.
+
+## Values and publicness
+
+No publicness flag. A public array is `arrv … vs ∗ secLeak vs`. A take hands
+publicness to the parts: `vs = x :: r` is a `formula_propeq` (Leibniz on
+RelVal), and a lifted op is SyncVal iff its arguments are, so there are no
+`_pub` lemma variants. The solver does the hand-off (`ResimpSecLeak`,
+**core-solver**): when unification substitutes `vs := x :: r`, `secLeak vs` is
+re-split into `secLeak x`, `secLeak r`. The solver also decomposes
+`x' :: r' = x :: r` on the pair, so a syntactic cons keeps its head's identity.
+
+## Catalogue (`clem_arrv_*`)
+
+| lemma | effect |
+|---|---|
+| `take_first` | `vs = x :: r`; the ONLY take from the front |
+| `take_last` | `vs = r ++ [x]` |
+| `add_first` / `add_last` | `x :: vs` / `vs ++ [x]` |
+| `nonempty` | `arrv a n e vs ∗ a ≠ e ⊢ arrv a n e vs ∗ n ≠ 0` |
+| `empty` | `secLeak a ⊢ arrv a 0 a []`; `a` is bound later by an ANGELIC match |
+| `empty_at t t'` | `arrv t a … ⊢ itself ∗ arrv t' a 0 a []`: a seed at an existing array's start |
+| `empty_elim` | `a = e` and `vs = []` (w ≥ 1); CONSUMES the array |
+| `count0` | the same `vs = []` (w ≥ 1), KEEPING the array |
+| `lockstep` | two arrays with the SAME count: `arrv a1 n e1 v1 ∗ arrv a2 n e2 v2 ∗ a1 = e1 ⊢ both ∗ a2 = e2` |
+| `drop` | `arrv a n e vs ⊢ True` |
+| `flip` | `arrv s a n e vs ⊢ arrv (−s) (e−s) n (a−s) (rev vs)`; `peval_rev` normalises to snoc form |
+| `join` | `arrv a n e v1 ∗ arrv e n2 e2 v2 ⊢ arrv a (n+n2) e2 (v1 ++ v2)`; no overflow premise (the count is the length mod 2^32) |
+| `split k` | `vs = v1 ++ v2` |
+| `to_bytes` | `arrv 4 4 a n e ws ⊢ arrv 1 1 a (4 *ᵇ n) e (regroup ws)` |
+| `of_bytes` | PATTERN form: `arrv 1 1 a (4 *ᵇ k) e (regroup v) ∗ k <u 2^30 ⊢ arrv 4 4 a k e v`. The bound is needed: ·4 is not injective mod 2^32 |
+| `regroup_cons t` | `regroup (x :: r)` ⊢ `x₀ :: x₁ :: x₂ :: x₃ :: regroup r` (slices `clem_word_bytes`, exactly `le_bytes`' take/drop), so a callee taking named header bytes matches |
+| `word_of_bytes1 t` | `arrv 1 1 a 4 e [x₀;…;x₃]` ⊢ `arrv 4 4 a 1 e [x]`, a pattern on the slices |
+| `of_bytes_any t` | bytes whose value is NOT syntactically `regroup v` (a callee's unnamed output) back to words, with a fresh `v` and `vs = regroup v`; needs `k <u 2^30` |
+
+When to use which:
+- **`empty_at` instead of `empty`** when the seed is also made on a path that
+  SKIPS the loop (memcpy's `beqz n, ret`). There `empty`'s address is never
+  pinned and a later `join`'s plain match fails (`Example/Rsa/RsaMemcpy.v`).
+- **`count0` before a retagging `join`**: memcpy/memmove's exit glue empties
+  the source remainder this way.
+- **Back from bytes to a word header:** `empty_at` at the array start,
+  `take_first` ×4, `add_last` ×4, `word_of_bytes1`, then `join` with the limbs
+  (`Example/Rsa/RsaCcopyGate.v`).
+
+### Word ⇄ byte view
+
+`uop.regroup` splits each cell into its little-endian bytes (`bv.le_bytes`,
+memory order). `arrv` regroups words only. The byte count must stay
+syntactically `4 *ᵇ k`: a program's `slli k,2` normalises to it, but a word
+count that is a ring SUM does not survive (`4·(n+1)` becomes `4 + 4·n`), so
+name such a count.
+
+Worked probes with negative controls: `Example/Rsa/ZZArrvCatalogue.v`,
+`Example/Rsa/ZZArrvWords.v` (a public header WORD survives a BYTE memcpy).
+
+## Loops over arrays
+
+Template: `Example/Muladd/MuladdParamLoopN.v`. The remaining count n is the
+only varying variable; addresses are END − s·n.
+
+- **Seeds for a loop block's done arrays** (`clem_arrv_empty`) go in
+  `ai_ghost_after` of the instruction BEFORE the block, because ghosts on an
+  instruction that carries a block never run (**cfgver-loop-vc**). Muladd's
+  tail puts `build_i` after index 66 for its block at 67. Symptom: the block
+  entry fails to match a done array that is simply absent from the heap.
+  Ghosts after a block's exit go in `ai_ghost_before` of the exit instruction.
+- **Tracking a read-only array's value.** The done array (stride −s, grown by
+  `add_first`) and the remaining source satisfy `VM = rev dM ++ rM`, with `VM`
+  a CONTRACT variable instantiated angelically at entry (`[]` seed,
+  `rM := vb`). After the loop, `flip` the done array and `join` it with the
+  emptied source; the post can then state the array with its pre value. An
+  overwritten array's value is just ∃. Worked case with negative controls:
+  `Example/Rsa/RsaSpikeSub.v` (`sub_mem_out`).
+- **Name the bare count as the existential** (cfgver-contracts, "Every
+  existential must occur BARE").
+
+## DON'Ts
+
+- Don't make the tag a logic variable: a callee binds it angelically and the
+  same-shape ambiguity returns (LoopN was ≈3.7× slower untagged; archive,
+  "The values and the tag").
+- Don't bring back `arr pub w s [a; n; e]`, the `RgWidth` halfword/doubleword
+  regroups, or `_pub` lemma variants (`.claude/archive/arr-removal-2026-10-26.md`).
+- Don't bring back `take_cons` (pattern) or `take_any` (angelic): the solver's
+  cons decomposition made `take_first` sufficient (archive, "Arrays").
+- Don't put an array's seed ghost on the instruction that carries the block: it
+  never runs.
