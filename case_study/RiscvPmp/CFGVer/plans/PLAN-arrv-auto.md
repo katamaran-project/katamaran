@@ -24,6 +24,9 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   agreement until D4 exists; then D6a (concrete mirror + refinement of
   `sexec_before`) once. Next: discuss D4's design with Emiel (step 3 of
   Phase S), then GATE S.
+- **UPDATE (2026-11-10, later still): D4 auto-close is built, light side
+  only** (see "D4 RESULT"). Phase S is complete on the symbolic side. Next:
+  GATE S with Emiel, then D6a (heavy mirror of D3 + D4 together).
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -357,6 +360,47 @@ first", "Harden auto-open first".
   `sexec_before`, and `VerifierRel`'s refinement unfolds `step_after_drop`
   (~line 1920) expecting the ghosts alone. D6a fixes it together with D4.
 
+## D4 RESULT (2026-11-10): auto-close, light side GREEN
+
+Emiel: "Fold opened cells only" (O4's restriction, from the start),
+"Confirm first", "Executor argument", then on the count0 rule "Never
+branch".
+
+- **Mechanism** (`Verifier.v`, AUTO-CLOSE block): `auto_open` also returns
+  what it opened, `(w, s, t, p)`. `step_after_drop` / `sexec_cfg_addr`
+  thread that list `os : SOpened` as an executor argument. The stop arm
+  runs `auto_close os` only when `self = Some _`, i.e. only in a loop VC,
+  before `ens` is consumed. `auto_close_lems` emits two groups:
+  1. `count0` on every arrv whose count pevals to 0 AND whose (w, s, t)
+     occurs once in the heap (`close_shape_unique`);
+  2. per opened entry, newest first, when a width-w cell is still at p and
+     a same-shape arrv is based at `peval (p + s)`: `count0` if that array
+     is count-0 and not already in group 1, then `add_first`
+     (`close_opened`/`fold_into`).
+
+  Each lemma is an ordinary CLem, so soundness is the catalogue's.
+- **Why the uniqueness filter:** a blanket count0 broke RsaMemcpy
+  `valid_ml_loop`. count0's array is matched angelically by tag, and memcpy
+  has two "dv" arrays (done, count k'; remainder, count 0). The choice
+  opened a disjunction. The `rest = []` it assumed sat inside it, so
+  postprocess could not substitute it into `vs = done.1 ++ rest`, which was
+  assumed above it. That left the true leaf `done.1 = done ++ x :: r.1`,
+  which `rv_leaf` cannot close (it would need subst plus `app_nil_r`). The
+  run also went from 0.22 s to 8.5 s. The failure was incompleteness, not
+  unsoundness. Rejected alternatives: a precise count0 taking the base
+  (needs a CLem argument, SpecIris and D6a), and a closer-side subst in
+  `rv_leaf` (treats the symptom; the branching stays).
+- **Probe** `Example/ZZAutoOpen.v`: `valid_ac_copy` (copy post, NO ghosts),
+  which failed with only the fold (zero-trip residual `ds = cs`), passes in
+  0.26 s. `valid_ac_ghosts` 0.50 s, `valid_ac_plain` 0.80 s; all four Fail
+  controls still fail. The file takes 17.19 s user (17.09 s).
+- **Sentinels:** see the timing log; all within baseline.
+- **Not built:** the other light RSA loop files outside the sentinel set
+  (Memset, Memmove, SpikeSub/Sub2/Sb/Arrv/Nest, Montymul/Outer). auto_close
+  runs in every loop VC, so P3 or the merge gate checks them. The heavy
+  side is still red (D6a: the concrete mirror of `sexec_before` and
+  `auto_close`, with `os` in the `Factors` carrier).
+
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
 - **P1** Settle D5 (one rule or two) on measurements: run LoopI and one RSA
@@ -407,3 +451,5 @@ copy relations need no take/drop. Kept as O3's fallback.
 | 2026-11-10 | R2 users | 265.3 s wall, 193.7 s user, 7.44 GB peak | `make -j1 …vok` of MuladdParamResult, CheckScalarParamResult, RsaSpikeSubResult, RsaSpikeSub2Result, RsaCcopyGateResult, RsaSpikeNestValid, deps (GenProg, MuladdParam(VC), CheckScalarParam(Instrs/VC), RsaCcopyGate) as `-vos`: all GREEN. First timing of phase-check's vos+vok route |
 | 2026-11-10 | D3 light | user: Verifier 15.15, Tables 8.08, Contracts 8.34, GenContract 8.05, Prelude 7.46, GenSegment 11.90, MuladdParamClose 14.10 s | 4.73 GB peak |
 | 2026-11-10 | D3 sentinels (hardened) | user: LoopN 7.88, LoopI 24.15, CSL1 13.85, CSL2 14.29, Cmovznz4 15.10, RsaCcopy 31.35, RsaMemcpy 14.77 s | all GREEN, RsaCcopy Fail control still fails; ZZAutoOpen 14.37 s user (valid_ac_plain 0.79 s) |
+| 2026-11-10 | D4 light chain | 97.03 s wall, 69.76 s user, 4.73 GB | make RsaMemcpy.vo (light chain + Memcpy): valid_ml_loop 0.23 s (0.22); blanket count0 had made it FAIL in 8.5 s |
+| 2026-11-10 | D4 sentinels | user: CSL1+CSL2 28.16 (proofs 6.2 / 6.4 s), LoopN 7.79, LoopI 23.11, Cmovznz4 15.12, RsaCcopy 31.34 (ccl 10.2, ccf 3.1), CountdownRec 14.96 s | all GREEN; ZZAutoOpen 17.19 s user, valid_ac_copy 0.26 s |

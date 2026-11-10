@@ -1164,14 +1164,14 @@ Section CFGVerificationDerived.
        an empty array is what typically starts at an already-open cell: a
        done prefix whose end is the cursor.  Its take_first can only fail. *)
     Definition chunk_arrv_at {Σ} (p : Term Σ ty_xlenbits) (wb : nat) (c : Chunk Σ) :
-        option CLem :=
+        option (nat * Z * string) :=
       match c with
       | chunk_user (arrv w s t) ts =>
           let a := env.head (env.tail (env.tail (env.tail ts))) in
           let n := env.head (env.tail (env.tail ts)) in
           if andb (andb (Nat.eqb w wb) (Term_eqb (peval a) p))
                   (negb (Term_eqb (peval n) (term_val ty_xlenbits bv.zero)))
-          then Some (clem_arrv_take_first w s t) else None
+          then Some (w, s, t) else None
       | _ => None
       end.
 
@@ -1181,7 +1181,21 @@ Section CFGVerificationDerived.
       | cons x l' => match f x with Some y => Some y | None => first_some f l' end
       end.
 
-    Definition auto_open_lems {Σ} (i : AST) (h : SHeap Σ) : list Annot :=
+    (* what auto_open opened: (width, stride, tag, the cell's address) per
+       take, newest first.  Executor state (PLAN-arrv-auto D4, Emiel
+       "Executor argument"): sexec_cfg_addr carries it like `trans`, and
+       auto_close folds back exactly these cells, never one a WRITTEN take
+       opened (CheckScalarParamLoop2 / RsaMemcpy leave those to their posts). *)
+    Definition SOpened (w : World) : Type :=
+      list (nat * Z * string * Term (wctx w) ty_xlenbits).
+
+    Definition persist_opened {w1 w2 : World} (θ : w1 ⊒ w2) (os : SOpened w1) :
+        SOpened w2 :=
+      List.map (fun e => match e with (k, s, t, p) => (k, s, t, persist__term p θ) end) os.
+
+    (* the take auto_open chooses: its (width, stride, tag) and the address *)
+    Definition auto_open_pick {Σ} (i : AST) (h : SHeap Σ) :
+        option (nat * Z * string * Term Σ ty_xlenbits) :=
       match mem_access i with
       | Some (rs1, imm, wb) =>
           match reg_convert rs1 with
@@ -1190,26 +1204,137 @@ Section CFGVerificationDerived.
               | Some (t, _) =>
                   let p := peval (term_binop bop.bvadd t
                                     (term_val ty_xlenbits (bv.sext imm))) in
-                  if List.existsb (chunk_cell_at p) h then nil
+                  if List.existsb (chunk_cell_at p) h then None
                   else match first_some (chunk_arrv_at p wb) h with
-                       | Some k => [AnnotCLemma k]
-                       | None   => nil
+                       | Some (k, s, tg) => Some (k, s, tg, p)
+                       | None   => None
                        end
-              | None => nil
+              | None => None
               end
-          | None => nil
+          | None => None
           end
-      | None => nil
+      | None => None
       end.
 
-    (* chunk_gc's pattern: read the heap, then run what it chose. *)
-    Definition auto_open (i : AST) {w : World} : SHeapSpec Unit w :=
-      fun Φ h => sexec_ghosts (auto_open_lems i h) Φ h.
+    (* chunk_gc's pattern: read the heap, then run what it chose; record it *)
+    Definition auto_open (i : AST) {w : World} (os : SOpened w) : SHeapSpec SOpened w :=
+      fun Φ h =>
+        match auto_open_pick i h with
+        | Some (k, s, t, p) =>
+            sexec_ghosts [AnnotCLemma (clem_arrv_take_first k s t)]
+              (fun w1 θ1 _ h1 => Φ w1 θ1 (persist_opened θ1 (cons (k, s, t, p) os)) h1) h
+        | None => Φ w acc_refl os h
+        end.
 
     (* everything before the instruction: the written ghosts, then the
        automatic opens (on the heap the written ghosts left) *)
-    Definition sexec_before (ai : AnnotInstr) {w : World} : SHeapSpec Unit w :=
-      ⟨ θ ⟩ _ <- sexec_ghosts (ai_ghost_before ai) ;; auto_open (ai_instr ai).
+    Definition sexec_before (ai : AnnotInstr) {w : World} (os : SOpened w) :
+        SHeapSpec SOpened w :=
+      ⟨ θ ⟩ _ <- sexec_ghosts (ai_ghost_before ai) ;;
+      auto_open (ai_instr ai) (persist_opened θ os).
+
+    (* AUTO-CLOSE (PLAN-arrv-auto D4).  Run at a LOOP VC's stop (self = Some,
+       sexec_cfg_addr's exit arm), just before the post is consumed: it folds
+       back the cells auto_open opened, so the post can state the arrays
+       whole.  Like auto_open it is a pure heap scan that only CHOOSES ghosts;
+       each one's premises are still proved by the lemma's own consume.
+       Per opened (w, s, t, p), newest first, when a writable width-w cell is
+       still at p and a tag-t arrv of width w, stride s is based at
+       peval (p + s): clem_arrv_count0 on that array if its count pevals to 0
+       (the remainder of the last take, whose value the post needs as []),
+       then clem_arrv_add_first; the array's base becomes p.  Matching is
+       syntactic modulo peval. *)
+    (* (w, s, t, base, count pevals to 0) *)
+    Definition close_arr (Σ : LCtx) : Type :=
+      (nat * Z * string * Term Σ ty_xlenbits * bool)%type.
+
+    Definition chunk_close_arr {Σ} (c : Chunk Σ) : option (close_arr Σ) :=
+      match c with
+      | chunk_user (arrv w s t) ts =>
+          Some (w, s, t, peval (env.head (env.tail (env.tail (env.tail ts)))),
+                Term_eqb (peval (env.head (env.tail (env.tail ts))))
+                         (term_val ty_xlenbits bv.zero))
+      | _ => None
+      end.
+
+    Definition chunk_close_cell {Σ} (c : Chunk Σ) : option (nat * Term Σ ty_xlenbits) :=
+      match c with
+      | chunk_user (ptstomem w) ts => Some (w, peval (env.head (env.tail ts)))
+      | _ => None
+      end.
+
+    Fixpoint somes {A B} (f : A -> option B) (l : list A) : list B :=
+      match l with
+      | nil => nil
+      | cons x l' => match f x with
+                     | Some y => cons y (somes f l')
+                     | None => somes f l'
+                     end
+      end.
+
+    (* fold the opened cell (k, s, t, p) into the array based at p + s *)
+    Fixpoint fold_into {Σ} (k : nat) (s : Z) (t : string) (p : Term Σ ty_xlenbits)
+        (arrs : list (close_arr Σ)) : option (list CLem * list (close_arr Σ)) :=
+      match arrs with
+      | nil => None
+      | cons (k', s', t', b, z) arrs' =>
+          if andb (andb (Nat.eqb k k') (Z.eqb s s'))
+                  (andb (String.eqb t t') (Term_eqb (peval (clem_off p s)) b))
+          then Some (app (if andb z (Nat.ltb 0 k) then [clem_arrv_count0 k s t] else nil)
+                         [clem_arrv_add_first k s t],
+                     cons (k, s, t, p, false) arrs')
+          else match fold_into k s t p arrs' with
+               | Some (ks, r) => Some (ks, cons (k', s', t', b, z) r)
+               | None => None
+               end
+      end.
+
+    Fixpoint close_opened {Σ} (cells : list (nat * Term Σ ty_xlenbits))
+        (os : list (nat * Z * string * Term Σ ty_xlenbits)) (arrs : list (close_arr Σ))
+        : list CLem :=
+      match os with
+      | nil => nil
+      | cons (k, s, t, p0) os' =>
+          let p := peval p0 in
+          if List.existsb (fun c => andb (Nat.eqb (fst c) k) (Term_eqb (snd c) p)) cells
+          then match fold_into k s t p arrs with
+               | Some (ks, arrs') => app ks (close_opened cells os' arrs')
+               | None => close_opened cells os' arrs
+               end
+          else close_opened cells os' arrs
+      end.
+
+    (* the heap holds exactly one arrv of width k, stride s, tag t: its
+       angelic match cannot branch *)
+    Definition close_shape_unique {Σ} (k : nat) (s : Z) (t : string)
+        (arrs : list (close_arr Σ)) : bool :=
+      Nat.eqb (List.length (List.filter (fun a => match a with
+                 | (k', s', t', _, _) =>
+                     andb (andb (Nat.eqb k k') (Z.eqb s s')) (String.eqb t t')
+                 end) arrs)) 1.
+
+    (* First clem_arrv_count0 on every count-0 array whose shape is unique
+       (its value becomes [] before the post is consumed), then the folds.
+       A count0 on a same-shape array would open an angelic choice, and an
+       equation assumed inside it cannot be substituted into facts assumed
+       before it (RsaMemcpy valid_ml_loop: `rest = []` stranded below
+       `vs = done ++ rest`, PLAN-arrv-auto D4). *)
+    Definition auto_close_lems {Σ} (os : list (nat * Z * string * Term Σ ty_xlenbits))
+        (h : SHeap Σ) : list Annot :=
+      let arrs := somes chunk_close_arr h in
+      let c0 := List.flat_map (fun a => match a with
+                  | (k, s, t, _, z) =>
+                      if andb (andb z (Nat.ltb 0 k)) (close_shape_unique k s t arrs)
+                      then [clem_arrv_count0 k s t] else nil
+                  end) arrs in
+      let arrs' := List.map (fun a => match a with
+                  | (k, s, t, b, z) =>
+                      (k, s, t, b, andb z (negb (close_shape_unique k s t arrs))) end) arrs in
+      List.map AnnotCLemma
+        (app c0 (close_opened (somes chunk_close_cell h) os arrs')).
+
+    Definition auto_close {w : World} (os : SOpened w) : SHeapSpec Unit w :=
+      fun Φ h => sexec_ghosts (auto_close_lems os h) Φ h.
 
     (* lookup_instr / is_exit: syntactic-modulo-peval matching of the     *)
     (* current pc term against the table keys.  `peval` on BOTH sides is  *)
@@ -1413,13 +1538,19 @@ Section CFGVerificationDerived.
         (exits : SExitTable w) : bool :=
       oc_ok (AT := STerm ty_xlenbits) bIn exits.
 
+    (* auto_open's record (D4): only its address column is a term *)
+    Definition opened_free {w : World} {b} (bIn : (b ∈ w)%katamaran)
+        (os : SOpened w) : bool :=
+      forallb_sc (fun e => match e with (_, _, _, p) =>
+                      oc_ok (AT := STerm ty_xlenbits) bIn p end) os.
+
     (* ALL the roots.  `trans` is the one that is easy to forget and the one
        whose omission would be UNSOUND rather than merely incomplete — see
        sexec_cfg_addr's comment below and PLAN-dropk.md §4bis. *)
     Definition var_dead {Σ0 : LCtx} {w : World} {b}
         (bIn : (b ∈ w)%katamaran)
         (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
+        (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
         (h : SHeap (wctx w)) : bool :=
       (* ORDER IS DELIBERATE and is half of the fix: cheapest and
          most-likely-to-hit roots first, the O(K) instruction table LAST.  The
@@ -1436,8 +1567,10 @@ Section CFGVerificationDerived.
       if oc_ok (AT := Sub Σ0) bIn trans then (
       if oc_ok (AT := SHeap) bIn h then (
       if oc_ok (AT := PathCondition) bIn (wco w) then (
+      if opened_free bIn os then (
       if etable_free bIn exits then
         itableW_free bIn tbl
+      else false)
       else false)
       else false)
       else false)
@@ -1451,9 +1584,10 @@ Section CFGVerificationDerived.
     Lemma var_dead_andb {Σ0 : LCtx} {w : World} {b}
         (bIn : (b ∈ w)%katamaran)
         (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+        (os : SOpened w)
         (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
         (h : SHeap (wctx w)) :
-      var_dead bIn trans tbl exits apc anp wd h =
+      var_dead bIn trans tbl exits os apc anp wd h =
         (oc_ok (AT := PathCondition) bIn (wco w)
          && oc_ok (AT := SHeap) bIn h
          && oc_ok (AT := Sub Σ0) bIn trans
@@ -1461,7 +1595,8 @@ Section CFGVerificationDerived.
          && oc_ok (AT := STerm ty_xlenbits) bIn anp
          && itableW_free bIn tbl
          && etable_free bIn exits
-         && oc_ok (AT := STerm ty_word) bIn wd).
+         && oc_ok (AT := STerm ty_word) bIn wd
+         && opened_free bIn os).
     Proof.
       unfold var_dead.
       destruct (oc_ok (AT := STerm ty_xlenbits) bIn apc),
@@ -1470,6 +1605,7 @@ Section CFGVerificationDerived.
                (oc_ok (AT := Sub Σ0) bIn trans),
                (oc_ok (AT := SHeap) bIn h),
                (oc_ok (AT := PathCondition) bIn (wco w)),
+               (opened_free bIn os),
                (etable_free bIn exits),
                (itableW_free bIn tbl); reflexivity.
     Qed.
@@ -1487,7 +1623,7 @@ Section CFGVerificationDerived.
 
     Definition find_dead {Σ0 : LCtx} {w : World}
         (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
+        (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
         (h : SHeap (wctx w))
         : option (drop_candidate w) :=
       List.fold_right
@@ -1495,7 +1631,7 @@ Section CFGVerificationDerived.
            match acc with
            | Some _ => acc
            | None =>
-               if var_dead (projT2 p) trans tbl exits apc anp wd h
+               if var_dead (projT2 p) trans tbl exits os apc anp wd h
                then match ty.inhabit (type (projT1 p)) with
                     | Some v => Some (existT (projT1 p)
                                         (existT (projT2 p)
@@ -1514,13 +1650,13 @@ Section CFGVerificationDerived.
        so the un-`@`-ed form silently shifts `name b` onto the witness slot. *)
     Fixpoint drop_dead (fuel : nat) {Σ0 : LCtx} {w : World}
         (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
+        (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
         {struct fuel} : SHeapSpec Unit w :=
       match fuel with
       | O   => SHeapSpec.pure tt
       | S n =>
           fun POST h =>
-            match find_dead trans tbl exits apc anp wd h with
+            match find_dead trans tbl exits os apc anp wd h with
             | None   => POST w acc_refl tt h
             | Some c =>
                 let b   := projT1 c in
@@ -1544,6 +1680,7 @@ Section CFGVerificationDerived.
                              (drop_dead n
                                 (persist (A := Sub Σ0) trans om)
                                 (persist_itableW om tbl) (persist_etable om exits)
+                                (persist_opened om os)
                                 (persist__term apc om) (persist__term anp om)
                                 (persist__term wd om)
                                 (four POST om) h')
@@ -1735,13 +1872,13 @@ Section CFGVerificationDerived.
        witness definitional rather than a proof obligation. *)
     Definition step_after_drop {Σ0 : LCtx}
         (rec : forall w : World, Sub Σ0 w -> SInstrTableW w -> SExitTable w ->
-                 Term (wctx w) ty_xlenbits -> Term (wctx w) ty_xlenbits ->
+                 SOpened w -> Term (wctx w) ty_xlenbits -> Term (wctx w) ty_xlenbits ->
                  SHeapSpec (STerm ty_xlenbits) w)
         (ai : AnnotInstr) :
-      ⊢ Sub Σ0 -> SInstrTableW -> SExitTable -> STerm ty_xlenbits ->
+      ⊢ Sub Σ0 -> SInstrTableW -> SExitTable -> SOpened -> STerm ty_xlenbits ->
         STerm ty_xlenbits -> STerm ty_word -> SHeapSpec (STerm ty_xlenbits) :=
-      fun w trans tbl exits apc anp wd =>
-        ⟨ θ1 ⟩ _    <- sexec_before ai ;;
+      fun w trans tbl exits os apc anp wd =>
+        ⟨ θ1 ⟩ os1  <- sexec_before ai os ;;
         ⟨ θ2 ⟩ apc' <- sexec_instruction (ai_instr ai)
                          (persist__term apc θ1) (persist__term anp θ1)
                          (persist__term wd  θ1) ;;
@@ -1749,6 +1886,7 @@ Section CFGVerificationDerived.
         rec _ (persist (A := Sub Σ0) trans (θ1 ∘ θ2 ∘ θ3))
               (persist_itableW (θ1 ∘ θ2 ∘ θ3) tbl)
               (persist_etable  (θ1 ∘ θ2 ∘ θ3) exits)
+              (persist_opened  (θ2 ∘ θ3) os1)
               (persist__term apc' θ3) (persist__term apc' θ3).
 
     (* `self`  : this is a LOOP VC (PLAN-arrv-auto D5): back at the head,
@@ -1760,9 +1898,9 @@ Section CFGVerificationDerived.
                  the head does anything special -- the run STARTS at the head. *)
     Fixpoint sexec_cfg_addr {Σ0 : LCtx} (fuel : nat)
         (self : option (SelfCall Σ0)) (first : bool) :
-      ⊢ Sub Σ0 -> SInstrTableW -> SExitTable -> STerm ty_xlenbits ->
+      ⊢ Sub Σ0 -> SInstrTableW -> SExitTable -> SOpened -> STerm ty_xlenbits ->
         STerm ty_xlenbits -> SHeapSpec (STerm ty_xlenbits) :=
-      fun w trans tbl exits apc anp =>
+      fun w trans tbl exits os apc anp =>
         let emsg (s : string) : SHeapSpec (STerm ty_xlenbits) w :=
           error (fun _ => amsg.mk {| debug_string_pathcondition := wco w;
                                      debug_string_message := s |}) in
@@ -1845,7 +1983,13 @@ Section CFGVerificationDerived.
                `trans`), only the entry ones are angelic.  No `blk_code_in`
                check: the block's code is this very table.  `first` is what
                lets the run start at the head. *)
-            if andb (negb first) (is_exit exits apc) then pure apc else
+            if andb (negb first) (is_exit exits apc) then
+              (* a LOOP VC folds back the cells it opened (D4, auto_close) *)
+              match self with
+              | Some _ => ⟨ θc ⟩ _ <- auto_close os ;; pure (persist__term apc θc)
+              | None   => pure apc
+              end
+            else
             match (if andb (negb first) (is_head tbl apc) then self else None) with
             | Some sc =>
                 ⟨ θb ⟩ apc' <- sexec_block_at (sc_blk sc)
@@ -1855,6 +1999,7 @@ Section CFGVerificationDerived.
                   (persist (A := Sub Σ0) trans (θb ∘ θn))
                   (persist_itableW (θb ∘ θn) tbl)
                   (persist_etable  (θb ∘ θn) exits)
+                  (persist_opened  (θb ∘ θn) os)
                   (persist__term apc' θn) np'
             | None =>
               (match lookup_instr tbl apc with
@@ -1895,6 +2040,7 @@ Section CFGVerificationDerived.
                        (persist (A := Sub Σ0) trans (θb ∘ θn))
                        (persist_itableW (θb ∘ θn) tbl)
                        (persist_etable  (θb ∘ θn) exits)
+                       (persist_opened  (θb ∘ θn) os)
                        (persist__term apc' θn) np'
                  | None =>
                    (* Ghosts run AFTER chunk_gc, so an AnnotDebugBreak dumps
@@ -1917,14 +2063,16 @@ Section CFGVerificationDerived.
                    let tr0 := persist (A := Sub Σ0) trans θ0 in
                    let tb0 := persist_itableW θ0 tbl in
                    let ex0 := persist_etable  θ0 exits in
+                   let os0 := persist_opened  θ0 os in
                    let pc0 := persist__term apc θ0 in
                    let np0 := persist__term anp θ0 in
                    let wd0 := persist__term wd  θ0 in
-                   ⟨ θd ⟩ _    <- drop_dead drop_fuel tr0 tb0 ex0 pc0 np0 wd0 ;;
+                   ⟨ θd ⟩ _    <- drop_dead drop_fuel tr0 tb0 ex0 os0 pc0 np0 wd0 ;;
                    step_after_drop (@sexec_cfg_addr Σ0 n' self false) ai
                      (persist (A := Sub Σ0) tr0 θd)
                      (persist_itableW θd tb0)
                      (persist_etable  θd ex0)
+                     (persist_opened  θd os0)
                      (persist__term pc0 θd)
                      (persist__term np0 θd)
                      (persist__term wd0 θd)
@@ -1965,16 +2113,24 @@ Section CFGVerificationDerived.
       - apply cext_bind; [apply cext_sexec_ghost|]. intros w1 th1 _. apply IH.
     Qed.
 
-    Lemma cext_auto_open (i : AST) {w : World} : CExt (auto_open i (w := w)).
-    Proof. intros P1 P2 HP h. unfold auto_open. apply cext_sexec_ghosts, HP. Qed.
+    Lemma cext_auto_open (i : AST) {w : World} (os : SOpened w) :
+      CExt (auto_open i os).
+    Proof.
+      intros P1 P2 HP h. unfold auto_open.
+      destruct (auto_open_pick i h) as [[[[k s] t] p]|]; [|apply HP].
+      apply cext_sexec_ghosts. intros w1 th1 a1 h1. apply HP.
+    Qed.
 
-    Lemma cext_sexec_before (ai : AnnotInstr) {w : World} :
-      CExt (sexec_before ai (w := w)).
+    Lemma cext_sexec_before (ai : AnnotInstr) {w : World} (os : SOpened w) :
+      CExt (sexec_before ai os).
     Proof.
       unfold sexec_before.
       apply cext_bind; [apply cext_sexec_ghosts|]. intros w1 th1 _.
       apply cext_auto_open.
     Qed.
+
+    Lemma cext_auto_close {w : World} (os : SOpened w) : CExt (auto_close os).
+    Proof. intros P1 P2 HP h. unfold auto_close. apply cext_sexec_ghosts, HP. Qed.
 
     (* cext_evalStoreSpec + sext_sexec is the bridge down into the CORE
        executor; without those two this lemma has no way through `sexec`. *)
@@ -2015,37 +2171,38 @@ Section CFGVerificationDerived.
          bIn) …)`, with `@` per the standing maximally-inserted-x trap. *)
     Lemma cext_drop_dead {Sg0 : LCtx} (fuel : nat) :
       forall {w : World} (trans : Sub Sg0 w) (tbl : SInstrTableW w)
-        (exits : SExitTable w) (apc anp : Term (wctx w) ty_xlenbits)
+        (exits : SExitTable w) (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits)
         (wd : Term (wctx w) ty_word),
-        CExt (drop_dead fuel trans tbl exits apc anp wd).
+        CExt (drop_dead fuel trans tbl exits os apc anp wd).
     Proof.
       induction fuel as [|n IH];
-        intros w trans tbl exits apc anp wd P1 P2 HP h.
+        intros w trans tbl exits os apc anp wd P1 P2 HP h.
       - apply HP.
       - cbn [drop_dead].
-        destruct (find_dead trans tbl exits apc anp wd h) as [c|]; [|apply HP].
+        destruct (find_dead trans tbl exits os apc anp wd h) as [c|]; [|apply HP].
         destruct c as [b [bIn t0]]. cbn [projT1 projT2].
         destruct (occurs_check bIn h) as [h'|]; [|apply HP].
         apply option_convoy_eq.
         + intros v e. f_equal.
-          refine (IH (@wdrop w (name b) (type b) bIn) _ _ _ _ _ _ _ _ _ h').
+          refine (IH (@wdrop w (name b) (type b) bIn) _ _ _ _ _ _ _ _ _ _ h').
           intros w' th' a' h''. unfold four. apply HP.
         + intros e. apply HP.
     Qed.
 
     Lemma cext_step_after_drop {Sg0 : LCtx}
         (rec : forall w : World, Sub Sg0 w -> SInstrTableW w -> SExitTable w ->
-                 Term (wctx w) ty_xlenbits -> Term (wctx w) ty_xlenbits ->
+                 SOpened w -> Term (wctx w) ty_xlenbits -> Term (wctx w) ty_xlenbits ->
                  SHeapSpec (STerm ty_xlenbits) w)
-        (Hrec : forall w trans tbl exits apc anp,
-                  CExt (rec w trans tbl exits apc anp))
+        (Hrec : forall w trans tbl exits os apc anp,
+                  CExt (rec w trans tbl exits os apc anp))
         (ai : AnnotInstr) {w : World}
         (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+        (os : SOpened w)
         (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word) :
-      CExt (step_after_drop rec ai trans tbl exits apc anp wd).
+      CExt (step_after_drop rec ai trans tbl exits os apc anp wd).
     Proof.
       unfold step_after_drop.
-      apply cext_bind; [apply cext_sexec_before|]. intros w1 th1 _.
+      apply cext_bind; [apply cext_sexec_before|]. intros w1 th1 os1.
       apply cext_bind; [apply cext_sexec_instruction|]. intros w2 th2 apc'.
       apply cext_bind; [apply cext_sexec_ghosts|]. intros w3 th3 _.
       apply Hrec.
@@ -2082,13 +2239,16 @@ Section CFGVerificationDerived.
     Lemma cext_sexec_cfg_addr {Sg0 : LCtx} (fuel : nat) :
       forall (self : option (SelfCall Sg0)) (first : bool)
         {w : World} (trans : Sub Sg0 w) (tbl : SInstrTableW w)
-        (exits : SExitTable w) (apc anp : Term (wctx w) ty_xlenbits),
-        CExt (sexec_cfg_addr fuel self first trans tbl exits apc anp).
+        (exits : SExitTable w) (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits),
+        CExt (sexec_cfg_addr fuel self first trans tbl exits os apc anp).
     Proof.
-      induction fuel as [|n IH]; intros self first w trans tbl exits apc anp;
+      induction fuel as [|n IH]; intros self first w trans tbl exits os apc anp;
         cbn [sexec_cfg_addr].
       - apply cext_error.
-      - destruct (andb (negb first) (is_exit exits apc)); [apply cext_pure|].
+      - destruct (andb (negb first) (is_exit exits apc)).
+        { destruct self as [sc|]; [|apply cext_pure].
+          apply cext_bind; [apply cext_auto_close|]. intros w1 th1 _.
+          apply cext_pure. }
         destruct (if andb (negb first) (is_head tbl apc) then self else None)
           as [sc|].
         { apply cext_bind; [apply cext_sexec_block_at|]. intros w1 th1 apc'.
@@ -2101,7 +2261,7 @@ Section CFGVerificationDerived.
           apply IH. }
         apply cext_bind; [apply cext_chunk_gc|]. intros w0 th0 _.
         apply cext_bind; [apply cext_drop_dead|]. intros w1 th1 _.
-        apply cext_step_after_drop. intros w' trans' tbl' exits' apc' anp'.
+        apply cext_step_after_drop. intros w' trans' tbl' exits' os' apc' anp'.
         apply IH.
     Qed.
 
@@ -2258,7 +2418,7 @@ Section CFGVerificationDerived.
         ⟨ θ3 ⟩ na <- sexec_cfg_addr fuel self true
                        (persist (A := Sub (Σ ▻ ("a"::ty_xlenbits))) δ1 θ2)
                        (zip_words (subst_itable ζ tbl) ws)
-                       (subst_etable ζ exits) a2 (persist__term np θ2) ;;
+                       (subst_etable ζ exits) nil a2 (persist__term np θ2) ;;
         let δ3 := persist δ1 (θ2 ∘ θ3) in
         consume ens δ3.["an"∷ty_xlenbits ↦ na].
 

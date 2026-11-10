@@ -54,7 +54,10 @@ loop_post ex Q := (an = ex) ∗ Q          (* the head disjunct is GONE *)
    parameters come through `trans`; only the ENTRY ones are angelic. The block
    consumes the invariant and produces the post.
 2. `demonic np`.
-3. Continue at the block's exit, where the run stops.
+3. Continue at the block's exit, where the run stops. In a loop VC the stop
+   first runs `auto_close` (folds the cells auto-open opened and empties
+   count-0 arrays; cfgver-arrays "Auto-close"), and only then consumes
+   the post.
 
 So the back edge is a NON-tail call (VeriFast/Tuerk). Work done before it stays
 in the FRAME and is consed back after the call, so no done arrays and no ghost

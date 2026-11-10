@@ -119,6 +119,25 @@ and the cell it opens then stops the auto-open.
   angelically. That is the written CLem's ambiguity, not auto-open's
   (RsaCcopy's done and remaining "dv" arrays, PLAN-arrv-auto "D3 RESULT").
 
+## Auto-close (PLAN-arrv-auto D4, 2026-11-10, symbolic side only)
+
+At the stop of a LOOP VC only (`self = Some _`), before the post is
+consumed, `Verifier.auto_close os` runs two groups of ghosts.
+
+1. `count0` on each arrv whose count pevals to 0 and whose (w, s, t) is
+   UNIQUE in the heap.
+2. For each cell auto-open opened (`os`, newest first) that is still a
+   cell, with a same-shape arrv based at `peval (p + s)`: `count0` (if that
+   array is count-0 and was not in group 1), then `add_first`.
+
+Ghosts written by hand are not folded.
+
+- **Never let auto ghosts branch.** A `count0` on one of two same-tag
+  arrays opens an angelic disjunction. A `vs = []` assumed inside it cannot
+  be substituted into an equation assumed before it, which strands a true
+  leaf that `rv_leaf` cannot close (RsaMemcpy `valid_ml_loop`, "D4
+  RESULT").
+
 ## Loops over arrays
 
 Template: `Example/Muladd/MuladdParamLoopN.v`. The remaining count n is the
