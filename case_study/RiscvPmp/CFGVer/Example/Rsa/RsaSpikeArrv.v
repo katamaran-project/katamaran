@@ -176,8 +176,10 @@ Definition mcRec : @CFGVerifierContract mcCtx :=
 Lemma valid_mc_loop : cfg_vc_loop (selfBlk mcRec) mc_annot.
 Proof. Time solve_mb_vc. Qed.
 
-(* NEGATIVE CONTROLS.  The value equation is really checked: the swapped
-   order rest ++ done is rejected. *)
+(* NEGATIVE CONTROLS.  The value equation is really checked: the reversed
+   done prefix rev done ++ rest is rejected.  (The plain swap rest ++ done
+   is no control since PLAN-arrv-auto D4: at the exit auto-close's count0
+   gives rest = [], and then it IS the post.) *)
 Definition mc_post_swap : Assertion (mcCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   ( asn.exist "k" ty_xlenbits
     (asn.exist "p" ty_xlenbits (asn.exist "r" ty_xlenbits
@@ -187,7 +189,7 @@ Definition mc_post_swap : Assertion (mcCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_x
           (term_val ty_xlenbits bv.zero) (term_var "k") (term_var "p") (term_var "r")
           (term_var "done") (term_var "rest") (term_var "drest")
         ∗ asn.formula (formula_propeq (term_var "vs")
-            (term_binop bop.append (term_var "rest") (term_var "done")))))))))
+            (term_binop bop.append (term_rev (term_var "done")) (term_var "rest")))))))))
     ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4") )%asn.
 Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") mc_instrs 24 16 []
                     mc_inv mc_post_swap)) mc_annot.

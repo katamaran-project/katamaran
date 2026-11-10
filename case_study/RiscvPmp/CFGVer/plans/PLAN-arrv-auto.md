@@ -27,6 +27,8 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
 - **UPDATE (2026-11-10, later still): D4 auto-close is built, light side
   only** (see "D4 RESULT"). Phase S is complete on the symbolic side. Next:
   GATE S with Emiel, then D6a (heavy mirror of D3 + D4 together).
+- **UPDATE (2026-11-10, GATE S): GO** (Emiel "GO, check RSA files first").
+  The RSA light files are checked (D4 RESULT). Next: D6a design discussion.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -395,11 +397,20 @@ branch".
   0.26 s. `valid_ac_ghosts` 0.50 s, `valid_ac_plain` 0.80 s; all four Fail
   controls still fail. The file takes 17.19 s user (17.09 s).
 - **Sentinels:** see the timing log; all within baseline.
-- **Not built:** the other light RSA loop files outside the sentinel set
-  (Memset, Memmove, SpikeSub/Sub2/Sb/Arrv/Nest, Montymul/Outer). auto_close
-  runs in every loop VC, so P3 or the merge gate checks them. The heavy
-  side is still red (D6a: the concrete mirror of `sexec_before` and
-  `auto_close`, with `os` in the `Factors` carrier).
+- **RSA light rest (GATE S, Emiel "GO, check RSA files first"):** Memset,
+  Memmove, SpikeSub/Sub2/Sb/Nest GREEN unchanged (timing log). RsaSpikeArrv's
+  negative control `mc_post_swap` (`rest ++ done`) STARTED PASSING: at the
+  exit auto-close's count0 gives `rest = []`, and then the swap IS the post
+  (a completeness gain, not a soundness alarm; checked in a ZZ copy, the
+  vacuity control still fails). Replaced by `rev done ++ rest` (Emiel "rev
+  done ++ rest"), which fails in 0.83 s. SpikeNest's file is 1.44x its R1
+  number (31.35 vs 21.80 s), but a stubbed-auto_close baseline (Emiel
+  "Measure baseline") puts D4's share at +1.5 s on the slow control at line
+  321 (7.84 -> 9.39 s; file 31.73 -> 32.68 s user): the rest of the gap is
+  NOT D4's (stale R1 number, or D3). Montymul/Outer stay for P3.
+- **Not built:** Montymul/Outer (P3). The heavy side is still red (D6a: the
+  concrete mirror of `sexec_before` and `auto_close`, with `os` in the
+  `Factors` carrier).
 
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
@@ -453,3 +464,5 @@ copy relations need no take/drop. Kept as O3's fallback.
 | 2026-11-10 | D3 sentinels (hardened) | user: LoopN 7.88, LoopI 24.15, CSL1 13.85, CSL2 14.29, Cmovznz4 15.10, RsaCcopy 31.35, RsaMemcpy 14.77 s | all GREEN, RsaCcopy Fail control still fails; ZZAutoOpen 14.37 s user (valid_ac_plain 0.79 s) |
 | 2026-11-10 | D4 light chain | 97.03 s wall, 69.76 s user, 4.73 GB | make RsaMemcpy.vo (light chain + Memcpy): valid_ml_loop 0.23 s (0.22); blanket count0 had made it FAIL in 8.5 s |
 | 2026-11-10 | D4 sentinels | user: CSL1+CSL2 28.16 (proofs 6.2 / 6.4 s), LoopN 7.79, LoopI 23.11, Cmovznz4 15.12, RsaCcopy 31.34 (ccl 10.2, ccf 3.1), CountdownRec 14.96 s | all GREEN; ZZAutoOpen 17.19 s user, valid_ac_copy 0.26 s |
+| 2026-11-10 | D4 RSA light rest | user s: Memset 14.60 (13.93), Memmove 20.17 (19.58), SpikeSub 24.47 (24.52), SpikeSub2 25.90 (25.74), SpikeSb 13.89 (13.61), SpikeArrv 16.38 (15.26, after the control fix), SpikeNest 31.35 (21.80) | all GREEN; SpikeArrv control replaced (D4 RESULT) |
+| 2026-11-10 | D4 SpikeNest baseline | user: file 32.68 s with D4 / 31.73 s with auto_close stubbed to []; control l.321 9.39 / 7.84 s | D4 costs ~1.5 s there; the 1.44x vs R1 is mostly not D4 |
