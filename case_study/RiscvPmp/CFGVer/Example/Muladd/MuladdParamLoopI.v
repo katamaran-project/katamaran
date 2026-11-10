@@ -52,5 +52,5 @@ Definition lnIN : LoopN :=
   (* tags: m, the moved x (loop D's done array), I's own done arrays *)
   MkLoopN A1 A7 T1 true k_instrs 15 116 40 "vm" "Dx" "Im" "Ix".
 
-Lemma valid_in : cfg_vc_loop (lnRec lnIN (@k_scratch)) (ln_annot lnIN).
+Lemma valid_in : cfg_vc_loop (selfBlk (lnRec lnIN (@k_scratch))) (ln_annot lnIN).
 Proof. Time solve_mb_vc. Qed.

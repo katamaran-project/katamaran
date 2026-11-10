@@ -115,7 +115,7 @@ Proof.
               seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
                 sub_instrs 30 sub_regs sub_pre sub_post iota v eq_refl)
            sub_code
-           (eq_ind_r (fun l => cfg_vc_loop subRec l) valid_sub sub_erase)).
+           (eq_ind_r (fun l => cfg_vc_loop (selfBlk subRec) l) valid_sub sub_erase)).
 Qed.
 
 (* ---- 3. THE WHOLE PROGRAM'S CONTRACT IS VALID ---------------------------- *)

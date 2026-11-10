@@ -65,20 +65,20 @@ Definition sbRec (pub vpub : bool) : @CFGVerifierContract sbCtx :=
   gen_seg_contract (term_var "q") (term_var "q") sb_instrs 8 6 []
     (sb_pre pub vpub) (sb_post pub).
 
-Lemma valid_sb_sec : cfg_vc_loop (sbRec false false) sb_annot.
+Lemma valid_sb_sec : cfg_vc_loop (selfBlk (sbRec false false)) sb_annot.
 Proof. Time solve_mb_vc. Qed.
 
-Lemma valid_sb_pub : cfg_vc_loop (sbRec true true) sb_annot.
+Lemma valid_sb_pub : cfg_vc_loop (selfBlk (sbRec true true)) sb_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* NEGATIVE CONTROLS: a secret byte into a public array is rejected; and
    valid_sb_sec is not vacuous -- its precondition does not prove p ≠ p. *)
-Goal cfg_vc_loop (sbRec true false) sb_annot.
+Goal cfg_vc_loop (selfBlk (sbRec true false)) sb_annot.
 Proof. Fail solve_mb_vc. Abort.
-Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") sb_instrs 8 6 []
+Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") sb_instrs 8 6 []
                     (sb_pre false false)
                     (sb_post false
-                     ∗ asn.formula (formula_relop bop.neq (term_var "p") (term_var "p"))))%asn
+                     ∗ asn.formula (formula_relop bop.neq (term_var "p") (term_var "p")))))%asn
                  sb_annot.
 Proof. Fail solve_mb_vc. Abort.
 
@@ -130,19 +130,19 @@ Definition cpyRec (spub : bool) : @CFGVerifierContract cpyCtx :=
   gen_seg_contract (term_var "q") (term_var "q") cpy_instrs 8 6 []
     (cpy_pre spub) cpy_post.
 
-Lemma valid_cpy : cfg_vc_loop (cpyRec true) cpy_annot.
+Lemma valid_cpy : cfg_vc_loop (selfBlk (cpyRec true)) cpy_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* NEGATIVE CONTROL: copying out of a SECRET array into the public one is
    rejected -- the loaded byte really reaches the store (the take is by tag,
    so the store cannot pick the source array instead). *)
-Goal cfg_vc_loop (cpyRec false) cpy_annot.
+Goal cfg_vc_loop (selfBlk (cpyRec false)) cpy_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* ... and valid_cpy is not vacuous. *)
-Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") cpy_instrs 8 6 []
+Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") cpy_instrs 8 6 []
                     (cpy_pre true)
                     (cpy_post
-                     ∗ asn.formula (formula_relop bop.neq (term_var "d") (term_var "d"))))%asn
+                     ∗ asn.formula (formula_relop bop.neq (term_var "d") (term_var "d")))))%asn
                  cpy_annot.
 Proof. Fail solve_mb_vc. Abort.

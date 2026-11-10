@@ -1608,7 +1608,36 @@ Section AdequacyTools.
        call_lemma_sound (MicroSail/ShallowSoundness.v), minus the
        assert_eq_nenv a function call needs and with a fixed result.  The ONE
        angelically-chosen ι serves pre and post, which is what carries a
-       block's shared logic variables across the two. *)
+       block's shared logic variables across the two.  Stated at FIXED
+       parameters `fx` (the self-call's form, PLAN-arrv-auto R2); only the
+       entry parameters are chosen here. *)
+    Lemma cexec_block_at_sound (b : BlkAnnot) (fx : Valuation (blk_fixed b))
+        (v : bv xlenbits)
+        (Phi : RelVal ty_xlenbits -> SCHeap -> Prop) (h : SCHeap) :
+      cexec_block_at b fx v Phi h ->
+      (interpret_scheap h ⊢
+         ∃ ent : Valuation (blk_entry b),
+           asn.interpret (extend_to_minimal_pre (cfg_precondition (blk_contract b)))
+             ((env.cat fx ent).["a"∷ty_xlenbits ↦ ty.SyncVal v]) ∗
+           (asn.interpret (cfg_postcondition (blk_contract b))
+              (((env.cat fx ent).["a"∷ty_xlenbits ↦ ty.SyncVal v])
+                 .["an"∷ty_xlenbits ↦ blk_exit b (env.cat fx ent)]) -∗
+            ∃ h', interpret_scheap h' ∧
+              ⌜Phi (blk_exit b (env.cat fx ent)) h'⌝))%I.
+    Proof.
+      unfold cexec_block_at.
+      unfold CHeapSpec.bind, CHeapSpec.lift_purespec.
+      rewrite CPureSpec.wp_angelic_ctx.
+      intros [ent Hwp]; revert Hwp.
+      intros Hwp%CHeapSpec.consume_sound.
+      apply bi.exist_intro' with ent.
+      rewrite Hwp. apply bi.sep_mono'; [easy|].
+      apply bi.exist_elim. intros h'.
+      apply bi.pure_elim_r.
+      apply CHeapSpec.produce_sound.
+    Qed.
+
+    (* An ordinary firing: every parameter chosen, fixed and entry alike. *)
     Lemma cexec_block_sound (b : BlkAnnot) (v : bv xlenbits)
         (Phi : RelVal ty_xlenbits -> SCHeap -> Prop) (h : SCHeap) :
       cexec_block b v Phi h ->
@@ -1624,29 +1653,62 @@ Section AdequacyTools.
       unfold cexec_block.
       unfold CHeapSpec.bind, CHeapSpec.lift_purespec.
       rewrite CPureSpec.wp_angelic_ctx.
-      intros [ι Hwp]; revert Hwp.
-      intros Hwp%CHeapSpec.consume_sound.
-      apply bi.exist_intro' with ι.
-      rewrite Hwp. apply bi.sep_mono'; [easy|].
-      apply bi.exist_elim. intros h'.
-      apply bi.pure_elim_r.
-      apply CHeapSpec.produce_sound.
+      intros [fx Hwp%cexec_block_at_sound].
+      rewrite Hwp. apply bi.exist_elim. intros ent.
+      apply bi.exist_intro' with (env.cat fx ent). done.
     Qed.
+
+    (* `pure_keep`: read a pure fact off a resource without spending it. *)
+    Lemma pure_keep (P : iProp Σ) (φ : Prop) :
+      ⊢ (P -∗ ⌜φ⌝) -∗ P -∗ ⌜φ⌝ ∧ P.
+    Proof. iIntros "H HP". iDestruct ("H" with "HP") as %Hφ. auto. Qed.
+
+    (* THE SELF-CALL'S PREMISE (PLAN-arrv-auto R2, "pin via precondition").
+       The concrete self arm is an unguarded angelic choice at every non-entry
+       step, so what makes it sound is the premise, not the arm: whenever the
+       loop's precondition holds at `fx` and some entry parameters, at address
+       v, (1) the block's code sits inside the program at v, and (2) the block
+       is sound at v.  (1) is where the pin lives: the precondition fixes the
+       placement, so only the loop head can satisfy it (Hfix in
+       blockSound_of_loop_vc).  Persistent; under ▷ at the entry step, since
+       the Löb IH supplies it there. *)
+    Definition selfSound (words : bv xlenbits -> bv word)
+        (instrs : gmap (bv xlenbits) AnnotInstr) (self : CSelf) : iProp Σ :=
+      match self with
+      | None => True
+      | Some (existT b fx) =>
+          □ ((∀ (v : bv xlenbits) (ent : Valuation (blk_entry b)),
+                asn.interpret (extend_to_minimal_pre (cfg_precondition (blk_contract b)))
+                  ((env.cat fx ent).["a"∷ty_xlenbits ↦ ty.SyncVal v]) -∗
+                ⌜blk_span v b ⊆ ai_instr <$> instrs⌝) ∧
+             ∀ v, blockSound words v b)
+      end%I.
+
+    #[export] Instance selfSound_persistent words instrs self :
+      Persistent (selfSound words instrs self).
+    Proof. destruct self as [[b fx]|]; cbn; apply _. Qed.
+
+    Lemma later_if (first : bool) (P : iProp Σ) :
+      (if first then ▷ P else P) ⊢ ▷ P.
+    Proof. destruct first; [done|apply bi.later_intro]. Qed.
 
     (* THE EXECUTOR'S SOUNDNESS.  At the entry step (`first`) the run never
        stops, so it takes at least one machine step -- an instruction, or a
        block, which earns one by blockSound -- and the conclusion is the
        step-first myWP2_step; afterwards it is the plain loop (myWP2_from).
-       A loop VC (`loop`) may stop at any address, so the stop only tells the
-       continuation `loop || exit_hit`; which address it was is the loop
-       post's business (Contracts.loop_post). *)
+       A stop is always at the exit.  The loop's SELF-CALL (`self`,
+       PLAN-arrv-auto R2) is paid for by selfSound, which at the entry step
+       is only available LATER: it is the Löb IH of the loop rule
+       (blockSound_of_loop_vc), and the entry step's machine step is what
+       strips the ▷. *)
     Lemma sound_exec_cfg_addr_myWP2
         {instrs} {words : bv xlenbits -> bv word} {cexit fuel}
-        (loop first : bool)
+        (self : CSelf) (first : bool)
         (apc anp : RelVal ty_xlenbits)
         (ExitCondIprop : iProp Σ) Φ (h : SCHeap) :
-      cexec_cfg_addr instrs words cexit fuel loop first apc anp Φ h →
+      cexec_cfg_addr instrs words cexit fuel self first apc anp Φ h →
       blocksSound words instrs ∗
+      (if first then ▷ selfSound words instrs self else selfSound words instrs self) ∗
       interpret_scheap h ∗ pc ↦ᵣ apc ∗ nextpc ↦ᵣ anp ∗
         (* THE BOUNDARY: the executor's map is AnnotInstr-valued, MEMORY is
            AST-valued — memory holds instructions, not annotations.  This is
@@ -1655,7 +1717,7 @@ Section AdequacyTools.
         ptsto_instrs_w words
           (ai_instr <$> instrs) ⊢
       (∀ an,
-         ⌜∃ v, an = SyncVal v ∧ (loop || exit_hit cexit v) = true⌝ ∗
+         ⌜∃ v, an = SyncVal v ∧ exit_hit cexit v = true⌝ ∗
          pc ↦ᵣ an ∗ (∃ v, nextpc ↦ᵣ v) ∗
            ptsto_instrs_w words
              (ai_instr <$> instrs) ∗
@@ -1670,23 +1732,55 @@ Section AdequacyTools.
         revert Hexec. destruct (ty.RVToOption apc) as [v|] eqn:Hapc; intros Hexec.
         + apply RVToOption_some in Hapc. subst apc.
           cbn [CHeapSpec.angelic_binary] in Hexec.
-          destruct Hexec as [Hexit | Hexec].
-          * destruct (negb first && (loop || exit_hit cexit v)) eqn:Hstop.
+          destruct Hexec as [Hexit | [Hselfarm | Hexec]].
+          * destruct (negb first && exit_hit cexit v) eqn:Hstop.
             -- cbn [CHeapSpec.pure] in Hexit.
                (* a stop is never the entry step *)
                apply andb_prop in Hstop as [Hfirst Hexit_eq].
                apply negb_true_iff in Hfirst; subst first.
-               iIntros "(#Hbs & Hh & Hpc & Hnpc & Hinstrs) Hk".
+               iIntros "(#Hbs & _ & Hh & Hpc & Hnpc & Hinstrs) Hk".
                iApply exitCondImpliesMyWP2_loop.
                iApply ("Hk" $! (SyncVal v)).
                iSplit. { iPureIntro. exists v. split; [reflexivity|exact Hexit_eq]. }
                iFrame. iPureIntro. exact Hexit.
             -- cbn [CHeapSpec.error] in Hexit. contradiction.
+          * (* SELF-CALL arm (never the entry step).  Exactly the block
+               branch below, with the block's fixed parameters given and its
+               containment read off the precondition (selfSound) instead of
+               checked by the run. *)
+            destruct self as [[b fx]|];
+              [|cbn [CHeapSpec.error] in Hselfarm; contradiction].
+            destruct first; [cbn [CHeapSpec.error] in Hselfarm; contradiction|].
+            unfold bind, CHeapSpec.bind in Hselfarm.
+            iIntros "(#Hbs & #Hself & Hh & Hpc & Hnpc & Hinstrs) Hk".
+            iApply myWP2_from_step.
+            iPoseProof "Hself" as "#Hself'".
+            iEval (cbn [selfSound]) in "Hself'".
+            iDestruct "Hself'" as "[Hcont Hbsb]".
+            iDestruct (cexec_block_at_sound _ _ _ _ _ Hselfarm with "Hh")
+              as (ent) "[Hpre Hpost]".
+            iDestruct (pure_keep with "[] Hpre") as "[%Hsub Hpre]".
+            { iApply ("Hcont" $! v ent). }
+            iApply myWP2_step_join.
+            iApply (blockSound_span_to_whole words instrs v b (env.cat fx ent)
+                      (myWP2_loop ExitCondIprop) Hsub
+                      with "[Hbsb] [$Hpre $Hpc $Hinstrs Hnpc]").
+            { iApply "Hbsb". }
+            { iExists anp. iExact "Hnpc". }
+            iIntros "(Hpost' & Hpc' & Hnpc' & Hinstrs')".
+            iDestruct ("Hpost" with "Hpost'") as (h') "[Hh' %Hrest]".
+            iDestruct "Hnpc'" as (x) "Hnpc'".
+            iRevert "Hk".
+            iApply (IH false _ x h' (Hrest x)).
+            iFrame "Hbs Hself Hh' Hpc' Hinstrs' Hnpc'".
           * (* Execute branch: the instruction is looked up at address v
                directly (instrs !! v).  No alignment / base guard / index
                arithmetic: the gmap key IS the current PC. *)
             (* every branch here takes a step, whichever `first` is *)
-            iIntros "H Hk". iApply myWP2_from_step. iRevert "H Hk".
+            iIntros "(Hbs & Hself & H) Hk". iApply myWP2_from_step.
+            (* the step strips the entry step's ▷ (stripped below) *)
+            iDestruct (later_if with "Hself") as "#Hself".
+            iCombine "Hbs Hself H" as "H". iRevert "H Hk".
             destruct (instrs !! v) as [i|] eqn:Hlk.
             ++ destruct (ai_block i) as [b|] eqn:Hbl.
                { (* ---- BLOCK branch.  The executor replaced this instruction
@@ -1705,18 +1799,21 @@ Section AdequacyTools.
                    CPureSpec.assert_formula, CPureSpec.assert_pathcondition in Hexec.
                  destruct Hexec as [Hcode Hexec].
                  pose proof (cblk_code_in_sub instrs _ v Hcode) as Hsub.
-                 iIntros "(#Hbs & Hh & Hpc & Hnpc & Hinstrs) Hk".
+                 iIntros "(#Hbs & #Hself & Hh & Hpc & Hnpc & Hinstrs) Hk".
                  iDestruct (cexec_block_sound _ _ _ _ Hexec with "Hh")
                    as (ι) "[Hpre Hpost]".
                  iDestruct ("Hbs" $! v i b with "[//] [//]") as "Hb".
-                 iApply myWP2_step_join.
                  (* containment came from the run (Hsub above), soundness from
                     blocksSound; the adapter turns the block's SPAN ownership
-                    back into the whole-program ownership this loop carries. *)
-                 iApply (blockSound_span_to_whole words instrs v b ι
-                           (myWP2_loop ExitCondIprop) Hsub
-                           with "Hb [$Hpre $Hpc $Hinstrs Hnpc]").
-                 { iExists anp. iExact "Hnpc". }
+                    back into the whole-program ownership this loop carries.
+                    Bound with myWP2_step_bind rather than joined
+                    (myWP2_step_join): its ▷ is what strips the entry step's
+                    ▷ selfSound. *)
+                 iApply (myWP2_step_bind with "[Hpost Hk] [Hb Hpre Hpc Hnpc Hinstrs]");
+                   [| iApply (blockSound_span_to_whole words instrs v b ι _ Hsub
+                                with "Hb [$Hpre $Hpc $Hinstrs Hnpc]");
+                      [iExists anp; iExact "Hnpc" | iIntros "H"; iExact "H"]].
+                 iNext.
                  iIntros "(Hpost' & Hpc' & Hnpc' & Hinstrs')".
                  iDestruct ("Hpost" with "Hpost'") as (h') "[Hh' %Hrest]".
                  (* The resumed nextpc is DEMONIC (Verifier.v), so Hrest is
@@ -1726,7 +1823,7 @@ Section AdequacyTools.
                  iDestruct "Hnpc'" as (x) "Hnpc'".
                  iRevert "Hk".
                  iApply (IH false _ x h' (Hrest x)).
-                 iFrame "Hbs Hh' Hpc' Hinstrs' Hnpc'". }
+                 iFrame "Hbs Hself Hh' Hpc' Hinstrs' Hnpc'". }
                unfold bind, CHeapSpec.bind in Hexec.
                (* Phase 4 (chunk GC): Hexec now carries the extra cchunk_gc
                   bind cexec_cfg_addr's step inserts before cexec_instruction.
@@ -1735,7 +1832,7 @@ Section AdequacyTools.
                   Hh to match via interpret_scheap_gc_heap (§4: sound because
                   iProp Σ is affine). *)
                apply cgc_binds_heap_fwd in Hexec.
-               iIntros "(#Hbs & Hh & Hpc & Hnpc & Hinstrs) Hk".
+               iIntros "(#Hbs & #Hself & Hh & Hpc & Hnpc & Hinstrs) Hk".
                iDestruct (interpret_scheap_gc_heap h with "Hh") as "Hh".
                (* Absorb the BEFORE-ghosts.  This used to be a rewrite with
                   cexec_ghosts_pure; with a real call_lemma the ghosts have a
@@ -1777,7 +1874,7 @@ Section AdequacyTools.
                   no `iExists`, since the PRE now names the value. *)
                iApply (IH false an an h'' Hcfg').
                iSplitR. { iExact "Hbs". }
-               iFrame "Hh' Hpc' Hinstrs' Hnpc'".
+               iFrame "Hself Hh' Hpc' Hinstrs' Hnpc'".
             ++ cbn [CHeapSpec.error] in Hexec. contradiction.
         + cbn [CHeapSpec.error] in Hexec.
           contradiction.

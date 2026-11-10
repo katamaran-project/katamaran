@@ -295,9 +295,9 @@ Definition ccl_post (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits �
 
 Definition cclRec (ts td : string) : @CFGVerifierContract cclCtx :=
   gen_seg_contract (term_var "q") (term_var "q") ccl_instrs 40 14 [] (ccl_inv ts td) (ccl_post ts td).
-Definition cclBlk (ts td : string) : BlkAnnot := {| blk_ctx := cclCtx ; blk_contract := cclRec ts td |}.
+Definition cclBlk (ts td : string) : BlkAnnot := selfBlk (Σ := cclCtx) (cclRec ts td).
 
-Lemma valid_ccl_loop : cfg_vc_loop (cclRec "vs" "dv") (ccl_annot "vs" "dv").
+Lemma valid_ccl_loop : cfg_vc_loop (selfBlk (cclRec "vs" "dv")) (ccl_annot "vs" "dv").
 Proof. Time solve_cc_all. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -353,7 +353,7 @@ Definition ccfRec_g (swap : bool) (ts td : string) : @CFGVerifierContract ccfCtx
   gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     ccopy_instrs 12 ccf_regs (secLeakvar "r" ∗ ccf_pre_g swap ts td)%asn (ccf_post ts td).
 Definition ccfRec := ccfRec_g false.
-Definition ccfBlk (ts td : string) : BlkAnnot := {| blk_ctx := ccfCtx ; blk_contract := ccfRec ts td |}.
+Definition ccfBlk (ts td : string) : BlkAnnot := selfBlk (Σ := ccfCtx) (ccfRec ts td).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
@@ -379,11 +379,11 @@ Definition ccf_annot (ts td : string) : list AnnotInstr :=
                ; ai_block := if Nat.eqb i 3 then Some (cclBlk ts td) else None |})
     (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs).
 
-Lemma valid_ccf : cfg_vc_loop (ccfRec "vs" "dv") (ccf_annot "vs" "dv").
+Lemma valid_ccf : cfg_vc_loop (selfBlk (ccfRec "vs" "dv")) (ccf_annot "vs" "dv").
 Proof. Time solve_cc_all. Qed.
 
 (* NEGATIVE CONTROL: the destination starts with the same header bytes in
    another order (h1 h0 h2 h3).  Under the secret ctl the result keeps either
    array's bytes, so the post's `h0 h1 h2 h3` is false -- refused *)
-Goal cfg_vc_loop (ccfRec_g true "vs" "dv") (ccf_annot "vs" "dv").
+Goal cfg_vc_loop (selfBlk (ccfRec_g true "vs" "dv")) (ccf_annot "vs" "dv").
 Proof. Fail solve_cc_all. Abort.

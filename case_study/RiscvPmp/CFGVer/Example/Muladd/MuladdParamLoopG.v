@@ -79,7 +79,7 @@ Definition g_contract_of inv post : @CFGVerifierContract gCtx :=
   gen_seg_contract (term_var "q") (term_var "q") g_instrs 108 35 [] inv post.
 
 Definition gRec : @CFGVerifierContract gCtx := g_contract_of g_inv g_post.
-Definition gRecBlk : BlkAnnot := {| blk_ctx := gCtx ; blk_contract := gRec |}.
+Definition gRecBlk : BlkAnnot := selfBlk (Σ := gCtx) (gRec).
 
 Definition g_annot : list AnnotInstr :=
   [ {| ai_ghost_before := []
@@ -113,21 +113,21 @@ Definition g_annot : list AnnotInstr :=
   ; AST_AnnotInstr (ITYPE (bv.of_Z 1) T6 T6 RISCV_ADDI)
   ; AST_AnnotInstr (BTYPE (bv.of_Z (-104)) T4 T5 RISCV_BLTU) ].
 
-Lemma valid_g_rec : cfg_vc_loop gRec g_annot.
+Lemma valid_g_rec : cfg_vc_loop (selfBlk gRec) g_annot.
 Proof. solve_param_vc. Qed.
 
 (* NEGATIVE CONTROLS *)
 
 (* (1) A false post: T5 claimed to be 2 at exit. *)
 Goal let c := g_contract_of g_inv (g_post_with (bv.of_N 2)) in
-     cfg_vc_loop c g_annot.
+     cfg_vc_loop (selfBlk c) g_annot.
 Proof. intros c. Fail solve_param_vc. Abort.
 
 (* (2) An invariant the body does not preserve: T6 pinned to 1, but the body
    increments it. *)
 Goal let c := g_contract_of (g_inv_with (T6 ↦ᵣ term_val ty_xlenbits (bv.of_N 1))%asn)
                 g_post in
-     cfg_vc_loop c g_annot.
+     cfg_vc_loop (selfBlk c) g_annot.
 Proof. intros c. Fail solve_param_vc. Abort.
 
 (* (3) As an ORDINARY VC the run does not stop at the head, so the executor

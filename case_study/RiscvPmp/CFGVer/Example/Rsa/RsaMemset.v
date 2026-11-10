@@ -85,9 +85,9 @@ Definition msl_post (td : string) : Assertion (mslCtx ▻ "a"∷ty_xlenbits ▻ 
 
 Definition mslRec (td : string) : @CFGVerifierContract mslCtx :=
   gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 12 [] (msl_inv td) (msl_post td).
-Definition mslBlk (td : string) : BlkAnnot := {| blk_ctx := mslCtx ; blk_contract := mslRec td |}.
+Definition mslBlk (td : string) : BlkAnnot := selfBlk (Σ := mslCtx) (mslRec td).
 
-Lemma valid_msl_loop : cfg_vc_loop (mslRec "dv") (msl_annot "dv").
+Lemma valid_msl_loop : cfg_vc_loop (selfBlk (mslRec "dv")) (msl_annot "dv").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -122,7 +122,7 @@ Definition mfs_regs : list reg_spec_rel := [ (A3, Secret) ].
 Definition mfsRec (td : string) : @CFGVerifierContract mfsCtx :=
   gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memset_instrs 10 mfs_regs (secLeakvar "r" ∗ mfs_pre td)%asn (mfs_post td).
-Definition mfsBlk (td : string) : BlkAnnot := {| blk_ctx := mfsCtx ; blk_contract := mfsRec td |}.
+Definition mfsBlk (td : string) : BlkAnnot := selfBlk (Σ := mfsCtx) (mfsRec td).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
@@ -139,7 +139,7 @@ Definition mfs_annot (td : string) : list AnnotInstr :=
                ; ai_block := if Nat.eqb i 2 then Some (mslBlk td) else None |})
     (List.combine (List.seq 0 (length memset_instrs)) memset_instrs).
 
-Lemma valid_mfs : cfg_vc_loop (mfsRec "dv") (mfs_annot "dv").
+Lemma valid_mfs : cfg_vc_loop (selfBlk (mfsRec "dv")) (mfs_annot "dv").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -188,7 +188,7 @@ Goal cfg_vc (msfRec false) msf_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* the loop really needs c public: without secLeak v the done array is not *)
-Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 12 []
+Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 12 []
     ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits (asn.exist "r" ty_xlenbits
       (asn.exist "done" (clemv_ty 1) (asn.exist "drest" (clemv_ty 1)
         ( msl_state "dv" (term_var "d") (term_var "f") (term_var "n") (term_var "c")
@@ -196,5 +196,5 @@ Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 1
           ∗ secLeakvar "c" ∗ secLeakvar "r"
           ∗ clem_nonzero (term_var "c"))))))
       ∗ A1 ↦ᵣ term_var "v" )%asn
-    (msl_post "dv")) (msl_annot "dv").
+    (msl_post "dv"))) (msl_annot "dv").
 Proof. Fail solve_mb_vc. Abort.

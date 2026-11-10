@@ -112,7 +112,7 @@ Proof.
               seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
                 ccopy_instrs 12 ccf_regs (ccf_pre "vs" "dv") (ccf_post "vs" "dv") iota v eq_refl)
            ccf_code
-           (eq_ind_r (fun l => cfg_vc_loop (ccfRec "vs" "dv") l) valid_ccf ccf_erase)).
+           (eq_ind_r (fun l => cfg_vc_loop (selfBlk (ccfRec "vs" "dv")) l) valid_ccf ccf_erase)).
 Qed.
 
 (* ---- 3. THE HARNESS'S CONTRACT IS VALID ----------------------------------- *)

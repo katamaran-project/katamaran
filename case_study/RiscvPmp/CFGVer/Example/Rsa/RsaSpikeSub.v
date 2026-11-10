@@ -83,7 +83,7 @@ Definition sub_scratch {Σ} : Assertion Σ :=
 
 Definition lnSub : LoopN := MkLoopN A0 A4 A1 false sub_loop_instrs 10 56 20 "vb" "va" "db" "da".
 
-Lemma valid_sub_loop : cfg_vc_loop (lnRec lnSub (@sub_scratch)) (ln_annot lnSub).
+Lemma valid_sub_loop : cfg_vc_loop (selfBlk (lnRec lnSub (@sub_scratch))) (ln_annot lnSub).
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -170,7 +170,7 @@ Definition sub_post : Assertion (subCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
 Definition subRec : @CFGVerifierContract subCtx :=
   gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     sub_instrs 30 sub_regs (secLeakvar "r" ∗ sub_pre)%asn sub_post.
-Definition subBlk : BlkAnnot := {| blk_ctx := subCtx ; blk_contract := subRec |}.
+Definition subBlk : BlkAnnot := selfBlk (Σ := subCtx) (subRec).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
@@ -198,7 +198,7 @@ Definition sub_annot : list AnnotInstr :=
                              else None |})
     (List.combine (List.seq 0 (length sub_instrs)) sub_instrs).
 
-Lemma valid_sub : cfg_vc_loop subRec sub_annot.
+Lemma valid_sub : cfg_vc_loop (selfBlk subRec) sub_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)

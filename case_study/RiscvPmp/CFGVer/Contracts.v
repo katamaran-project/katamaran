@@ -180,16 +180,18 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
     Definition cfg_vc {Σ} (c : @CFGVerifierContract Σ) (a : list AnnotInstr) : Prop :=
       cfg_map c (fun p exits P _ fl Q => Valid_CFG_VC p exits P a fl Q).
 
-    (* ---- THE LOOP VC (PLAN-loop-rule.md) ----------------------------------
-       A LOOP CONTRACT's precondition is the invariant: its parameters are the
-       logic variables that never change, and everything that changes across
-       trips is existential INSIDE the precondition (decision L2).  Its VC runs
-       the body ONCE from the invariant, and the run stops either at the exit
-       or back at the head (Verifier.is_head).  `loop_post` says what each stop
-       owes: the post at the exit; the (extended) precondition -- the
-       invariant -- at the head, with "a" rebound to the pc reached.  The pc
-       equations decide which disjunct applies.  The induction over the trips
-       happens only in the meta-level loop rule (Adequacy.v), never here.
+    (* ---- THE LOOP VC (PLAN-loop-rule.md, PLAN-arrv-auto D5) --------------
+       A LOOP is a BLOCK whose contract's precondition is the invariant.  Its
+       VC runs the body ONCE from the invariant; back at the head the run
+       CALLS the block itself (Verifier.sexec_cfg_addr: consume the
+       invariant, produce the post, continue at the exit), so the run stops
+       only at the exit and owes only the post.  This is the back edge as a
+       non-tail self-call (VeriFast/Tuerk), and it replaced (2026-11-09) the
+       stop-at-head rule whose post was a disjunction "post at the exit, or
+       the invariant again at the head" -- verbatim in
+       .claude/archive/loop-post-head-disjunct-2026-11-09.md.  The induction
+       over the trips happens only in the meta-level loop rule (Adequacy.v),
+       never here.
 
        Every `subst` below names its instance (`T :=` / `Subst :=`).  Left to
        inference, elaborating loop_post ran past 600 s and 9.7 GB (measured
@@ -206,41 +208,30 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
       Term (Σ ▻ "a" ∷ ty_xlenbits ▻ "an" ∷ ty_xlenbits) ty_xlenbits :=
       subst (T := fun Σ => Term Σ ty_xlenbits) t sub_to_post_ctx.
 
-    (* REBIND "a" TO "an": Σ to itself and the entry pc "a" to the pc reached,
-       "an".  Applied to the invariant it gives Inv[a := an], the invariant
-       at the pc the run came back to. *)
-    Definition sub_a_to_an {Σ : LCtx} :
-      Sub (Σ ▻ "a" ∷ ty_xlenbits) (Σ ▻ "a" ∷ ty_xlenbits ▻ "an" ∷ ty_xlenbits) :=
-      env.snoc sub_to_post_ctx ("a" ∷ ty_xlenbits) (term_var "an").
-
+    (* What the loop VC owes at its one stop: the pc is the exit, and the
+       post.  (The pc equation is the post's own, as for a block's post.) *)
     Definition loop_post {Σ : LCtx}
-      (p ex : Term Σ ty_xlenbits)
-      (P  : Assertion (Σ ▻ "a" ∷ ty_xlenbits))
+      (ex : Term Σ ty_xlenbits)
       (Q  : Assertion (Σ ▻ "a" ∷ ty_xlenbits ▻ "an" ∷ ty_xlenbits)) :
       Assertion (Σ ▻ "a" ∷ ty_xlenbits ▻ "an" ∷ ty_xlenbits) :=
-      asn.or
-        (* stopped at the exit: the loop's post *)
-        (asn.sep (asn.formula (formula_propeq (term_var "an") (to_post ex))) Q)
-        (* stopped back at the head: the invariant, at the pc reached *)
-        (asn.sep (asn.formula (formula_propeq (term_var "an") (to_post p)))
-           (subst (Subst := asn.sub_assertion) (extend_to_minimal_pre P) sub_a_to_an)).
+      asn.sep (asn.formula (formula_propeq (term_var "an") (to_post ex))) Q.
 
-    Definition CFG_VC_loop_triple {Σ}
-      (p ex : Term Σ ty_xlenbits)
-      (P  : Assertion (Σ ▻ "a" ∷ ty_xlenbits))
+    Definition CFG_VC_loop_triple (b : BlkAnnot)
+      (p ex : Term (blk_ctx b) ty_xlenbits)
+      (P  : Assertion (blk_ctx b ▻ "a" ∷ ty_xlenbits))
       (i  : list AnnotInstr)
       (fl : nat)
-      (Q  : Assertion (Σ ▻ "a" ∷ ty_xlenbits ▻ "an" ∷ ty_xlenbits)) :=
-      scfg_loop_verification_condition (Σ := Σ)
-        (extend_to_minimal_pre P) (table_of_list p 0 i) ex fl (loop_post p ex P Q) wnil.
+      (Q  : Assertion (blk_ctx b ▻ "a" ∷ ty_xlenbits ▻ "an" ∷ ty_xlenbits)) :=
+      scfg_loop_verification_condition b
+        (extend_to_minimal_pre P) (table_of_list p 0 i) ex fl (loop_post ex Q) wnil.
 
     (* THE HEAD IS THE PLACEMENT.  The executor's head test (Verifier.is_head)
        reads the head off the table's first key.  For the table the loop VC
        builds -- table_of_list from offset 0, then the triple's substitution
        and words -- that key is the placement `p + 0`, so the head test is
        exactly "pc = placement".  Stated here so that this is a fact, not a
-       convention; the soundness proof does not need it (a wrong head would
-       make loop_post's pc equation fail, never pass). *)
+       convention; the soundness proof does not need it (a wrong head only
+       misplaces the self-call, which the IH justifies at any pc). *)
     Lemma is_head_table_of_list {Σ : LCtx} {w : World} (ζ : Sub Σ w)
         (p : Term Σ ty_xlenbits) (ai : AnnotInstr) (i : list AnnotInstr)
         (x : Term (wctx w) ty_word) (ws : list (Term (wctx w) ty_word))
@@ -260,30 +251,28 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
         (ι.["a"∷ty_xlenbits ↦ x].["an"∷ty_xlenbits ↦ y]) = inst t ι.
     Proof. unfold to_post. rewrite inst_subst. now rewrite inst_sub_to_post_ctx. Qed.
 
-    (* What the loop post SAYS, at a valuation: the post at the exit, or the
-       invariant at the head with "a" rebound to the pc reached. *)
+    (* What the loop post SAYS, at a valuation: the pc is the exit, and the
+       post. *)
     Lemma loop_post_interpret {PROP : bi} {PI : PredicateDef PROP} {Σ : LCtx}
-        (p ex : Term Σ ty_xlenbits) (P : Assertion (Σ ▻ "a"∷ty_xlenbits))
+        (ex : Term Σ ty_xlenbits)
         (Q : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
         (ι : Valuation Σ) (x y : RelVal ty_xlenbits) :
-      asn.interpret (loop_post p ex P Q) (ι.["a"∷ty_xlenbits ↦ x].["an"∷ty_xlenbits ↦ y]) ⊣⊢
+      asn.interpret (loop_post ex Q) (ι.["a"∷ty_xlenbits ↦ x].["an"∷ty_xlenbits ↦ y]) ⊣⊢
       ((⌜y = inst (T := fun Σ => Term Σ ty_xlenbits) ex ι⌝ ∧ emp) ∗
-         asn.interpret Q (ι.["a"∷ty_xlenbits ↦ x].["an"∷ty_xlenbits ↦ y])) ∨
-      ((⌜y = inst (T := fun Σ => Term Σ ty_xlenbits) p ι⌝ ∧ emp) ∗
-         asn.interpret (extend_to_minimal_pre P) (ι.["a"∷ty_xlenbits ↦ y]))%I.
+         asn.interpret Q (ι.["a"∷ty_xlenbits ↦ x].["an"∷ty_xlenbits ↦ y]))%I.
     Proof.
       unfold loop_post. cbn [asn.interpret].
-      rewrite asn.interpret_subst.
       cbn [instprop instprop_formula].
       rewrite !inst_to_post.
-      unfold sub_a_to_an. rewrite inst_sub_snoc inst_sub_to_post_ctx.
       now cbn.
     Qed.
 
-    (* The loop contract's VC.  `c`'s placement is the loop head. *)
-    Definition cfg_vc_loop {Σ} (c : @CFGVerifierContract Σ) (a : list AnnotInstr) : Prop :=
-      cfg_map c (fun p ex P _ fl Q =>
-        safeE (cfg_postprocess (CFG_VC_loop_triple p ex P a fl Q))).
+    (* The loop's VC, over its BLOCK `b` (PLAN-arrv-auto D3(a)): the block's
+       contract is the loop contract, its placement the loop head, and the
+       run calls `b` itself back at the head. *)
+    Definition cfg_vc_loop (b : BlkAnnot) (a : list AnnotInstr) : Prop :=
+      cfg_map (blk_contract b) (fun p ex P _ fl Q =>
+        safeE (cfg_postprocess (CFG_VC_loop_triple b p ex P a fl Q))).
 
     Definition DebugCFGVerifierContract {Σ} (c : @CFGVerifierContract Σ)
       (a : list AnnotInstr) : Prop :=

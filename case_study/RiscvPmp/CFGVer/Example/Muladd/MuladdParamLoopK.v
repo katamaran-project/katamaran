@@ -33,5 +33,5 @@ Definition lnKN : LoopN :=
   (* tags: I's done arrays (flipped by the tail) as sources, K's own *)
   MkLoopN T6 T5 S0 false k_instrs 9 52 20 "Im" "Ix" "Km" "Kx".
 
-Lemma valid_kn : cfg_vc_loop (lnRec lnKN (@k_scratch)) (ln_annot lnKN).
+Lemma valid_kn : cfg_vc_loop (selfBlk (lnRec lnKN (@k_scratch))) (ln_annot lnKN).
 Proof. Time solve_mb_vc. Qed.

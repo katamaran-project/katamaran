@@ -110,7 +110,7 @@ Definition inner_post : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xle
 
 Definition inRec : @CFGVerifierContract inCtx :=
   gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 [] inner_inv inner_post.
-Definition inBlk : BlkAnnot := {| blk_ctx := inCtx ; blk_contract := inRec |}.
+Definition inBlk : BlkAnnot := selfBlk (Σ := inCtx) (inRec).
 
 (* the load takes d's next cell from REST, the store's cell goes to DONE *)
 Definition in_annot_of (l : list AST) : list AnnotInstr :=
@@ -122,7 +122,7 @@ Definition in_annot_of (l : list AST) : list AnnotInstr :=
     (List.combine (List.seq 0 (length l)) l).
 Definition in_annot : list AnnotInstr := in_annot_of inner_instrs.
 
-Lemma valid_in_loop : cfg_vc_loop inRec in_annot.
+Lemma valid_in_loop : cfg_vc_loop (selfBlk inRec) in_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -176,7 +176,7 @@ Definition out_post : Assertion (outCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
 
 Definition outRec : @CFGVerifierContract outCtx :=
   gen_seg_contract (term_var "q") (term_var "q") outer_instrs 56 20 [] out_inv out_post.
-Definition outBlk : BlkAnnot := {| blk_ctx := outCtx ; blk_contract := outRec |}.
+Definition outBlk : BlkAnnot := selfBlk (Σ := outCtx) (outRec).
 
 (* 1 (lw t1): x's next cell from rest, then onto done (it is only read);
    3 (li a4, 0): the inner loop's empty DONE seed at d's start;
@@ -197,7 +197,7 @@ Definition out_annot_with (ib : option BlkAnnot) : list AnnotInstr :=
     (List.combine (List.seq 0 (length outer_instrs)) outer_instrs).
 Definition out_annot : list AnnotInstr := out_annot_with (Some inBlk).
 
-Lemma valid_out_loop : cfg_vc_loop outRec out_annot.
+Lemma valid_out_loop : cfg_vc_loop (selfBlk outRec) out_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -235,7 +235,7 @@ Definition fn_regs : list reg_spec_rel :=
 Definition fnRec : @CFGVerifierContract fnCtx :=
   gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     nest_instrs 10 fn_regs (secLeakvar "r" ∗ fn_pre)%asn fn_post.
-Definition fnBlk : BlkAnnot := {| blk_ctx := fnCtx ; blk_contract := fnRec |}.
+Definition fnBlk : BlkAnnot := selfBlk (Σ := fnCtx) (fnRec).
 
 (* 0 (li t0, 0): seed x's DONE array (empty, address bound by the loop's
    angelic entry); 1 (outer): the outer loop, a BLOCK; 15 (ret): x's done
@@ -253,7 +253,7 @@ Definition fn_annot_with (ob : option BlkAnnot) : list AnnotInstr :=
     (List.combine (List.seq 0 (length nest_instrs)) nest_instrs).
 Definition fn_annot : list AnnotInstr := fn_annot_with (Some outBlk).
 
-Lemma valid_fn : cfg_vc_loop fnRec fn_annot.
+Lemma valid_fn : cfg_vc_loop (selfBlk fnRec) fn_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -265,8 +265,8 @@ Proof. Time solve_mb_vc. Qed.
 Definition inner_instrs_secbound : list AST :=
   BTYPE (bv.of_Z 28) T1 A4 RISCV_BEQ :: List.tl inner_instrs.
 
-Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") inner_instrs_secbound 28 12 []
-                    inner_inv inner_post) (in_annot_of inner_instrs_secbound).
+Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") inner_instrs_secbound 28 12 []
+                    inner_inv inner_post)) (in_annot_of inner_instrs_secbound).
 Proof. Fail solve_mb_vc. Abort.
 
 (* (2) xu stored to a PUBLIC array: the inner loop with d public on entry
@@ -294,18 +294,18 @@ Definition inner_post_dpub : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷t
        ∗ secLeakvar "done")))
     ∗ asn.exist "t" ty_xlenbits (A5 ↦ᵣ term_var "t") )%asn.
 
-Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 []
-                    (inner_inv_dpub false) inner_post_dpub) in_annot.
+Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 []
+                    (inner_inv_dpub false) inner_post_dpub)) in_annot.
 Proof. Fail solve_mb_vc. Abort.
 
-Lemma valid_in_loop_xupub : cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q")
-    inner_instrs 28 12 [] (inner_inv_dpub true) inner_post_dpub) in_annot.
+Lemma valid_in_loop_xupub : cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q")
+    inner_instrs 28 12 [] (inner_inv_dpub true) inner_post_dpub)) in_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* (3) The function's post claiming d UNCHANGED (its pre value dv): the
    value tracking is not vacuous -- only x, which is only read, comes back
    with its own value. *)
-Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+Goal cfg_vc_loop (selfBlk (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     nest_instrs 10 fn_regs (secLeakvar "r" ∗ fn_pre)%asn
     ( X1 ↦ᵣ term_var "r" ∗ A0 ↦ᵣ term_var "d" ∗ A2 ↦ᵣ term_var "n"
       ∗ clem_arrv 4 4 "dv" (term_var "d") (term_var "n") (t_end4 (term_var "d") (term_var "n"))
@@ -313,10 +313,10 @@ Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r
       ∗ clem_arrv 4 4 "xv" (term_var "x") (term_var "n") (t_end4 (term_var "x") (term_var "n")) (term_var "xv")
       ∗ asn.exist "w8" ty_xlenbits (A1 ↦ᵣ term_var "w8")
       ∗ asn.exist "w0" ty_xlenbits (T0 ↦ᵣ term_var "w0")
-      ∗ out_scratch )%asn) fn_annot.
+      ∗ out_scratch )%asn)) fn_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* (4) The outer loop WITHOUT the inner block: the inner loop runs inline,
    with a symbolic trip count the executor cannot unroll. *)
-Goal cfg_vc_loop outRec (out_annot_with None).
+Goal cfg_vc_loop (selfBlk outRec) (out_annot_with None).
 Proof. Fail solve_mb_vc. Abort.

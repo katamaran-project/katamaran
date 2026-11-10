@@ -147,7 +147,7 @@ Section Template.
   Definition lnRec : @CFGVerifierContract lnCtx :=
     gen_seg_contract (term_var "q") (term_var "q") (ln_instrs L) (ln_exit L) (ln_fuel L) []
       ln_inv ln_post.
-  Definition lnBlk : BlkAnnot := {| blk_ctx := lnCtx ; blk_contract := lnRec |}.
+  Definition lnBlk : BlkAnnot := selfBlk (Σ := lnCtx) (lnRec).
 
   Fixpoint ln_annot_go (i : nat) (l : list AST) : list AnnotInstr :=
     match l with

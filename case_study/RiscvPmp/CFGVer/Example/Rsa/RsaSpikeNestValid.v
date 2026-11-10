@@ -97,7 +97,7 @@ Proof.
   exact (blkValid_of_loop_seg (term_var "q") (term_var "q")
            outer_instrs 56 20 [] out_inv out_post out_annotV
            (fun v iota => eq_refl) out_code
-           (eq_ind_r (fun l => cfg_vc_loop outRec l) valid_out_loop out_erase)).
+           (eq_ind_r (fun l => cfg_vc_loop (selfBlk outRec) l) valid_out_loop out_erase)).
 Qed.
 
 (* ---- 3. THE FUNCTION, THE OUTER LOOP INSIDE, IS A VALID BLOCK ------------ *)
@@ -120,5 +120,5 @@ Proof.
               seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
                 nest_instrs 10 fn_regs fn_pre fn_post iota v eq_refl)
            fn_code
-           (eq_ind_r (fun l => cfg_vc_loop fnRec l) valid_fn fn_erase)).
+           (eq_ind_r (fun l => cfg_vc_loop (selfBlk fnRec) l) valid_fn fn_erase)).
 Qed.

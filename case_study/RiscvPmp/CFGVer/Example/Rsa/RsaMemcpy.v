@@ -110,9 +110,9 @@ Definition ml_post (ts td : string) : Assertion (mlCtx ▻ "a"∷ty_xlenbits ▻
 
 Definition mlRec (ts td : string) : @CFGVerifierContract mlCtx :=
   gen_seg_contract (term_var "q") (term_var "q") mcl_instrs 24 16 [] (ml_inv ts td) (ml_post ts td).
-Definition mlBlk (ts td : string) : BlkAnnot := {| blk_ctx := mlCtx ; blk_contract := mlRec ts td |}.
+Definition mlBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mlCtx) (mlRec ts td).
 
-Lemma valid_ml_loop : cfg_vc_loop (mlRec "vs" "dv") (ml_annot "vs" "dv").
+Lemma valid_ml_loop : cfg_vc_loop (selfBlk (mlRec "vs" "dv")) (ml_annot "vs" "dv").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -150,7 +150,7 @@ Definition mf_regs : list reg_spec_rel := [ (A3, Secret); (A4, Secret) ].
 Definition mfRec (ts td : string) : @CFGVerifierContract mfCtx :=
   gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memcpy_instrs 12 mf_regs (secLeakvar "r" ∗ mf_pre ts td)%asn (mf_post ts td).
-Definition mfBlk (ts td : string) : BlkAnnot := {| blk_ctx := mfCtx ; blk_contract := mfRec ts td |}.
+Definition mfBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mfCtx) (mfRec ts td).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
@@ -178,7 +178,7 @@ Definition mf_annot (ts td : string) : list AnnotInstr :=
                ; ai_block := if Nat.eqb i 2 then Some (mlBlk ts td) else None |})
     (List.combine (List.seq 0 (length memcpy_instrs)) memcpy_instrs).
 
-Lemma valid_mf : cfg_vc_loop (mfRec "vs" "dv") (mf_annot "vs" "dv").
+Lemma valid_mf : cfg_vc_loop (selfBlk (mfRec "vs" "dv")) (mf_annot "vs" "dv").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -230,9 +230,9 @@ Goal cfg_vc (mcfRec false) mcf_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* memcpy really copies: a post keeping the destination's OLD value fails *)
-Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+Goal cfg_vc_loop (selfBlk (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memcpy_instrs 12 mf_regs (secLeakvar "r" ∗ mf_pre "vs" "dv")%asn
     ( X1 ↦ᵣ term_var "r"
-      ∗ clem_arrv 1 1 "dv" (term_var "d") (term_var "n") (t_end (term_var "d") (term_var "n")) (term_var "dv") )%asn)
+      ∗ clem_arrv 1 1 "dv" (term_var "d") (term_var "n") (t_end (term_var "d") (term_var "n")) (term_var "dv") )%asn))
   (mf_annot "vs" "dv").
 Proof. Fail solve_mb_vc. Abort.

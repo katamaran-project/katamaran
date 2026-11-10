@@ -255,7 +255,7 @@ Definition mmt_post : Assertion (mmCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenb
 
 Definition mmtRec : @CFGVerifierContract mmCtx :=
   gen_seg_contract (term_var "q") (term_var "q") mmt_instrs 104 34 [] mmt_inv mmt_post.
-Definition mmtBlk : BlkAnnot := {| blk_ctx := mmCtx ; blk_contract := mmtRec |}.
+Definition mmtBlk : BlkAnnot := selfBlk (Σ := mmCtx) (mmtRec).
 
 (* 0 lw y[v+1], 1 lw m[v+1]: from rest, onto the flipped done array;
    2 lw d[v+1]: from rest into the window; 21 sw d[v]: the window's first
@@ -278,7 +278,7 @@ Definition mmt_annot : list AnnotInstr :=
                ; ai_block := None |})
     (List.combine (List.seq 0 (length mmt_instrs)) mmt_instrs).
 
-Lemma valid_mmt_loop : cfg_vc_loop mmtRec mmt_annot.
+Lemma valid_mmt_loop : cfg_vc_loop (selfBlk mmtRec) mmt_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -366,7 +366,7 @@ Definition mmq_post : Assertion (mmqCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
 
 Definition mmqRec : @CFGVerifierContract mmqCtx :=
   gen_seg_contract (term_var "q") (term_var "q") mmq_instrs 384 104 [] mmq_inv mmq_post.
-Definition mmqBlk : BlkAnnot := {| blk_ctx := mmqCtx ; blk_contract := mmqRec |}.
+Definition mmqBlk : BlkAnnot := selfBlk (Σ := mmqCtx) (mmqRec).
 
 (* the four steps of a trip: y loads 0 20 43 67, m loads 1 25 48 72,
    d loads 2 23 46 70 (rest -> window), stores 19 42 66 91 (window -> done) *)
@@ -394,5 +394,5 @@ Example mm_lint :
   (unbare_exists mmt_inv, unbare_exists mmt_post,
    unbare_exists mmq_inv, unbare_exists mmq_post) = ([], [], [], []) := eq_refl.
 
-Lemma valid_mmq_loop : cfg_vc_loop mmqRec mmq_annot.
+Lemma valid_mmq_loop : cfg_vc_loop (selfBlk mmqRec) mmq_annot.
 Proof. Time solve_mb_vc. Qed.

@@ -71,7 +71,7 @@ Definition l2_post : Assertion (l2Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
 
 Definition l2Rec : @CFGVerifierContract l2Ctx :=
   gen_seg_contract (term_var "q") (term_var "q") l2_instrs 52 30 [] l2_inv l2_post.
-Definition l2Blk : BlkAnnot := {| blk_ctx := l2Ctx ; blk_contract := l2Rec |}.
+Definition l2Blk : BlkAnnot := selfBlk (Σ := l2Ctx) (l2Rec).
 
 Definition l2_annot : list AnnotInstr :=
   match l2_instrs with
@@ -86,5 +86,5 @@ Definition l2_annot : list AnnotInstr :=
   | _ => nil
   end.
 
-Lemma valid_l2 : cfg_vc_loop l2Rec l2_annot.
+Lemma valid_l2 : cfg_vc_loop (selfBlk l2Rec) l2_annot.
 Proof. Time solve_mb_vc. Qed.

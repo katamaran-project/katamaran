@@ -173,4 +173,4 @@ Definition tail_annot : list AnnotInstr :=
 Definition tailRec : @CFGVerifierContract tailCtx :=
   gen_seg_contract (term_var "q") (term_var "q") tail_instrs 636 250 tail_regs
     tail_pre tail_post.
-Definition tailBlk : BlkAnnot := {| blk_ctx := tailCtx ; blk_contract := tailRec |}.
+Definition tailBlk : BlkAnnot := selfBlk (Σ := tailCtx) (tailRec).

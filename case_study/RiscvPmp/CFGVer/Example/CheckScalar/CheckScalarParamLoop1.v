@@ -80,7 +80,7 @@ Definition l1_post : Assertion (l1Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
 
 Definition l1Rec : @CFGVerifierContract l1Ctx :=
   gen_seg_contract (term_var "q") (term_var "q") l1_instrs 16 12 [] l1_inv l1_post.
-Definition l1Blk : BlkAnnot := {| blk_ctx := l1Ctx ; blk_contract := l1Rec |}.
+Definition l1Blk : BlkAnnot := selfBlk (Σ := l1Ctx) (l1Rec).
 
 Definition l1_annot : list AnnotInstr :=
   [ {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 "vK") ]
@@ -91,5 +91,5 @@ Definition l1_annot : list AnnotInstr :=
   ; AST_AnnotInstr (RTYPE A6 A2 A2 RISCV_OR)
   ; AST_AnnotInstr (BTYPE (bv.of_Z (-12)) A4 A5 RISCV_BNE) ].
 
-Lemma valid_l1 : cfg_vc_loop l1Rec l1_annot.
+Lemma valid_l1 : cfg_vc_loop (selfBlk l1Rec) l1_annot.
 Proof. Time solve_mb_vc. Qed.

@@ -121,9 +121,9 @@ Definition mvl_post (ts td : string) : Assertion (mvlCtx ▻ "a"∷ty_xlenbits �
 
 Definition mvlRec (ts td : string) : @CFGVerifierContract mvlCtx :=
   gen_seg_contract (term_var "q") (term_var "q") mvl_instrs 24 16 [] (mvl_inv ts td) (mvl_post ts td).
-Definition mvlBlk (ts td : string) : BlkAnnot := {| blk_ctx := mvlCtx ; blk_contract := mvlRec ts td |}.
+Definition mvlBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mvlCtx) (mvlRec ts td).
 
-Lemma valid_mvl_loop : cfg_vc_loop (mvlRec "vs" "dv") (mvl_annot "vs" "dv").
+Lemma valid_mvl_loop : cfg_vc_loop (selfBlk (mvlRec "vs" "dv")) (mvl_annot "vs" "dv").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -159,7 +159,7 @@ Definition mvf_regs : list reg_spec_rel := [ (A3, Secret); (A4, Secret); (A5, Se
 Definition mvfRec (ts td : string) : @CFGVerifierContract mvfCtx :=
   gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memmove_instrs 14 mvf_regs (secLeakvar "r" ∗ mvf_pre ts td)%asn (mvf_post ts td).
-Definition mvfBlk (ts td : string) : BlkAnnot := {| blk_ctx := mvfCtx ; blk_contract := mvfRec ts td |}.
+Definition mvfBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mvfCtx) (mvfRec ts td).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
@@ -183,7 +183,7 @@ Definition mvf_annot (ts td : string) : list AnnotInstr :=
                ; ai_block := if Nat.eqb i 7 then Some (mvlBlk ts td) else None |})
     (List.combine (List.seq 0 (length memmove_instrs)) memmove_instrs).
 
-Lemma valid_mvf : cfg_vc_loop (mvfRec "vs" "dv") (mvf_annot "vs" "dv").
+Lemma valid_mvf : cfg_vc_loop (selfBlk (mvfRec "vs" "dv")) (mvf_annot "vs" "dv").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -239,10 +239,10 @@ Goal cfg_vc (mmfRec false) mmf_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* memmove really copies: a post keeping the destination's OLD value fails *)
-Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+Goal cfg_vc_loop (selfBlk (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memmove_instrs 14 mvf_regs (secLeakvar "r" ∗ mvf_pre "vs" "dv")%asn
     ( X1 ↦ᵣ term_var "r"
-      ∗ clem_arrv 1 1 "dv" (term_var "d") (term_var "n") (t_end (term_var "d") (term_var "n")) (term_var "dv") )%asn)
+      ∗ clem_arrv 1 1 "dv" (term_var "d") (term_var "n") (t_end (term_var "d") (term_var "n")) (term_var "dv") )%asn))
   (mvf_annot "vs" "dv").
 Proof. Fail solve_mb_vc. Abort.
 
@@ -307,9 +307,9 @@ Definition mwl_post (ts tg td : string) : Assertion (mwlCtx ▻ "a"∷ty_xlenbit
 
 Definition mwlRec (ts tg td : string) : @CFGVerifierContract mwlCtx :=
   gen_seg_contract (term_var "q") (term_var "q") mvl_instrs 24 16 [] (mwl_inv ts tg td) (mwl_post ts tg td).
-Definition mwlBlk (ts tg td : string) : BlkAnnot := {| blk_ctx := mwlCtx ; blk_contract := mwlRec ts tg td |}.
+Definition mwlBlk (ts tg td : string) : BlkAnnot := selfBlk (Σ := mwlCtx) (mwlRec ts tg td).
 
-Lemma valid_mwl_loop : cfg_vc_loop (mwlRec "vs" "vg" "vd") (mwl_annot "vs" "vg" "vd").
+Lemma valid_mwl_loop : cfg_vc_loop (selfBlk (mwlRec "vs" "vg" "vd")) (mwl_annot "vs" "vg" "vd").
 Proof. Time solve_mb_vc. Qed.
 
 (* the function: s (A1), dst s+4 (A0), n (A2); L at s, M at s+n *)
@@ -347,7 +347,7 @@ Definition mwf_post (tg td : string) : Assertion (mwfCtx ▻ "a"∷ty_xlenbits �
 Definition mwfRec (ts tg td : string) : @CFGVerifierContract mwfCtx :=
   gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memmove_instrs 14 mvf_regs (secLeakvar "r" ∗ mwf_pre ts tg)%asn (mwf_post tg td).
-Definition mwfBlk (ts tg td : string) : BlkAnnot := {| blk_ctx := mwfCtx ; blk_contract := mwfRec ts tg td |}.
+Definition mwfBlk (ts tg td : string) : BlkAnnot := selfBlk (Σ := mwfCtx) (mwfRec ts tg td).
 
 (* Entry, BEFORE the beqz (both paths): flip the window, seed T at its top
    byte.  Exit, before the ret: L is empty; flip the window and T back. *)
@@ -365,16 +365,16 @@ Definition mwf_annot (ts tg td : string) : list AnnotInstr :=
                ; ai_block := if Nat.eqb i 7 then Some (mwlBlk ts tg td) else None |})
     (List.combine (List.seq 0 (length memmove_instrs)) memmove_instrs).
 
-Lemma valid_mwf : cfg_vc_loop (mwfRec "vs" "vg" "vd") (mwf_annot "vs" "vg" "vd").
+Lemma valid_mwf : cfg_vc_loop (selfBlk (mwfRec "vs" "vg" "vd")) (mwf_annot "vs" "vg" "vd").
 Proof. Time solve_mb_vc. Qed.
 
 (* NEGATIVE CONTROL: the move really happens -- the window is not handed
    back where M was (s+n), it is the LOW 4 bytes *)
-Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+Goal cfg_vc_loop (selfBlk (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memmove_instrs 14 mvf_regs (secLeakvar "r" ∗ mwf_pre "vs" "vg")%asn
     ( X1 ↦ᵣ term_var "r"
       ∗ asn.exist "wl" (clemv_ty 1)
           (clem_arrv 1 1 "vg" (t_end (term_var "s") (term_var "n")) (term_val ty_xlenbits (bv.of_N 4))
-             (t_off (t_end (term_var "s") (term_var "n")) 4) (term_var "wl")) )%asn)
+             (t_off (t_end (term_var "s") (term_var "n")) 4) (term_var "wl")) )%asn))
   (mwf_annot "vs" "vg" "vd").
 Proof. Fail solve_mb_vc. Abort.

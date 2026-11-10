@@ -45,8 +45,7 @@ Definition cp_post_ex : Assertion (cpCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xle
         (clem_arrv 1 1 "dst" (term_var "d") (term_var "n") (term_var "f") (term_var "ws2")) )%asn.
 
 Definition cpBlk (post : Assertion (cpCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : BlkAnnot :=
-  {| blk_ctx := cpCtx
-   ; blk_contract := gen_seg_contract (term_var "q") (term_var "q") [NOP] 4 4 [] cp_pre post |}.
+  selfBlk (Σ := cpCtx) (gen_seg_contract (term_var "q") (term_var "q") [NOP] 4 4 [] cp_pre post).
 
 (* ------------------------------------------------------------------------ *)
 (* the caller                                                               *)
@@ -90,16 +89,16 @@ Definition cl_post : Assertion (clCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
 Definition clRec (hpub : bool) : @CFGVerifierContract clCtx :=
   gen_seg_contract (term_var "q") (term_var "q") cl_instrs 12 8 [] (cl_pre hpub) cl_post.
 
-Lemma valid_cl : cfg_vc_loop (clRec true) (cl_annot cp_post).
+Lemma valid_cl : cfg_vc_loop (selfBlk (clRec true)) (cl_annot cp_post).
 Proof. Time solve_mb_vc. Qed.
 
 (* NEGATIVE CONTROLS.  A secret h: the copy is not public (the publicness
    came from the caller's fact, not from nowhere). *)
-Goal cfg_vc_loop (clRec false) (cl_annot cp_post).
+Goal cfg_vc_loop (selfBlk (clRec false)) (cl_annot cp_post).
 Proof. Fail solve_mb_vc. Abort.
 
 (* The usual existential post loses it. *)
-Goal cfg_vc_loop (clRec true) (cl_annot cp_post_ex).
+Goal cfg_vc_loop (selfBlk (clRec true)) (cl_annot cp_post_ex).
 Proof. Fail solve_mb_vc. Abort.
 
 (* ------------------------------------------------------------------------ *)
@@ -174,7 +173,7 @@ Definition mc_post : Assertion (mcCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
 Definition mcRec : @CFGVerifierContract mcCtx :=
   gen_seg_contract (term_var "q") (term_var "q") mc_instrs 24 16 [] mc_inv mc_post.
 
-Lemma valid_mc_loop : cfg_vc_loop mcRec mc_annot.
+Lemma valid_mc_loop : cfg_vc_loop (selfBlk mcRec) mc_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* NEGATIVE CONTROLS.  The value equation is really checked: the swapped
@@ -190,13 +189,13 @@ Definition mc_post_swap : Assertion (mcCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_x
         ∗ asn.formula (formula_propeq (term_var "vs")
             (term_binop bop.append (term_var "rest") (term_var "done")))))))))
     ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4") )%asn.
-Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") mc_instrs 24 16 []
-                    mc_inv mc_post_swap) mc_annot.
+Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") mc_instrs 24 16 []
+                    mc_inv mc_post_swap)) mc_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* ... and the invariant is not vacuous *)
-Goal cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q") mc_instrs 24 16 []
-                    mc_inv (mc_post ∗ asn.formula (formula_relop bop.neq (term_var "s") (term_var "s")))%asn)
+Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") mc_instrs 24 16 []
+                    mc_inv (mc_post ∗ asn.formula (formula_relop bop.neq (term_var "s") (term_var "s")))%asn))
                  mc_annot.
 Proof. Fail solve_mb_vc. Abort.
 

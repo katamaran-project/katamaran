@@ -82,9 +82,9 @@ Definition cdRec : @CFGVerifierContract cdRecCtx :=
     cd_instrs 8 4 [] cd_rec_inv cd_rec_post.
 
 Definition cdRecBlk : BlkAnnot :=
-  {| blk_ctx := cdRecCtx ; blk_contract := cdRec |}.
+  selfBlk (Σ := cdRecCtx) (cdRec).
 
-Lemma valid_cd_rec : cfg_vc_loop cdRec (list_AST_AnnotInstr cd_instrs).
+Lemma valid_cd_rec : cfg_vc_loop (selfBlk cdRec) (list_AST_AnnotInstr cd_instrs).
 Proof. solve_param_vc. Qed.
 
 (* NEGATIVE CONTROLS: the VC is not vacuous. *)
@@ -101,8 +101,8 @@ Goal let bad := asn.exist "k" ty_xlenbits
                   (X1 ↦ᵣ term_var "k" ∗ secLeakvar "k"
                    ∗ asn.formula (formula_relop bop.neq (term_var "k")
                                     (term_val ty_xlenbits (bv.of_N 1))))%asn in
-     cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q")
-                    cd_instrs 8 4 [] bad cd_rec_post)
+     cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q")
+                    cd_instrs 8 4 [] bad cd_rec_post))
        (list_AST_AnnotInstr cd_instrs).
 Proof. intros bad. Fail solve_param_vc. Abort.
 

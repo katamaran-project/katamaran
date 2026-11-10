@@ -375,7 +375,7 @@ Ltac mb_search_ch :=
   | |- _ => first [ solve [ rv_leaf ] | solve [ rv_chain ] ]
   end.
 
-Lemma valid_mmb : cfg_vc_loop mmbRec mmb_annot.
+Lemma valid_mmb : cfg_vc_loop (selfBlk mmbRec) mmb_annot.
 Proof.
   Time (intros; vm_compute; solve_vc;
         try solve_symbase_fetch;

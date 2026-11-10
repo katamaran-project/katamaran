@@ -466,9 +466,31 @@ Definition cfg_map {Σ A} (c : @CFGVerifierContract Σ)
    block resumes there -- at the exit term instantiated by the valuation chosen
    when the block's precondition was consumed (sexec_block).  This is
    PLAN-contract-ast §2b. *)
+(* THE CONTEXT IS SPLIT (PLAN-arrv-auto D1, 2026-11-09): `blk_fixed` are
+   the parameters a LOOP'S SELF-CALL pins to the caller's values (what never
+   changes across trips), `blk_entry` the ones it instantiates afresh at
+   every call (angelic, like every parameter of an ordinary block firing).
+   An ordinary firing (sexec_block) instantiates both angelically, so the
+   split matters only at a self-call.  `selfBlk` puts everything in
+   `blk_fixed`, which is what every pre-split contract means.  `blk_ctx` is
+   a NOTATION for the concatenation, not a Definition, so it is the same
+   term everywhere and no proof has to unfold it. *)
 Record BlkAnnot : Type := MkBlkAnnot
-  { blk_ctx      : LCtx
-  ; blk_contract : @CFGVerifierContract blk_ctx }.
+  { blk_fixed    : LCtx
+  ; blk_entry    : LCtx
+  ; blk_contract : @CFGVerifierContract (blk_fixed ▻▻ blk_entry) }.
+Notation blk_ctx b := (blk_fixed b ▻▻ blk_entry b).
+
+(* A LOOP'S SELF-CALL (PLAN-arrv-auto D5): the loop's own block, and its
+   fixed parameters as terms over the run's contract context Σ0 (the loop
+   VC's `blk_ctx b ▻ "a"`).  The executor fires it at the head, with the
+   fixed parameters read through the run's `trans`. *)
+Record SelfCall (Σ0 : LCtx) : Type := MkSelfCall
+  { sc_blk : BlkAnnot
+  ; sc_fix : Sub (blk_fixed sc_blk) Σ0 }.
+Arguments MkSelfCall {Σ0} sc_blk sc_fix.
+Arguments sc_blk {Σ0} _.
+Arguments sc_fix {Σ0} _.
 
 
 (* One instruction together with the ghost annotations attached to it.
@@ -597,7 +619,7 @@ Arguments aiv_block {Valid} _.
 (* A contract, as a block: what blkValid_of_loop_contract (GenCompose.v)
    proves valid. *)
 Definition selfBlk {Σ} (c : @CFGVerifierContract Σ) : BlkAnnot :=
-  {| blk_ctx := Σ ; blk_contract := c |}.
+  {| blk_fixed := Σ ; blk_entry := [ctx] ; blk_contract := c |}.
 
 (* Forget the proofs. *)
 Definition eraseV {Valid : BlkAnnot -> Prop} (a : AnnotInstrV Valid) : AnnotInstr :=
@@ -1495,17 +1517,16 @@ Section CFGVerificationDerived.
        consumable as the next block's precondition with no hand-written glue --
        the property `tailChain` spends ~90 lines on at the Iris level.
 
-       Blocks are fixed at the EMPTY logic context and use `asn.exist` for
-       whatever they need to quantify.  That is a real restriction (a general
-       version wants a heterogeneous list, indexed per block), but it is not the
-       property under test, and `asn.exist` covers the spike's contracts. *)
+       (Historical: the spike fixed blocks at the EMPTY logic context; a block
+       has carried its own context since, split into fixed and entry
+       parameters since PLAN-arrv-auto D1.) *)
     (* One block step: instantiate the block's OWN logic context angelically,
        CONSUME its precondition at the entry pc, PRODUCE its postcondition at
        the exit pc, and return that exit pc.
 
-       The single angelic_ctx over `blk_ctx b` is what lets pre and post SHARE
-       logic variables -- the reason the contract's context is a field rather
-       than fixed at [ctx].  With `asn.exist` on both sides instead, consume
+       Instantiating `blk_ctx b` ONCE for both (fixed and entry parameters,
+       sexec_block_at) is what lets pre and post SHARE logic variables -- the
+       reason the contract's context is a field rather than fixed at [ctx].  With `asn.exist` on both sides instead, consume
        instantiates angelically and produce demonically, so nothing links them.
 
        "a" is bound to the entry pc and "an" to the contract's exit, exactly as
@@ -1562,10 +1583,19 @@ Section CFGVerificationDerived.
        the two shapes one step apart and make every call site bridge it by
        hand.  The postcondition is produced VERBATIM, so it owes minimal_pre
        back -- see GenSegment.v:443. *)
-    Definition sexec_block (b : BlkAnnot) :
-      ⊢ STerm ty_xlenbits -> SHeapSpec (STerm ty_xlenbits) :=
-      fun w apc =>
-        ⟨ θ1 ⟩ evars <- lift_purespec (SPureSpec.angelic_ctx id (blk_ctx b)) ;;
+    (* THE BLOCK AT GIVEN FIXED PARAMETERS (PLAN-arrv-auto D1/D5).  Only the
+       ENTRY parameters are instantiated angelically; the fixed ones are
+       `fx`.  An ordinary firing (sexec_block below) supplies angelic `fx`,
+       so it instantiates the whole of `blk_ctx b` angelically exactly as
+       before; a loop's SELF-CALL (sexec_cfg_addr's head step) supplies the
+       caller's own fixed parameters.  For a block with `blk_entry = [ctx]`
+       (every selfBlk) the evars are `env.cat fx []`, i.e. `fx`. *)
+    Definition sexec_block_at (b : BlkAnnot) :
+      ⊢ Sub (blk_fixed b) -> STerm ty_xlenbits -> SHeapSpec (STerm ty_xlenbits) :=
+      fun w fx apc =>
+        ⟨ θ1 ⟩ ent <- lift_purespec (SPureSpec.angelic_ctx id (blk_entry b)) ;;
+        let evars : Sub (blk_ctx b) _ :=
+          env.cat (persist (A := Sub (blk_fixed b)) fx θ1) ent in
         let apc1 := persist__term apc θ1 in
         ⟨ θ2 ⟩ _ <- consume (extend_to_minimal_pre (cfg_precondition (blk_contract b))) evars.["a"∷ty_xlenbits ↦ apc1] ;;
         let evars2 := persist (A := Sub (blk_ctx b)) evars θ2 in
@@ -1578,6 +1608,13 @@ Section CFGVerificationDerived.
         ⟨ θ3 ⟩ _ <- produce (cfg_postcondition (blk_contract b))
                       evars2.["a"∷ty_xlenbits ↦ apc2].["an"∷ty_xlenbits ↦ aex] ;;
         pure (persist__term aex θ3).
+
+    (* An ordinary firing: every parameter angelic, the fixed ones first. *)
+    Definition sexec_block (b : BlkAnnot) :
+      ⊢ STerm ty_xlenbits -> SHeapSpec (STerm ty_xlenbits) :=
+      fun w apc =>
+        ⟨ θ0 ⟩ fx <- lift_purespec (SPureSpec.angelic_ctx id (blk_fixed b)) ;;
+        sexec_block_at b fx (persist__term apc θ0).
 
     (* The block step behind its containment check: the block's code must BE
        this program's code at apc (blk_code_in, PLAN-valid-blk-annot.md §1c),
@@ -1629,11 +1666,15 @@ Section CFGVerificationDerived.
               (persist_etable  (θ1 ∘ θ2 ∘ θ3) exits)
               (persist__term apc' θ3) (persist__term apc' θ3).
 
-    (* `loop`  : this is a LOOP VC (PLAN-loop-rule.md): the run also stops at
-                 the loop head, i.e. at its back edge.  Constant for a run.
+    (* `self`  : this is a LOOP VC (PLAN-arrv-auto D5): back at the head,
+                 the run CALLS the loop's own block (its fixed parameters
+                 pinned to this run's, read through `trans`) and continues
+                 at its exit -- the back edge as a non-tail self-call
+                 (VeriFast/Tuerk).  Constant for a run.
        `first` : this is the contract's entry step, where neither the exit nor
-                 the head stops the run -- the run STARTS at the head. *)
-    Fixpoint sexec_cfg_addr {Σ0 : LCtx} (fuel : nat) (loop first : bool) :
+                 the head does anything special -- the run STARTS at the head. *)
+    Fixpoint sexec_cfg_addr {Σ0 : LCtx} (fuel : nat)
+        (self : option (SelfCall Σ0)) (first : bool) :
       ⊢ Sub Σ0 -> SInstrTableW -> SExitTable -> STerm ty_xlenbits ->
         STerm ty_xlenbits -> SHeapSpec (STerm ty_xlenbits) :=
       fun w trans tbl exits apc anp =>
@@ -1707,12 +1748,30 @@ Section CFGVerificationDerived.
                the pc term literally IS a declared exit term -- never on an
                undecided comparison.
 
-               A LOOP VC STOPS AT ITS HEAD TOO (PLAN-loop-rule.md).  The back
-               edge returns the pc like an exit does; which of the two was
-               reached is the loop post's business (Contracts.loop_post), not
-               the executor's.  `first` is what lets the run start there. *)
-            if andb (negb first) (is_exit exits apc || (loop && is_head tbl apc))
-            then pure apc else
+               A LOOP VC CALLS ITSELF AT ITS HEAD (PLAN-arrv-auto D5,
+               replacing PLAN-loop-rule's stop-at-head of 2026-10-14).  The
+               back edge fires the loop's own block -- consume the invariant,
+               produce the post -- exactly as an outer program fires it, and
+               the run goes on at the block's exit, which stops it.  So the
+               loop post is just the post (Contracts.cfg_vc_loop), and code
+               after the back edge's return is ordinary code.  Sound by the
+               Löb IH of the loop rule (Adequacy.blockSound_of_loop_vc).  The
+               fixed parameters are PINNED to this run's (`sc_fix` through
+               `trans`), only the entry ones are angelic.  No `blk_code_in`
+               check: the block's code is this very table.  `first` is what
+               lets the run start at the head. *)
+            if andb (negb first) (is_exit exits apc) then pure apc else
+            match (if andb (negb first) (is_head tbl apc) then self else None) with
+            | Some sc =>
+                ⟨ θb ⟩ apc' <- sexec_block_at (sc_blk sc)
+                                 (subst (sc_fix sc) trans) apc ;;
+                ⟨ θn ⟩ np'  <- demonic (Some "np") _ ;;
+                sexec_cfg_addr n' self false
+                  (persist (A := Sub Σ0) trans (θb ∘ θn))
+                  (persist_itableW (θb ∘ θn) tbl)
+                  (persist_etable  (θb ∘ θn) exits)
+                  (persist__term apc' θn) np'
+            | None =>
               (match lookup_instr tbl apc with
                | None         => emsg "sexec_cfg_addr: no instruction key matches this pc term"
                | Some (wd, ai) =>
@@ -1747,7 +1806,7 @@ Section CFGVerificationDerived.
                  | Some b =>
                      ⟨ θb ⟩ apc' <- sexec_block_chk tbl b apc ;;
                      ⟨ θn ⟩ np'  <- demonic (Some "np") _ ;;
-                     sexec_cfg_addr n' loop false
+                     sexec_cfg_addr n' self false
                        (persist (A := Sub Σ0) trans (θb ∘ θn))
                        (persist_itableW (θb ∘ θn) tbl)
                        (persist_etable  (θb ∘ θn) exits)
@@ -1777,7 +1836,7 @@ Section CFGVerificationDerived.
                    let np0 := persist__term anp θ0 in
                    let wd0 := persist__term wd  θ0 in
                    ⟨ θd ⟩ _    <- drop_dead drop_fuel tr0 tb0 ex0 pc0 np0 wd0 ;;
-                   step_after_drop (@sexec_cfg_addr Σ0 n' loop false) ai
+                   step_after_drop (@sexec_cfg_addr Σ0 n' self false) ai
                      (persist (A := Sub Σ0) tr0 θd)
                      (persist_itableW θd tb0)
                      (persist_etable  θd ex0)
@@ -1786,6 +1845,7 @@ Section CFGVerificationDerived.
                      (persist__term wd0 θd)
                  end
                end)
+            end
         end.
 
 
@@ -1895,15 +1955,24 @@ Section CFGVerificationDerived.
       apply Hrec.
     Qed.
 
+    Lemma cext_sexec_block_at (b : BlkAnnot) {w : World} (fx : Sub (blk_fixed b) w)
+        (apc : Term (wctx w) ty_xlenbits) :
+      CExt (sexec_block_at b fx apc).
+    Proof.
+      unfold sexec_block_at.
+      apply cext_bind; [apply cext_lift_purespec, SPureSpec.pext_angelic_ctx|].
+      intros w1 th1 ent.
+      apply cext_bind; [apply cext_consume|]. intros w2 th2 _.
+      apply cext_bind; [apply cext_produce|]. intros w3 th3 _.
+      apply cext_pure.
+    Qed.
+
     Lemma cext_sexec_block (b : BlkAnnot) {w : World} (apc : Term (wctx w) ty_xlenbits) :
       CExt (sexec_block b apc).
     Proof.
       unfold sexec_block.
       apply cext_bind; [apply cext_lift_purespec, SPureSpec.pext_angelic_ctx|].
-      intros w1 th1 evars.
-      apply cext_bind; [apply cext_consume|]. intros w2 th2 _.
-      apply cext_bind; [apply cext_produce|]. intros w3 th3 _.
-      apply cext_pure.
+      intros w1 th1 fx. apply cext_sexec_block_at.
     Qed.
 
     Lemma cext_sexec_block_chk {w : World} (tbl : SInstrTableW w) (b : BlkAnnot)
@@ -1915,16 +1984,20 @@ Section CFGVerificationDerived.
     Qed.
 
     Lemma cext_sexec_cfg_addr {Sg0 : LCtx} (fuel : nat) :
-      forall (loop first : bool)
+      forall (self : option (SelfCall Sg0)) (first : bool)
         {w : World} (trans : Sub Sg0 w) (tbl : SInstrTableW w)
         (exits : SExitTable w) (apc anp : Term (wctx w) ty_xlenbits),
-        CExt (sexec_cfg_addr fuel loop first trans tbl exits apc anp).
+        CExt (sexec_cfg_addr fuel self first trans tbl exits apc anp).
     Proof.
-      induction fuel as [|n IH]; intros loop first w trans tbl exits apc anp;
+      induction fuel as [|n IH]; intros self first w trans tbl exits apc anp;
         cbn [sexec_cfg_addr].
       - apply cext_error.
-      - destruct (andb (negb first) (is_exit exits apc || (loop && is_head tbl apc)));
-          [apply cext_pure|].
+      - destruct (andb (negb first) (is_exit exits apc)); [apply cext_pure|].
+        destruct (if andb (negb first) (is_head tbl apc) then self else None)
+          as [sc|].
+        { apply cext_bind; [apply cext_sexec_block_at|]. intros w1 th1 apc'.
+          apply cext_bind; [apply cext_demonic|]. intros w2 th2 np'.
+          apply IH. }
         destruct (lookup_instr tbl apc) as [[wd ai]|]; [|apply cext_error].
         destruct (ai_block ai) as [b|].
         { apply cext_bind; [apply cext_sexec_block_chk|]. intros w1 th1 apc'.
@@ -2060,9 +2133,10 @@ Section CFGVerificationDerived.
        introduced HERE, before the execution loop, so nothing about them
        depends on the trip count — and since 2026-08-24 they cost ONE binder
        for the whole program rather than one per instruction. *)
-    (* `loop` : run as a LOOP VC (PLAN-loop-rule.md): the run also stops at
-       the head, and `ens` is the loop post saying which stop was reached. *)
-    Definition sexec_triple_addr {Σ : LCtx} (loop : bool)
+    (* `self` : run as a LOOP VC (PLAN-arrv-auto D5): back at the head the
+       run calls the loop's own block, see sexec_cfg_addr. *)
+    Definition sexec_triple_addr {Σ : LCtx}
+      (self : option (SelfCall (Σ ▻ ("a"::ty_xlenbits))))
       (req : Assertion (Σ ▻ ("a"::ty_xlenbits)))
       (tbl : SInstrTable (wlctx Σ)) (exits : SExitTable (wlctx Σ))
       (fuel : nat)
@@ -2085,7 +2159,7 @@ Section CFGVerificationDerived.
         let a2 := persist__term a (θ1' ∘ θ2) in
         let ζ := persist (A := Sub Σ) δ (θ1 ∘ θ1' ∘ θ2) in
         let ws := List.map (fun x => persist__term x (θ1 ∘ θ1' ∘ θ2)) ws0 in
-        ⟨ θ3 ⟩ na <- sexec_cfg_addr fuel loop true
+        ⟨ θ3 ⟩ na <- sexec_cfg_addr fuel self true
                        (persist (A := Sub (Σ ▻ ("a"::ty_xlenbits))) δ1 θ2)
                        (zip_words (subst_itable ζ tbl) ws)
                        (subst_etable ζ exits) a2 (persist__term np θ2) ;;
@@ -2116,18 +2190,25 @@ Section CFGVerificationDerived.
       (exits : SExitTable (wlctx Σ)) (fuel : nat)
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : ⊢ 𝕊 :=
       fun w =>
-        SHeapSpec.run (sexec_triple_addr false req tbl exits fuel ens (w := w)).
+        SHeapSpec.run (sexec_triple_addr None req tbl exits fuel ens (w := w)).
 
-    (* THE LOOP VC's run (PLAN-loop-rule.md): the same, but stopping at the
-       loop head as well as at the exit.  `ens` must say which one was reached
-       -- Contracts.loop_post. *)
-    Definition scfg_loop_verification_condition {Σ : LCtx}
-      (req : Assertion (Σ ▻ "a"∷ty_xlenbits))
-      (tbl : SInstrTable (wlctx Σ))
-      (exits : SExitTable (wlctx Σ)) (fuel : nat)
-      (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : ⊢ 𝕊 :=
+    (* THE LOOP VC's run (PLAN-arrv-auto D5, replacing PLAN-loop-rule's
+       stop-at-head): the same, over the context of the loop's block `b`,
+       and calling `b` itself back at the head with its fixed parameters
+       pinned to THIS run's own (the left part of `blk_ctx b`, under the
+       "a" binder).  `ens` is just the post -- Contracts.cfg_vc_loop. *)
+    Definition self_of_blk (b : BlkAnnot) :
+      SelfCall (blk_ctx b ▻ "a"∷ty_xlenbits) :=
+      MkSelfCall b (subst (sub_cat_left (blk_entry b)) sub_wk1).
+
+    Definition scfg_loop_verification_condition (b : BlkAnnot)
+      (req : Assertion (blk_ctx b ▻ "a"∷ty_xlenbits))
+      (tbl : SInstrTable (wlctx (blk_ctx b)))
+      (exits : SExitTable (wlctx (blk_ctx b))) (fuel : nat)
+      (ens : Assertion (blk_ctx b ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : ⊢ 𝕊 :=
       fun w =>
-        SHeapSpec.run (sexec_triple_addr true req tbl exits fuel ens (w := w)).
+        SHeapSpec.run (sexec_triple_addr (Some (self_of_blk b))
+                         req tbl exits fuel ens (w := w)).
 
   End Symbolic.
 

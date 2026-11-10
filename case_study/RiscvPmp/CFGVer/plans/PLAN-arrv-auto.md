@@ -1,0 +1,350 @@
+# PLAN: loops as non-tail self-calls (VeriFast/Tuerk loop contracts) + automatic array access
+
+Status (2026-11-09): v3. Branch `issue/arrv-auto` off `issue/rsa-montymul`
+3a60a935. Phase S's "second mode" is SUPERSEDED by "Real deal: one rule"
+below. The census is done (all green pinned); R1 (light side of the one
+rule) is implemented, see "R1" below.
+
+## HANDOFF (2026-11-10) -- R2 in progress, Adequacy.v
+
+Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
+
+- **Built (fresh .vo):** R1 light side (Verifier, Tables, Contracts, all
+  migrated examples, sentinels within baseline: timing log); R2 in
+  VerifierRel.v (`CSelf := option {b & Valuation (blk_fixed b)}`,
+  `cexec_cfg_addr … self first …` with a third angelic arm
+  stop | self (`cexec_block_at b fx v`, error if `first`) | execute,
+  `cexec_triple_addr self …`, refinement) and TablesRel.v.
+- **R2 decision update (Emiel, after "Pinned mirror"): "Pin via
+  precondition".** The concrete self arm stays UNGUARDED and angelic. Its
+  soundness is a premise, `selfSound words instrs self` (Adequacy.v ~1675,
+  persistent): for every v and entry valuation, the loop precondition at
+  `env.cat fx ent` gives `blk_span v b ⊆ instrs` (containment), and
+  `∀ v, blockSound words v b`. `blockSound_of_loop_vc` supplies it from its
+  Löb IH (hence `▷` at the entry step, `later_if`), the containment from
+  `Hpl` + a new `Hfix` premise: the placement mentions only FIXED parameters
+  (trivial for `selfBlk`, entry `[ctx]`). No change to authors, nested
+  loops unaffected.
+- **Adequacy.v (does NOT build):** `cexec_block_at_sound`,
+  `cexec_block_sound`, `pure_keep`, `selfSound`, `later_if` added;
+  `sound_exec_cfg_addr_myWP2` takes `(if first then ▷ selfSound else
+  selfSound)`; its self arm is written. **First error ~line 1763** (self
+  arm, `pure_keep with "[] Hpre"`). Proposed fix, untried:
+  `iSpecialize ("Hcont" $! v ent). iDestruct (pure_keep with "Hcont Hpre")
+  as "[%Hsub Hpre]".`
+- **Next, in order:** (1) finish `sound_exec_cfg_addr_myWP2` (the block and
+  execute arms thread `Hself`); (2) `sound_cexec_triple_addr_myWP2(_w)`
+  still take the old `loop : bool` -> `self`, thread selfSound;
+  (3) `sound_scfg_loop_vc_myWP2_w` (~2097); (4) `blockSound_of_loop_vc`
+  (~2235): Löb IH -> selfSound, add `Hfix`; (5)
+  `sound_scfg_verification_condition_myWP2` (`self := None`, selfSound =
+  True); (6) GenCompose `blkValid_of_loop_contract` + its two literal
+  BlkAnnot records; (7) EndToEnd + one Result file (CountdownRecResult),
+  then the phase check (phase-check skill: changed files + users + the
+  sentinel Result); (8) timing log, R2 RESULT here, cfgver-loop-vc skill.
+  Then GATE S / P1-P4 below (D3 auto-open, D4 auto-close still unbuilt).
+- Untracked `ZZ*.v` probes (census `ZZLoopCall.v`, `ZZPinCensus.v`, LoopI
+  debugging) are kept out of commits; delete when R2 is green.
+
+Origin: TODOS.txt "arrv ghost-lemma bloat", items A (auto-open) and B
+(cursor arrays); PLAN-bv-arith-solver O5(b). Evidence: RsaMontymulOuter's
+stopgap `rv_chain` closer, the per-access `take_first`/`add_*`
+annotations, and the loop glue (`empty`, `empty_at`, `flip`, `lockstep`,
+`count0`, `join`, `empty_elim`, the D13 value tracking `VM = rev dM ++ rM`).
+
+## Emiel's decisions (2026-11-09)
+
+- Scope "Full B (reads + writes)": migrate the LoopN users, delete the CLems
+  that become obsolete, remove `rv_chain`.
+- "Rewrite the PLAN around the non-tail self-call" (after reading how
+  VeriFast verifies memcpy, below). This replaces draft v1's mechanism A2
+  (index from the address, `bvnth`/`bvupdate`, arrv with an excluded-index
+  set); see "Dropped" at the end.
+- Spike: "Tiny synthetic loop"; Admitted/unbuilt soundness OK, light branch
+  only; the rebuild is approved ("Yes, when ready").
+- **"Yes, real deal, check the existing loops first"** (replaces the spike's
+  second mode): ONE rule. `sexec_cfg_addr`'s `loop : bool` becomes
+  `self : option (SelfCall Σ0)`; the tail rule and `loop_post`'s head disjunct
+  are deleted; D6 is done for real. First every existing loop VC is checked
+  under the self-call (census below).
+- **"Split fixed/entry"**: at the self-call, the contract's FIXED parameters
+  are pinned to the caller's values; only its ENTRY parameters (cursor,
+  count, suffix values) are fresh angelic, as in VeriFast. Existing
+  contracts are all-fixed.
+- **"Typed split in BlkAnnot"**: `BlkAnnot = {blk_fixed; blk_entry;
+  blk_contract : Contract (blk_fixed ▻▻ blk_entry)}`, `blk_ctx b :=
+  blk_fixed b ▻▻ blk_entry b` (a `Notation`, so it is the same term
+  everywhere and `blockSound` keeps its statement). Existing blocks: `blk_entry := ε`
+  (`Σ ▻▻ ε` reduces to `Σ`), built by `selfBlk c`.
+- **"(a) VC takes the BlkAnnot"**: `cfg_vc_loop (b : BlkAnnot) a`. Every
+  existing loop VC statement migrates to its block (`mmtBlk`, …); examples
+  without a block get one (`selfBlk`).
+
+## Census: existing loops under the self-call (2026-11-09)
+
+Probe `Example/ZZLoopCall.v` (untracked): `cfg_vc_loop_call` = self-call
+with ALL parameters fresh angelic; `cfg_vc_loop_pin` = all parameters pinned
+to the caller's (= what an all-fixed contract gets). Closers unchanged.
+
+| VC | angelic | pinned | old |
+|---|---|---|---|
+| CountdownRec `valid_cd_rec` | ✅ 0.08 s | ✅ 0.07 s | |
+| RsaMemcpy `ml` / `mf` | ✅ 0.66 / 0.36 s | ✅ 0.37 / 0.22 s | 0.56 / 0.38 s |
+| RsaMemset `msl` / `mfs` | ✅ 0.39 / 0.27 s | ✅ 0.23 / 0.17 s | 0.31 / 0.28 s |
+| RsaMemmove `mvl` / `mvf` / `mwl` / `mwf` | ✅ 0.48 / 0.75 / 0.31 / 0.67 s | ✅ 0.42 / 0.75 / 0.31 / 0.67 s | 0.38 / – / 0.30 / – s |
+| RsaCcopy `valid_ccl_loop` | ❌ | ✅ 7.57 s | ~7.9 s |
+| MuladdParamLoopI `valid_in` | | ✅ 12.46 s | file 24.2 s user |
+| CheckScalarParamLoop2 `valid_l2` | | ✅ 1.74 s | file 14.3 s user |
+
+(LoopI + CSL2 probe: 29.3 s wall, 25.2 s user, 5.05 GB, both loads included.)
+
+RsaCcopy angelic: its limb phase does not mention the parameter `dl`, so
+`dl`'s angelic binder survives postprocess (`angelicv_prune` only prunes
+`error`); the header phases close only if the closer guesses `dl := []`,
+and the limb phase failed. Pinning removes the guess. This is what decided
+the split. Negative controls still fail, both angelic and pinned:
+CountdownRec, Memcpy, Memset, Memmove ×2. LoopI and CSL2 OOM pet (> 7.6 GB);
+they run as a coqc probe (`Example/ZZPinCensus.v`, untracked).
+
+## Why: our loop rule is a TAIL call
+
+Our loop rule is already pre/post + Löb (Emiel). `blockSound_of_loop_vc`
+(Adequacy.v ~2128) does `iLöb`, and its hypothesis `blockSound`
+(Adequacy.v:1501) quantifies over EVERY valuation `ι` and EVERY
+continuation `ExitCond`. What restricts it is the VC: `Contracts.loop_post`'s
+head disjunct makes the back edge a TAIL call:
+
+| | today (`loop_post`, `is_head` stop) | VeriFast / Tuerk |
+|---|---|---|
+| at the head | consume `Inv(ι)`, STOP | consume `Pre(ι')`, produce `Post(ι')`, go on to the exit |
+| parameters of the call | the SAME `ι` (`sub_a_to_an` is Σ ↦ Σ), so whatever changes is ∃ inside the pre | FRESH `ι'`, angelic (`i+1`, the tail) |
+| heap left over | dropped | kept as a frame |
+| after the call | the IH with the same `Hk` | `Post(ι') ∗ frame` must give `Post(ι)` |
+
+With a tail call, work already done can only live in the invariant: hence
+the done arrays and all the glue above. With a non-tail call the done cell
+stays in the frame and is consed back after the call.
+
+VeriFast's memcpy (C tutorial §28, Jacobs-Smans-Piessens), verbatim:
+
+```c
+for (int i = 0; ; i++)
+  //@ requires dest[i..count] |-> _       &*& [f]src[i..count] |-> ?cs0;
+  //@ ensures  dest[old_i..count] |-> cs0 &*& [f]src[old_i..count] |-> cs0;
+{
+  //@ open chars(dest + i, _, _);
+  //@ open chars(src + i, _, _);
+  if (i == count) break;
+  dest[i] = src[i];
+}
+```
+
+The spec mentions only the SUFFIX; the copy relation is just
+`dest suffix = src suffix = cs0`; no take/drop, nth/update, rev or lemma.
+`chars` is a precise cons predicate, so the split is one `open` (head cell
++ rest) and the cons-back after the implicit recursive call is an
+automatic close. The opens are needed because `count` may be 0 at the
+`break` (then `cs0 = nil`).
+
+## Design
+
+**D1 Loop VC with a self-call (Verifier.v).** In a loop VC, at the head
+(`loop && is_head tbl apc && negb first`, Verifier.v:1714), instead of
+`pure apc` (stop): fire the loop's OWN contract as a block,
+`sexec_block self apc` (Verifier.v:1565: angelic logic variables, consume
+the extended pre, produce the post, resume at `cfg_exit` under the chosen
+valuation), then continue; the next step is at the exit and stops there.
+`loop_post` loses its head disjunct and becomes "`an = ex` ∗ Q". The
+blk_code_in check is trivially true (same table), so call `sexec_block`
+directly. A new loop flag value selects it (D5).
+
+**D2 Contract shape.** The loop contract's logic variables are the
+iteration's ENTRY values (cursor pointers, remaining count, suffix values);
+the post may mention them (VeriFast's `old_i`, `cs0`). No contract-level
+ghost variables (`VM`), no done arrays. Suffix chunks are ordinary
+`arrv w s t [p; m; e; vs]` with `p` the current pointer.
+
+**D3 Auto-open at an access.** For `LOAD imm rs1 ..` / `STORE imm _ rs1 ..`:
+read `rs1 ↦ t` off the heap (not consumed), `p := peval (t + sext imm)`;
+if no `ptstomem` cell of that width sits at `p` and an `arrv` chunk of
+matching width (LW/SW ↔ w = 4, LBU/SB ↔ w = 1) has base syntactically `p`,
+run `clem_arrv_take_first` on it before the instruction. A plain syntactic
+base match: no index arithmetic. Its count must be provably nonzero (from
+the loop guard); otherwise the take fails as today. Silent when nothing
+matches, so existing examples (which take their cells explicitly) are
+unaffected apart from a heap scan per access. Hook: around the instruction
+in `step_after_drop` (Verifier.v ~1620), CFGVer-local.
+
+**D4 Auto-close and empty at the stop.** In a self-call loop VC only,
+before the exit consumes the post, a normalisation pass over the heap:
+(N1) an arrv whose count is the literal 0 gets `vs = []` (`count0`);
+(N2) a `w`-byte cell at `a` next to an arrv at `a + s` of the same
+`w s` is folded (`add_first`). N1 is VeriFast's auto-open at
+`count == 0`; N2 its auto-close after the recursive call. NOT run before the
+self-call's consume (there the pre wants the suffix at `p + s`, unfolded).
+The tag of the folded arrv is the suffix's.
+
+**D5 One rule or two. SETTLED: one rule** (decisions above). Original text:
+The tail rule is the self-call rule with
+`Post := Q` and a dropped frame, so old invariant loops should verify under
+D1 too, paying one extra produce + consume of Q per back edge (and relying
+on the solver for parameters the pre does not pin, e.g. LoopN's `VM`).
+Spike: a SECOND mode beside the old one, so no existing VC changes. Decide
+after measuring whether to migrate everything and delete the tail mode
+(less complexity) or keep both (O1).
+
+**D6 Soundness (real phases).** No change to `theories/`.
+(a) Concrete executor (`VerifierRel.v`): the same self-call branch
+(`cexec_block`), auto-open/close as ordinary CLem calls with angelic
+arguments; refinement reuses `rexec_block` and the CLem refinement.
+(b) The run soundness (`sound_scfg_loop_vc_myWP2_w`) takes
+`▷ ∀ v, blockSound words v self` and uses it at the self-call; it is
+available because the self-call comes after at least one step (`first`).
+(c) `blockSound_of_loop_vc` passes its Löb IH there; only the exit branch
+remains. That is three proofs in the heavy branch, not "one lemma"; the
+hypothesis is already general enough, which is what keeps it modest.
+
+## Phase S: the spike (symbolic side, light branch only)
+
+Three steps, each checked interactively before the next (Emiel: "read-only
+probe first", then, after the correction below, "Post drops arrays").
+Probes live in `Example/ZZLoopCall.v`, untracked until GO.
+
+- **Step 1: D1 alone.** Verifier.v: the self-call at the head, as a second
+  loop mode (D5). Contracts.v: `cfg_vc_loop_call` (or a mode argument),
+  `loop_post` without the head disjunct. Probe: the loop below with a post
+  that does NOT return the arrays (they stay in the frame and are dropped),
+  and explicit `take_first` ghosts before `lw`/`sw`. It tests the consume of
+  `Pre(ι')` at the head, the produce of `Post(ι')`, and the stop at the exit
+  (O2). Why not a read-only post: ANY post that hands an array back (even
+  "src unchanged") must fold the head cell onto the suffix (`add_first`)
+  AFTER the self-call, and there is no ghost slot there; that fold is D4.
+  Negative control: the guard removed must fail (the take needs `m ≠ 0`).
+- **Step 2: D3.** Auto-open in `step_after_drop`; the step-1 probe without
+  its `take_first` ghosts must stay green.
+- **Step 3: D4.** The stop normalisation (N1 `count0`, N2 fold); the full
+  probe below with the copy post and zero annotations.
+- **Probe loop** (all three steps):
+
+  ```
+  head: beqz a2, exit        ; m == 0 -> exit
+        lw   t0, 0(a1)       ; auto-open src suffix
+        sw   t0, 0(a0)       ; auto-open dst suffix
+        addi a0, a0, 4
+        addi a1, a1, 4
+        addi a2, a2, -1
+        j    head            ; self-call
+  exit:
+  ```
+  Pre: `a0 ↦ d`, `a1 ↦ s`, `a2 ↦ m` (public), `arrv 4 4 "d" [d; m; e1; _]`,
+  `arrv 4 4 "s" [s; m; e2; cs]`. Step-3 post: `arrv "d" [d; m; e1; cs]`,
+  `arrv "s" [s; m; e2; cs]`, ZERO annotations.
+  Step-3 negative controls (each must FAIL): the post claims
+  `dst = rev cs`; the post claims src changed; the guard removed (an access
+  with `m` possibly 0); the program also writes `0(a1)` while the post
+  claims src unchanged.
+- **Regression** (after step 3). Light-branch sentinels with the second
+  mode unused:
+  LoopI, CSL2, Cmovznz4, RsaCcopy, RsaMemcpy (`valid_ml_loop`). Unchanged
+  VCs except D3's scan, so timings should match baseline.
+
+Build: Verifier.v onward on the light branch only (`theories/` untouched;
+smaller than the rebuild draft v1 needed), -j1 under the watchdog.
+
+**GATE S (go/no-go):** (1) the step-3 probe green with zero annotations;
+(2) every negative control fails; (3) its cost recorded (no baseline exists; compare
+with RsaMemcpy's `valid_ml_loop`, 1.35 s warm / 5.1 s cold, which proves
+the same copy relation with the old glue); (4) sentinels within 1.2x
+baseline.
+
+## R1: the one rule, light side (2026-11-09, implemented)
+
+- Verifier.v: `BlkAnnot {blk_fixed; blk_entry; blk_contract}` +
+  `Notation blk_ctx`; `SelfCall Σ0 = {sc_blk; sc_fix : Sub (blk_fixed
+  sc_blk) Σ0}`; `selfBlk c` (entry `[ctx]`). `sexec_block_at b fx`
+  (angelic over `blk_entry` only, `env.cat fx ent`); `sexec_block` = angelic
+  `blk_fixed`, then `sexec_block_at`. `sexec_cfg_addr`'s `loop : bool` is
+  `self : option (SelfCall Σ0)`: the exit test is `is_exit` alone, and at
+  the head (not `first`) `Some sc` fires `sexec_block_at (sc_blk sc) (subst
+  (sc_fix sc) trans)`, then a demonic `np`, then continues (no
+  `blk_code_in`: same table). `self_of_blk b = MkSelfCall b (subst
+  (sub_cat_left (blk_entry b)) sub_wk1)`: the loop VC pins the fixed
+  parameters to its own. `scfg_loop_verification_condition b …`.
+- Contracts.v: `loop_post ex Q` (exit disjunct only), `CFG_VC_loop_triple
+  b …`, `cfg_vc_loop (b : BlkAnnot) a`, `loop_post_interpret` single
+  disjunct; `sub_a_to_an` deleted. Old block verbatim:
+  `.claude/archive/loop-post-head-disjunct-2026-11-09.md`.
+- Examples: every `{| blk_ctx := X ; blk_contract := Y |}` became
+  `selfBlk (Σ := X) (Y)`, every `cfg_vc_loop A` became `cfg_vc_loop
+  (selfBlk A)` (scripted, 30 records, 72 statements, ZZ probes untouched).
+- NOT yet: the heavy branch (VerifierRel `cexec_cfg_addr`/`cexec_block`,
+  Adequacy `blockSound_of_loop_vc`, GenCompose `blkValid_of_loop_contract`
+  and its two literal records). Until R2 the Result files do not build.
+- Light check GREEN (timing log): 4 sentinels within baseline, all 23
+  migrated light loop files compile, negative controls still fail.
+
+## R2: the heavy side -- decision (Emiel 2026-11-09: "Pinned mirror")
+
+The CONCRETE self-call is PINNED too, mirroring the symbolic one: the
+concrete triple has its own valuation `lenv`, so `cexec_cfg_addr` takes
+`self : option {b : BlkAnnot & Valuation (blk_fixed b)}` (computed in
+`cexec_triple_addr` as `inst (sc_fix sc) lenv.[a↦a]`) and its self arm runs
+`cexec_block_at b fx v` (angelic over `blk_entry` only); `cexec_block` =
+angelic `blk_fixed`, then `cexec_block_at`. The self arm is a third angelic
+arm (stop | self | execute), since `is_head` is one-way like `is_exit`.
+Why (vs fully angelic): refinement pairs structurally (one
+`rexec_block_at`, no one-sided angelic-instance lemma), and Adequacy gets
+the self-call address v' = v from `Hpl` because the placement is pinned, so
+no `blk_code_in` check and no light-side change. ASSUMPTION: the placement
+mentions only FIXED parameters -- trivial for `selfBlk` (entry `[ctx]`), a
+premise beside `Hpl` once D3/D4 split blocks exist. The rejected
+alternative (fully angelic concrete) needs a code-in check on the self arm
+(blockSound owns only its span, so containment needs v' = v) or a
+head-address guard.
+
+## Real phases (after GO; each needs Emiel's go-ahead)
+
+- **P1** Settle D5 (one rule or two) on measurements: run LoopI and one RSA
+  loop under the self-call mode as is.
+- **P2** Soundness D6(a)-(c); heavy branch builds again; one Result file.
+- **P3** Migrate: LoopN template and users, RsaMemcpy/Memset/Memmove,
+  RsaCcopy, RsaMontymul / RsaMontymulOuter (delete `rv_chain`).
+- **P4** Delete the CLems that lost their users and their soundness
+  (verbatim to `.claude/archive/`); docs (cfgver-contracts "Arrays" and the
+  LOOP section, cfgver-executor, PLAN-loop-rule pointer, TODOS A/B); merge
+  gate into KatamaranRel.
+
+## Open issues
+
+- **O1** D5: one rule or two (above).
+- **O2 The exit after the self-call.** `sexec_block` resumes at
+  `subst ex ι'`; `is_exit` is syntactic. The exit depends only on the base,
+  which the consume of `Pre(ι')` should unify with `ι`'s; the spike checks
+  it. Fallback: stop directly after producing `Post(ι')`, with the pc
+  equation as an obligation.
+- **O3 Random access** (a header word `a[n-1]`, montymul's `d[len]`):
+  outside D3's suffix-head match. Stays with today's split CLems; draft
+  v1's index-from-address (A2) is the fallback if it turns out common.
+- **O4 N2's fold is a heuristic**: always sound (`add_first` is a lemma),
+  but folding an adjacent cell that belongs elsewhere could make a post
+  fail to match (completeness only). Restricting N2 to cells D3 opened in
+  this run is the fix if it bites.
+- **O5 Which RSA loops are sequential.** Assumed (memcpy family, ccopy,
+  montymul inner loops), NOT checked per loop; check before P3.
+
+## Dropped (draft v1, 2026-11-09)
+
+Mechanism A2: index `i` from `peval (p - a)` divided by the stride, new
+binops `bvnth`/`bvupdate` in `theories/Syntax/BinOps.v`, peval rules for
+`nth`/`update`, arrv with an excluded-index set `xs`. Dropped because the
+non-tail self-call makes every sequential access a suffix-HEAD access, and
+copy relations need no take/drop. Kept as O3's fallback.
+
+## Timing log
+
+| date | phase | wall | notes |
+|---|---|---|---|
+| 2026-11-09 | R1 light | 42.25 s (29.46 s user, 4.73 GB) | make Contracts.vo (Verifier + Tables + Contracts rebuilt) |
+| 2026-11-09 | R1 light | 59.71 s (41.53 s user, 4.71 GB) | make Example/CountdownRec.vo (GenContract, GenSegment, Prelude, CountdownComposed, CountdownRec): valid_cd_rec GREEN under the self-call rule |
+| 2026-11-09 | R1 sentinels | user: CSL2 14.17, LoopI 22.51, Cmovznz4 14.99, RsaCcopy 26.97 s | all within baseline (14.3 / 24.2 / 15.1 / 27.1); CSL1 13.64, LoopN 7.55 s; RsaCcopy Fail control still fails |
+| 2026-11-09 | R1 light rest | user s: Memcpy 14.07, Memset 13.93, Memmove 19.58, SpikeSub 24.52, SpikeSub2 25.74, SpikeSb 13.61, SpikeArrv 15.26, SpikeNest 21.80, LoopD 12.46, D0 13.98, DAng 8.09, G 22.33, K 18.13, M 18.04, Tail 7.78, TailVC 117.21 (7.2 GB) | all 19 migrated light files GREEN (Fail controls still fail); RsaMontymul mmt 15.1 s (15.0), mmq 277.8 s (298.1 baseline), 9.66 GB; Outer valid_mmb 85.3 s (88.5), 6.44 GB |
