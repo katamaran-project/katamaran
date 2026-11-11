@@ -40,6 +40,10 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   "LoopN syntactic-match probe"): the match holds; auto-open is 1.6x slower
   than the written takes on LoopI, undiagnosed. Next: Emiel's call on
   diagnosing that vs starting P3 (memcpy family).
+- **UPDATE (2026-11-11, later still): the 1.6x is RETRACTED** (see the
+  probe section): a measurement artifact (three VCs in one `coqc`, auto
+  first). One VC per process, auto = written (~22.7 s file user each).
+  Next: P3, memcpy family first (needs Emiel's go-ahead).
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -518,6 +522,15 @@ with the two written `take_first`s before instruction 0 DROPPED, the
   (Qed < 3.5 s). About 1.6x, the opposite of RsaCcopy (no_take 5.36 s vs
   7.7 s). Not diagnosed: candidates are the later x take (instr 7 instead of
   before instr 0) and auto-open's per-instruction heap scan.
+- **RETRACTED (2026-11-11): no cost difference.** The three VCs shared one
+  `coqc` process, auto first (rocq-timeout-triage 1c). Re-measured one VC
+  per process (`ZZLoopNTimeAuto.v` / `ZZLoopNTimeWritten.v`, untracked;
+  `vm_compute` / rest of `solve_mb_vc` / `Qed`, user s, two runs each):
+  written 7.36, 7.62 / 4.78, 4.81 / 3.49, 3.51; auto 7.30, 7.47 / 4.83, 5.31
+  / 3.48, 3.44; file 22.5-23.1 s and 5.0 GB both. Written ALONE costs
+  12.1 s (the old auto number); the old 7.69 s was written running SECOND
+  in a warmed process. Neither candidate (late x take, heap scan) costs
+  anything measurable on LoopI.
 - Not tested: offsets other than 0 (montymul's `-4/0/4/8(s8)`), the P3
   suffix form with auto-close's fold.
 
@@ -575,3 +588,4 @@ copy relations need no take/drop. Kept as O3's fallback.
 | 2026-11-10 | D4 sentinels | user: CSL1+CSL2 28.16 (proofs 6.2 / 6.4 s), LoopN 7.79, LoopI 23.11, Cmovznz4 15.12, RsaCcopy 31.34 (ccl 10.2, ccf 3.1), CountdownRec 14.96 s | all GREEN; ZZAutoOpen 17.19 s user, valid_ac_copy 0.26 s |
 | 2026-11-10 | D4 RSA light rest | user s: Memset 14.60 (13.93), Memmove 20.17 (19.58), SpikeSub 24.47 (24.52), SpikeSub2 25.90 (25.74), SpikeSb 13.89 (13.61), SpikeArrv 16.38 (15.26, after the control fix), SpikeNest 31.35 (21.80) | all GREEN; SpikeArrv control replaced (D4 RESULT) |
 | 2026-11-10 | D4 SpikeNest baseline | user: file 32.68 s with D4 / 31.73 s with auto_close stubbed to []; control l.321 9.39 / 7.84 s | D4 costs ~1.5 s there; the 1.44x vs R1 is mostly not D4 |
+| 2026-11-11 | LoopN probe re-measure | user: written vm 7.36/7.62, rest 4.78/4.81, Qed 3.49/3.51; auto vm 7.30/7.47, rest 4.83/5.31, Qed 3.48/3.44 | one VC per coqc; 5.0 GB both; the 1.6x (shared process) retracted |
