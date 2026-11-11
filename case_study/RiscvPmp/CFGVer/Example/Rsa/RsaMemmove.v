@@ -15,11 +15,9 @@
 (* branch.  The post is memcpy's: the destination holds exactly vs.          *)
 (*                                                                           *)
 (* The walk is downward, so both arrays are FLIPPED to stride -1 at entry    *)
-(* (before the beqz, so both paths see the same shapes); the loop is then    *)
-(* memcpy's at stride -1 (seeds by empty_at at the flipped starts, done      *)
-(* grown by add_last), and the exit glue flips back.  The value equation     *)
-(* is vs = rev (done ++ rest), a VARIABLE on the left so that the solver can *)
-(* substitute it at the exit (peval_rev: rev (rev v) ~> v).                  *)
+(* (before the beqz, so both paths see the same shapes) and flipped back at *)
+(* exit (peval_rev: rev (rev v) ~> v).  Since PLAN-arrv-auto P3 the loop is *)
+(* memcpy's ghost-free suffix self-call at stride -1 (no seeds, no glue).   *)
 (*                                                                           *)
 (* Instructions: tools/bearssl/picolibc.sh (memmove.o) +                    *)
 (* tools/bearssl/spike/harness_memmove.s, `ld.lld --relax -Ttext=0`,        *)
@@ -58,73 +56,69 @@ Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd a n.
 Definition t_dec {Σ} (a : Term Σ ty_xlenbits) : Term Σ ty_xlenbits := clem_off a (-1).
 
-(* the source's DONE array: a tag of memmove's own *)
-Definition mv_sd : string := "memmove.sd".
-
 (* ------------------------------------------------------------------------ *)
-(* 1. THE LOOP (backward; arrays at stride -1)                              *)
+(* 1. THE LOOP (backward; arrays at stride -1; PLAN-arrv-auto P3: a non-tail *)
+(*    self-call)                                                            *)
 (* ------------------------------------------------------------------------ *)
-(* Parameters: the flipped arrays' starts S, D (the top bytes) and ends E, F *)
-(* (one below the bottom bytes), the count n, and the SOURCE's value V.     *)
-(* State: cursors p, r one ABOVE the next cell (the body decrements first), *)
-(* c to go, k done.                                                         *)
-Definition mvlCtx : LCtx :=
-  ["q"∷ty_xlenbits; "S"∷ty_xlenbits; "D"∷ty_xlenbits; "E"∷ty_xlenbits;
-   "F"∷ty_xlenbits; "n"∷ty_xlenbits; "V"∷clemv_ty 1].
+(* memcpy's suffix contract at stride -1.  FIXED: the code base q and the   *)
+(* flipped arrays' ends E, F (one below the bottom bytes).  ENTRY: the      *)
+(* cursors p, r one ABOVE the next cell (the body decrements first), the    *)
+(* count c and the two suffix values.  No ghosts: auto-open takes the cell  *)
+(* at p - 1 / r - 1, the back edge calls the loop on the rest, auto-close   *)
+(* folds the two cells back.                                                *)
+Definition mvlF : LCtx := ["q"∷ty_xlenbits; "E"∷ty_xlenbits; "F"∷ty_xlenbits].
+Definition mvlE : LCtx :=
+  ["p"∷ty_xlenbits; "r"∷ty_xlenbits; "c"∷ty_xlenbits;
+   "rest"∷clemv_ty 1; "drest"∷clemv_ty 1].
+Definition mvlCtx : LCtx := mvlF ▻▻ mvlE.
 
-Definition mvl_annot (ts td : string) : list AnnotInstr :=
-  [ AST_AnnotInstr (RTYPE A3 A4 A4 RISCV_ADD)
-  ; AST_AnnotInstr (RTYPE A3 A1 A1 RISCV_ADD)
-  ; {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 (-1) ts) ]
-     ; ai_instr := LOAD (bv.of_Z 0) A1 A5 true BYTE
-     ; ai_ghost_after := [ AnnotCLemma (clem_arrv_add_last 1 (-1) mv_sd) ]; ai_block := None |}
-  ; AST_AnnotInstr (ITYPE (bv.of_Z (-1)) A2 A2 RISCV_ADDI)
-  ; {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 (-1) td) ]
-     ; ai_instr := STORE (bv.of_Z 0) A5 A4 BYTE
-     ; ai_ghost_after := [ AnnotCLemma (clem_arrv_add_last 1 (-1) td) ]; ai_block := None |}
-  ; AST_AnnotInstr (BTYPE (bv.of_Z (-20)) X0 A2 RISCV_BNE) ].
+Definition mvl_pre (ts td : string) : Assertion (mvlCtx ▻ "a"∷ty_xlenbits) :=
+  ( A1 ↦ᵣ term_var "p" ∗ A4 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c"
+    ∗ A3 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1))
+    ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5")
+    ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
+    ∗ clem_nonzero (term_var "c")
+    ∗ clem_arrv_angelic 1 (-1) ts (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
+    ∗ clem_arrv_angelic 1 (-1) td (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "drest") )%asn.
 
-Definition mvl_state {Σ} (ts td : string) (S D E F n c k p r : Term Σ ty_xlenbits)
-    (done rest drest : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 (-1) mv_sd S k (t_dec p) done
-    ∗ clem_arrv_angelic 1 (-1) ts (t_dec p) c E rest
-    ∗ clem_arrv_angelic 1 (-1) td D k (t_dec r) done
-    ∗ clem_arrv_angelic 1 (-1) td (t_dec r) c F drest
-    ∗ A1 ↦ᵣ p ∗ A4 ↦ᵣ r ∗ A2 ↦ᵣ c ∗ A3 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1))
-    ∗ asn.formula (formula_relop bop.eq (term_binop bop.bvadd k c) n) )%asn.
-
-Definition mvl_inv (ts td : string) : Assertion (mvlCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
-    (asn.exist "p" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 1) (asn.exist "rest" (clemv_ty 1)
-    (asn.exist "drest" (clemv_ty 1)
-      ( mvl_state ts td (term_var "S") (term_var "D") (term_var "E") (term_var "F")
-          (term_var "n") (term_var "c") (term_var "k") (term_var "p") (term_var "r")
-          (term_var "done") (term_var "rest") (term_var "drest")
-        ∗ secLeakvar "c" ∗ secLeakvar "p" ∗ secLeakvar "r"
-        ∗ clem_nonzero (term_var "c")
-        ∗ asn.formula (formula_propeq (term_var "V")
-            (term_unop uop.rev (term_binop bop.append (term_var "done") (term_var "rest")))))))))))
-    ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5") )%asn.
-
+(* the source suffix unchanged, the destination suffix holding it *)
 Definition mvl_post (ts td : string) : Assertion (mvlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "k" ty_xlenbits
-    (asn.exist "p" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 1) (asn.exist "rest" (clemv_ty 1)
-    (asn.exist "drest" (clemv_ty 1)
-      ( mvl_state ts td (term_var "S") (term_var "D") (term_var "E") (term_var "F")
-          (term_var "n") (term_val ty_xlenbits bv.zero) (term_var "k") (term_var "p")
-          (term_var "r") (term_var "done") (term_var "rest") (term_var "drest")
-        ∗ asn.formula (formula_propeq (term_var "V")
-            (term_unop uop.rev (term_binop bop.append (term_var "done") (term_var "rest"))))))))))
-    ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5") )%asn.
+  ( clem_arrv_angelic 1 (-1) ts (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
+    ∗ clem_arrv_angelic 1 (-1) td (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "rest")
+    ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
+    ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
+    ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
+    ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
+    ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5") )%asn.
 
 Definition mvlRec (ts td : string) : @CFGVerifierContract mvlCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mvl_instrs 24 16 [] (mvl_inv ts td) (mvl_post ts td).
-Definition mvlBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mvlCtx) (mvlRec ts td).
+  gen_seg_contract (term_var "q") (term_var "q") mvl_instrs 24 16 [] (mvl_pre ts td) (mvl_post ts td).
+Definition mvlBlk (ts td : string) : BlkAnnot :=
+  {| blk_fixed := mvlF; blk_entry := mvlE; blk_contract := mvlRec ts td |}.
 
-Lemma valid_mvl_loop : cfg_vc_loop (selfBlk (mvlRec "vs" "dv")) (mvl_annot "vs" "dv").
+Definition mvl_annot : list AnnotInstr := List.map AST_AnnotInstr mvl_instrs.
+
+Lemma valid_mvl_loop : cfg_vc_loop (mvlBlk "vs" "dv") mvl_annot.
 Proof. Time solve_mb_vc. Qed.
+
+(* NEGATIVE CONTROLS for the ghost-free loop (each must FAIL) *)
+Definition mvl_blk_with (pre : Assertion (mvlCtx ▻ "a"∷ty_xlenbits))
+    (post : Assertion (mvlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : BlkAnnot :=
+  {| blk_fixed := mvlF; blk_entry := mvlE;
+     blk_contract := gen_seg_contract (term_var "q") (term_var "q") mvl_instrs 24 16 [] pre post |}.
+(* (c1) "the destination keeps its old value" is section 3's function-level
+   control: at the loop level its residual x.1 = x sends rv_leaf's
+   `exfalso; bv_lin` after the mod-2^32 cursor bounds (> 7.6 GB in pet). *)
+(* (c2) no `c <> 0`: auto-open's take_first cannot fire *)
+Goal cfg_vc_loop (mvl_blk_with
+  ( A1 ↦ᵣ term_var "p" ∗ A4 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c"
+    ∗ A3 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1))
+    ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5")
+    ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
+    ∗ clem_arrv_angelic 1 (-1) "vs" (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
+    ∗ clem_arrv_angelic 1 (-1) "dv" (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "drest") )%asn
+  (mvl_post "vs" "dv")) mvl_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
 
 (* ------------------------------------------------------------------------ *)
 (* 2. memmove (a), ITS EXIT THE RETURN ADDRESS                              *)
@@ -163,16 +157,15 @@ Definition mvfBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mvfCtx) (mvfRec 
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
-(* Entry, BEFORE the beqz (both paths): flip both arrays to stride -1 and
-   seed the done arrays at the flipped starts.  Exit, before the ret (both
-   paths): memcpy's glue at stride -1, then flip back. *)
+(* Entry, BEFORE the beqz (both paths): flip both arrays to stride -1.
+   Exit, before the ret (both paths): flip them back (peval_rev:
+   rev (rev v) ~> v).  No seeds and no glue: the loop block takes the whole
+   flipped arrays as its suffixes and returns them; on the n = 0 path
+   auto-close's count0 empties both (distinct tags) at the stop. *)
 Definition mvf_entry (ts td : string) : list Annot :=
-  [ cl (clem_arrv_flip 1 1 ts); cl (clem_arrv_flip 1 1 td)
-  ; cl (clem_arrv_empty_at 1 (-1) ts mv_sd); cl (clem_arrv_empty_at 1 (-1) td td) ].
+  [ cl (clem_arrv_flip 1 1 ts); cl (clem_arrv_flip 1 1 td) ].
 Definition mvf_glue (ts td : string) : list Annot :=
-  [ cl (clem_arrv_count0 1 (-1) ts); cl (clem_arrv_join 1 (-1) mv_sd ts ts)
-  ; cl (clem_arrv_empty_elim 1 (-1) td)
-  ; cl (clem_arrv_flip 1 (-1) ts); cl (clem_arrv_flip 1 (-1) td) ].
+  [ cl (clem_arrv_flip 1 (-1) ts); cl (clem_arrv_flip 1 (-1) td) ].
 
 Definition mvf_annot (ts td : string) : list AnnotInstr :=
   List.map (fun '(i, ins) =>

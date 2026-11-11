@@ -559,6 +559,20 @@ with the two written `take_first`s before instruction 0 DROPPED, the
   no `c ≠ 0`; the old section-3 loop control (pre-P3 form) is replaced by
   (c1). `make`: msl 0.42 s, mfs 0.11 s, msf 0.05 s; file 14.35 s user
   (14.60 at D4), 4.70 GB.
+- **RsaMemmove (a): DONE, GREEN.** `mvlBlk` is memcpy's at stride −1:
+  fixed `[q; E; F]` / entry `[p; r; c; rest; drest]`, the arrays based at
+  `t_dec p`, `t_dec r` (cursors one above the cell). The census RISK
+  (cursor `p + a3`, a3 = −1 in a register, vs base `clem_off p (-1)`) did
+  NOT bite: auto-open and auto-close both matched after peval. `mvf` keeps
+  only the two entry flips and the two exit flip-backs; seeds,
+  `count0`/`join`/`empty_elim` glue and the `mv_sd` tag deleted. Controls:
+  loop (c2) no `c ≠ 0` FAILS (0.5 s); the loop-level "destination keeps
+  drest" control is NOT kept: its residual `x.1 = x` sends `rv_leaf`'s
+  `exfalso; bv_lin` after the mod-2^32 cursor bounds and pet died at
+  7.6 GB; section 3's function-level "memmove really copies" control
+  states the same and fails in 1.3 s. `make`: mvl 0.57 s, mvf 1.80 s, mmf
+  0.07 s (mwl/mwf unchanged); file 19.51 s user (20.17 at D4), 4.77 GB.
+  Memmove (b) `mwl` next, as a restructure probe.
 - Deferred to P4 docs (a `Verifier.v` comment edit rebuilds the light
   chain): `Verifier.v` ~1188 ("RsaMemcpy leave those to their posts") and
   ~1320 (the D4 incident, now the pre-P3 form).
