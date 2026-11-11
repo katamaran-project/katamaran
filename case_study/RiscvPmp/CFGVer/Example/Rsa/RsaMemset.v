@@ -10,7 +10,7 @@
 (* The post does NOT name the written value (D5: every BearSSL call passes   *)
 (* c = 0, and callers need lengths and publicness, not the zeros): given a   *)
 (* public c, the destination comes back holding SOME public value.           *)
-(* As in RsaMemcpy.v, the destination's done array shares its tag td.        *)
+(* As in RsaMemcpy.v, the loop is a ghost-free suffix self-call.            *)
 (*                                                                           *)
 (* Instructions: tools/bearssl/picolibc.sh (memset.o) +                     *)
 (* tools/bearssl/spike/harness_memset.s, `ld.lld --relax -Ttext=0`,         *)
@@ -42,53 +42,65 @@ Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd a n.
 
 (* ------------------------------------------------------------------------ *)
-(* 1. THE BYTE LOOP                                                         *)
+(* 1. THE BYTE LOOP (PLAN-arrv-auto P3: a non-tail self-call)                *)
 (* ------------------------------------------------------------------------ *)
-(* Invariant: the destination is DONE ++ (old), done is public, k + c = n.  *)
-(* One step: take the destination's next cell, store c's low byte (public,  *)
-(* since c is), add the cell to the done array.                             *)
-Definition mslCtx : LCtx :=
-  ["q"∷ty_xlenbits; "d"∷ty_xlenbits; "f"∷ty_xlenbits; "n"∷ty_xlenbits; "v"∷ty_xlenbits].
+(* The contract states only the unprocessed SUFFIX.  FIXED: the code base q *)
+(* the destination's end f and the fill value v (A1, never written).  ENTRY:*)
+(* the cursor r, the count c and the suffix's old value.  No ghosts:        *)
+(* auto-open takes the cell at r, the back edge calls the loop on the rest, *)
+(* auto-close folds the stored cell onto the array the call returned.  The  *)
+(* stored byte is v's low byte, public since v is, so the suffix comes back *)
+(* public.  The guard is memset's beqz, outside the loop: c <> 0 is in the  *)
+(* precondition.                                                            *)
+Definition mslF : LCtx := ["q"∷ty_xlenbits; "f"∷ty_xlenbits; "v"∷ty_xlenbits].
+Definition mslE : LCtx := ["r"∷ty_xlenbits; "c"∷ty_xlenbits; "drest"∷clemv_ty 1].
+Definition mslCtx : LCtx := mslF ▻▻ mslE.
 
-Definition msl_annot (td : string) : list AnnotInstr :=
-  [ {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 td) ]
-     ; ai_instr := STORE (bv.of_Z 0) A1 A3 BYTE
-     ; ai_ghost_after := [ AnnotCLemma (clem_arrv_add_last 1 1 td) ]; ai_block := None |}
-  ; AST_AnnotInstr (ITYPE (bv.of_Z (-1)) A2 A2 RISCV_ADDI)
-  ; AST_AnnotInstr (ITYPE (bv.of_Z 1) A3 A3 RISCV_ADDI)
-  ; AST_AnnotInstr (BTYPE (bv.of_Z (-12)) X0 A2 RISCV_BNE) ].
+Definition msl_pre (td : string) : Assertion (mslCtx ▻ "a"∷ty_xlenbits) :=
+  ( A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c" ∗ A1 ↦ᵣ term_var "v"
+    ∗ secLeakvar "r" ∗ secLeakvar "c" ∗ secLeakvar "v"
+    ∗ clem_nonzero (term_var "c")
+    ∗ clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn.
 
-(* the loop state with c bytes to go, k done, cursor r *)
-Definition msl_state {Σ} (td : string) (d f n c k r : Term Σ ty_xlenbits)
-    (done drest : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 td d k r done ∗ clem_arrv_angelic 1 1 td r c f drest
-    ∗ A3 ↦ᵣ r ∗ A2 ↦ᵣ c
-    ∗ asn.formula (formula_relop bop.eq (term_binop bop.bvadd k c) n)
-    ∗ asn.formula (formula_secLeak done) )%asn.
-
-Definition msl_inv (td : string) : Assertion (mslCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 1) (asn.exist "drest" (clemv_ty 1)
-      ( msl_state td (term_var "d") (term_var "f") (term_var "n") (term_var "c")
-          (term_var "k") (term_var "r") (term_var "done") (term_var "drest")
-        ∗ secLeakvar "c" ∗ secLeakvar "r"
-        ∗ clem_nonzero (term_var "c"))))))
-    ∗ A1 ↦ᵣ term_var "v" ∗ secLeakvar "v" )%asn.
-
+(* the suffix holding SOME public value, A1 = v *)
 Definition msl_post (td : string) : Assertion (mslCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "k" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 1) (asn.exist "drest" (clemv_ty 1)
-      (msl_state td (term_var "d") (term_var "f") (term_var "n")
-         (term_val ty_xlenbits bv.zero) (term_var "k") (term_var "r")
-         (term_var "done") (term_var "drest")))))
-    ∗ A1 ↦ᵣ term_var "v" )%asn.
+  ( asn.exist "ds" (clemv_ty 1)
+      (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "ds")
+       ∗ secLeakvar "ds")
+    ∗ A1 ↦ᵣ term_var "v"
+    ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
+    ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3") )%asn.
 
 Definition mslRec (td : string) : @CFGVerifierContract mslCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 12 [] (msl_inv td) (msl_post td).
-Definition mslBlk (td : string) : BlkAnnot := selfBlk (Σ := mslCtx) (mslRec td).
+  gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 12 [] (msl_pre td) (msl_post td).
+Definition mslBlk (td : string) : BlkAnnot :=
+  {| blk_fixed := mslF; blk_entry := mslE; blk_contract := mslRec td |}.
 
-Lemma valid_msl_loop : cfg_vc_loop (selfBlk (mslRec "dv")) (msl_annot "dv").
+Definition msl_annot : list AnnotInstr := List.map AST_AnnotInstr msl_instrs.
+
+Lemma valid_msl_loop : cfg_vc_loop (mslBlk "dv") msl_annot.
 Proof. Time solve_mb_vc. Qed.
+
+(* NEGATIVE CONTROLS for the ghost-free loop (each must FAIL) *)
+Definition msl_blk_with (pre : Assertion (mslCtx ▻ "a"∷ty_xlenbits)) : BlkAnnot :=
+  {| blk_fixed := mslF; blk_entry := mslE;
+     blk_contract := gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 12 []
+                       pre (msl_post "dv") |}.
+(* (c1) a SECRET fill value: the suffix does not come back public *)
+Goal cfg_vc_loop (msl_blk_with
+  ( A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c" ∗ A1 ↦ᵣ term_var "v"
+    ∗ secLeakvar "r" ∗ secLeakvar "c"
+    ∗ clem_nonzero (term_var "c")
+    ∗ clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn)
+  msl_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
+(* (c2) no `c <> 0`: auto-open's take_first cannot fire *)
+Goal cfg_vc_loop (msl_blk_with
+  ( A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c" ∗ A1 ↦ᵣ term_var "v"
+    ∗ secLeakvar "r" ∗ secLeakvar "c" ∗ secLeakvar "v"
+    ∗ clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn)
+  msl_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
 
 (* ------------------------------------------------------------------------ *)
 (* 2. memset, ITS EXIT THE RETURN ADDRESS                                   *)
@@ -124,18 +136,13 @@ Definition mfsRec (td : string) : @CFGVerifierContract mfsCtx :=
     memset_instrs 10 mfs_regs (secLeakvar "r" ∗ mfs_pre td)%asn (mfs_post td).
 Definition mfsBlk (td : string) : BlkAnnot := selfBlk (Σ := mfsCtx) (mfsRec td).
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
-
-(* Entry, after the beqz: the done seed at the destination's start (it is
-   made on the n = 0 path too, see RsaMemcpy.v).  Exit, before the ret (both
-   paths): the destination's emptied remainder goes; what is left is the
-   done array -- or, for n = 0, the seed or the untouched destination, the
-   angelic match picking the public one. *)
+(* No ghosts: the loop block on instruction 2 takes the whole destination
+   as its suffix and returns it public.  On the n = 0 path (beqz taken)
+   auto-close's count0 empties the destination at the stop, and [] is
+   public. *)
 Definition mfs_annot (td : string) : list AnnotInstr :=
   List.map (fun '(i, ins) =>
-              {| ai_ghost_before := if Nat.eqb i 6 then [ cl (clem_arrv_empty_elim 1 1 td) ] else nil
-               ; ai_instr := ins
-               ; ai_ghost_after := if Nat.eqb i 1 then [ cl (clem_arrv_empty_at 1 1 td td) ] else nil
+              {| ai_ghost_before := nil ; ai_instr := ins ; ai_ghost_after := nil
                ; ai_block := if Nat.eqb i 2 then Some (mslBlk td) else None |})
     (List.combine (List.seq 0 (length memset_instrs)) memset_instrs).
 
@@ -187,14 +194,4 @@ Proof. Time solve_mb_vc. Qed.
 Goal cfg_vc (msfRec false) msf_annot.
 Proof. Fail solve_mb_vc. Abort.
 
-(* the loop really needs c public: without secLeak v the done array is not *)
-Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") msl_instrs 16 12 []
-    ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits (asn.exist "r" ty_xlenbits
-      (asn.exist "done" (clemv_ty 1) (asn.exist "drest" (clemv_ty 1)
-        ( msl_state "dv" (term_var "d") (term_var "f") (term_var "n") (term_var "c")
-            (term_var "k") (term_var "r") (term_var "done") (term_var "drest")
-          ∗ secLeakvar "c" ∗ secLeakvar "r"
-          ∗ clem_nonzero (term_var "c"))))))
-      ∗ A1 ↦ᵣ term_var "v" )%asn
-    (msl_post "dv"))) (msl_annot "dv").
-Proof. Fail solve_mb_vc. Abort.
+(* the loop with a secret fill value: section 1, control (c1) *)

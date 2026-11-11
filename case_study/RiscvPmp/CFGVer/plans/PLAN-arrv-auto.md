@@ -547,6 +547,18 @@ with the two written `take_first`s before instruction 0 DROPPED, the
   Controls (in the file, all FAIL): (c1) destination keeps `drest`; (c2)
   source claimed `drest`; (c3) no `c ≠ 0`. `make`: ml 0.57 s, mf 0.14 s,
   mcf 0.06 s; file 17.01 s user (14.77 at D3, +3 control VCs), 4.72 GB.
+- **RsaMemset: DONE, GREEN.** `mslBlk` fixed `[q; f; v]` (v, the fill
+  value in A1, is never written) / entry `[r; c; drest]`; post
+  `∃ ds. arrv td r c f ds ∗ secLeak ds ∗ A1 ↦ v`. ZERO ghosts in the loop
+  and in `mfs` (`empty_at` seed, `empty_elim` exit, the done-array
+  `msl_state` deleted). The feared census risk did NOT bite: after the fold
+  the consume's `secLeak (b :: ds)` splits, b being `bvtake 8 v`, public.
+  Controls (all FAIL): (c1) no `secLeak v` -- residual exactly
+  `secLeak (bvtake 8 v)`; rocq-mcp reports `Timeout!` (its per-command cap,
+  `rv_leaf`'s `bv_lin` slow to fail), `coqc` fails it in finite time; (c2)
+  no `c ≠ 0`; the old section-3 loop control (pre-P3 form) is replaced by
+  (c1). `make`: msl 0.42 s, mfs 0.11 s, msf 0.05 s; file 14.35 s user
+  (14.60 at D4), 4.70 GB.
 - Deferred to P4 docs (a `Verifier.v` comment edit rebuilds the light
   chain): `Verifier.v` ~1188 ("RsaMemcpy leave those to their posts") and
   ~1320 (the D4 incident, now the pre-P3 form).

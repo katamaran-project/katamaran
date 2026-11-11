@@ -83,10 +83,11 @@ re-split into `secLeak x`, `secLeak r`. The solver also decomposes
 
 When to use which:
 - **`empty_at` instead of `empty`** when the seed is also made on a path that
-  SKIPS the loop (memset's `beqz n, ret`). There `empty`'s address is never
-  pinned and a later `join`'s plain match fails (`Example/Rsa/RsaMemset.v`).
-  A loop in the self-call SUFFIX form needs no seeds (RsaMemcpy since
-  PLAN-arrv-auto P3: no ghosts at all).
+  SKIPS the loop (a `beqz n, ret` guard). There `empty`'s address is never
+  pinned and a later `join`'s plain match fails (`Example/Rsa/RsaMemmove.v`,
+  `RsaCcopy.v`, until PLAN-arrv-auto P3 migrates them). A loop in the
+  self-call SUFFIX form needs no seeds (RsaMemcpy, RsaMemset since P3: no
+  ghosts at all).
 - **`count0` before a retagging `join`**: memmove's exit glue empties
   the source remainder this way.
 - **Back from bytes to a word header:** `empty_at` at the array start,
