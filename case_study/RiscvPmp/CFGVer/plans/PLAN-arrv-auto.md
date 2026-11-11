@@ -572,7 +572,24 @@ with the two written `take_first`s before instruction 0 DROPPED, the
   7.6 GB; section 3's function-level "memmove really copies" control
   states the same and fails in 1.3 s. `make`: mvl 0.57 s, mvf 1.80 s, mmf
   0.07 s (mwl/mwf unchanged); file 19.51 s user (20.17 at D4), 4.77 GB.
-  Memmove (b) `mwl` next, as a restructure probe.
+- **RsaMemmove (b) `mwl`: LEFT AS IS** (Emiel: "Leave mwl as is"; nothing
+  built, no probe). It stays in the `selfBlk` invariant form (window
+  ghosts `take_last`/`add_last`/`take_first`; `mwf` keeps `empty_at`,
+  `flip`, `empty_elim`), so those CLems keep a user through P4. Why the
+  suffix form does not fit as is (worked on paper):
+  - With the window `tg` and the destination `td` as two arrays, the
+    recursive trip needs a CROSS-TAG fold (the cell at p+3 is opened from
+    `tg`, the callee's array at p+2 is `td`). The LAST trip also needs auto-close
+    to CREATE `td` from a bare cell (no `td` array exists yet). That is
+    two `auto_close` extensions (Emiel first chose "Extend auto-close",
+    then, once told it meant two, "Leave mwl as is").
+  - The no-executor-change alternative, which was NOT taken: tag the window
+    `td`, so window and destination form ONE `td` array (stride −1, c+4
+    bytes from p+3 down). Every trip then folds with today's auto-close
+    and one written `add_last`. The cost is two retag `join`s in the
+    `mwf` glue: M→`td` at entry, and at exit flip, `split 4`, then the
+    low 4 bytes→`tg`, an angelic match between two same-shape `td` halves.
+  Next: RsaCcopy (full suffix contract).
 - Deferred to P4 docs (a `Verifier.v` comment edit rebuilds the light
   chain): `Verifier.v` ~1188 ("RsaMemcpy leave those to their posts") and
   ~1320 (the D4 incident, now the pre-P3 form).
