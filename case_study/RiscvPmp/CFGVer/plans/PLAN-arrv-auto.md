@@ -31,6 +31,10 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   The RSA light files are checked (D4 RESULT). Next: D6a design discussion.
 - **UPDATE (2026-11-11): D6a DONE, heavy side GREEN** (see "D6a RESULT").
   Next: P3 migration (needs Emiel's go-ahead), then P4.
+- **UPDATE (2026-11-11, later): O5 checked** (see "P3 census"), P3 design
+  decisions recorded there. Next: the syntactic-match probe on one LoopN
+  instance, then P3 in the order memcpy family -> ccopy -> LoopN ->
+  montymul (mixed) -> rv_chain; memmove (b) restructure as a probe.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -464,6 +468,33 @@ The concrete mirror of D3 (`sexec_before`'s auto-open) and D4 (`auto_close`).
 - **Not re-checked:** the other Result files (merge gate), the Montymul
   family (P3).
 
+## P3 census: O5 checked (2026-11-11, read-only)
+
+Emiel: "Read-only check first"; then "Try a restructure" (memmove (b)),
+"Mixed contract" (montymul d), "Full suffix contract" (ccopy).
+
+"New form" = the contract states only the unprocessed SUFFIX (split
+fixed/entry), auto-open takes the cursor cell, auto-close folds it back
+onto the callee's returned suffix. `fold_into` (Verifier.v) matches width,
+stride AND TAG; `chunk_arrv_at` matches width and a SYNTACTIC base (after
+peval), any stride.
+
+| loop | sequential | new form | notes |
+|---|---|---|---|
+| Memcpy `ml` (+`mf`) | yes | fits | = ZZAutoOpen's copy loop; `mf` glue (empty_at, join, count0, empty_elim) goes |
+| Memset `msl` (+`mfs`) | yes | fits | RISK: post `secLeak ds`; after the fold the consume needs `secLeak (b :: ds)` |
+| Memmove (a) `mvl` (+`mvf`) | yes, stride -1 after the entry flip | fits | RISK: cursor `p + a3` (a3 = -1 in a register) vs base `clem_off p (-1)`, syntactic after peval |
+| Memmove (b) `mwl` | NO: FIFO window | not as is | written cell opened from `tg`, belongs to `td` (tag mismatch, no fold); source read is `take_last`. Emiel: try a restructure (probe) |
+| Ccopy `ccl` (+`ccf`) | yes | fits | header split stays, over entry phase k = 0..4. Emiel: FULL suffix contract (drop `cc_sd`, add_lasts, takes) |
+| LoopN I/K/M, RsaSpikeSub; callers Tail, SpikeSub, SpikeNest | yes, lockstep | fits (tag in = tag out) | drops `VM = rev dM ++ rM` and callers' empty/flip/join/drop. RISK: `End - 4c + off` must match the register value syntactically (written takes match angelically today) |
+| D0, CSL1 | yes | fits | small |
+| Montymul mmq/mmt `y`, `m` | yes, read-only | fits | 4-unrolled `-4/0/4/8(s8)`: same syntactic-offset RISK |
+| Montymul mmq/mmt `d` | NO: in-place shift through a 1-word window | mixed | Emiel "Mixed contract": `d` keeps its window ghosts; `dd` becomes an ENTRY parameter threaded through pre/post (no fold after the call). No executor change |
+| Outer `mmb` | n/a: fixed positions / computed indices | explicit (O3) | `rv_chain` exists only for the inner loops' VY/VM done/rest split: goes with y/m |
+
+Shared risk first: auto-open's syntactic base match vs today's angelic
+match. Probe it on ONE LoopN instance before any rewrite.
+
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
 - **P1** Settle D5 (one rule or two) on measurements: run LoopI and one RSA
@@ -491,7 +522,7 @@ The concrete mirror of D3 (`sexec_before`'s auto-open) and D4 (`auto_close`).
   but folding an adjacent cell that belongs elsewhere could make a post
   fail to match (completeness only). Restricting N2 to cells D3 opened in
   this run is the fix if it bites.
-- **O5 Which RSA loops are sequential.** Assumed (memcpy family, ccopy,
+- **O5 (CHECKED 2026-11-11, "P3 census") Which RSA loops are sequential.** Assumed (memcpy family, ccopy,
   montymul inner loops), NOT checked per loop; check before P3.
 
 ## Dropped (draft v1, 2026-11-09)
