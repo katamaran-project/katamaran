@@ -36,6 +36,10 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   there. WAITING on Emiel's go-ahead for the probe. Next: the syntactic-match probe on one LoopN
   instance, then P3 in the order memcpy family -> ccopy -> LoopN ->
   montymul (mixed) -> rv_chain; memmove (b) restructure as a probe.
+- **UPDATE (2026-11-11, later): LoopN syntactic-match probe GREEN** (see
+  "LoopN syntactic-match probe"): the match holds; auto-open is 1.6x slower
+  than the written takes on LoopI, undiagnosed. Next: Emiel's call on
+  diagnosing that vs starting P3 (memcpy family).
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -495,6 +499,27 @@ peval), any stride.
 
 Shared risk first: auto-open's syntactic base match vs today's angelic
 match. Probe it on ONE LoopN instance before any rewrite.
+
+## LoopN syntactic-match probe (2026-11-11): GREEN, but 1.6x slower
+
+Emiel: go-ahead for the probe. `Example/Muladd/ZZLoopNAutoOpen.v`
+(untracked): LoopI's contract UNCHANGED (old done-array form), annotation
+with the two written `take_first`s before instruction 0 DROPPED, the
+`add_first`s after the store kept.
+
+- `valid_in_auto` PASSES. With no cell and no written take, the loads of m
+  (A7, instr 0) and x (A1, instr 7) can only go through auto-open, so
+  `peval (ln_back e n 0 + sext 0)` (register) and `peval (ln_back e n 0)`
+  (arrv base) agree syntactically. The census RISK "`End - 4c + off` must
+  match the register value" does not bite on LoopN (both sides are the same
+  `ln_back` term; offset 0).
+- Control (no ghosts at all) FAILS (5.20 s): the probe is not vacuous.
+- Cost, one file run: auto 12.35 s + Qed 3.55 s; written takes 7.69 s
+  (Qed < 3.5 s). About 1.6x, the opposite of RsaCcopy (no_take 5.36 s vs
+  7.7 s). Not diagnosed: candidates are the later x take (instr 7 instead of
+  before instr 0) and auto-open's per-instruction heap scan.
+- Not tested: offsets other than 0 (montymul's `-4/0/4/8(s8)`), the P3
+  suffix form with auto-close's fold.
 
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
