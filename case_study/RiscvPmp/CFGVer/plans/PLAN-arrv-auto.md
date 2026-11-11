@@ -31,8 +31,9 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   The RSA light files are checked (D4 RESULT). Next: D6a design discussion.
 - **UPDATE (2026-11-11): D6a DONE, heavy side GREEN** (see "D6a RESULT").
   Next: P3 migration (needs Emiel's go-ahead), then P4.
-- **UPDATE (2026-11-11, later): O5 checked** (see "P3 census"), P3 design
-  decisions recorded there. Next: the syntactic-match probe on one LoopN
+- **UPDATE (2026-11-11, later): O5 checked** (ed85beed; read-only, nothing
+  built, no new ZZ probe; see "P3 census"), P3 design decisions recorded
+  there. WAITING on Emiel's go-ahead for the probe. Next: the syntactic-match probe on one LoopN
   instance, then P3 in the order memcpy family -> ccopy -> LoopN ->
   montymul (mixed) -> rv_chain; memmove (b) restructure as a probe.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
