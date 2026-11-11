@@ -142,8 +142,9 @@ nothing. Three tiers of intervention now exist, and only the last two work:
   **Channel caveat (verified 2026-11-11):** plain stdout from a PostToolUse hook
   is logged as `hook_success` and shown only in the transcript view; it does NOT
   reach the model. Only `{"hookSpecificOutput":{"hookEventName":"PostToolUse",
-  "additionalContext":…}}` does (as `skill-nudge.sh` does for PreToolUse). As of
-  that date `rocq-error-injector.sh` still prints plain stdout.
+  "additionalContext":…}}` does (as `skill-nudge.sh` does for PreToolUse).
+  `rocq-error-injector.sh` printed plain stdout until 2026-11-11, so none of its
+  pointers had reached the model before then; it now emits the JSON form.
 - **inject, workflow** — `.claude/hooks/fresh-session-nudge.sh` (PostToolUse
   Bash, 2026-11-11): when `git commit` (as a command word) leaves a HEAD whose
   subject starts `WIP (LLM): PLAN-` and that is under 120 s old, it injects the
