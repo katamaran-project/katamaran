@@ -412,6 +412,30 @@ branch".
   concrete mirror of `sexec_before` and `auto_close`, with `os` in the
   `Factors` carrier).
 
+## D6a design (2026-11-11): Emiel "Angelic ghost list", "Only when self = Some"
+
+The concrete mirror of D3 (`sexec_before`'s auto-open) and D4 (`auto_close`).
+
+- **Why not a literal mirror:** `cexec_cfg_addr` (VerifierRel.v:371) has no
+  syntactic heap, so it cannot recompute what auto-open/auto-close chose.
+- **Concrete side:** where the symbolic side runs auto ghosts, the concrete
+  side chooses ANGELICALLY a ghost list `gs : list Annot` and runs
+  `cexec_ghosts gs` (VerifierRel.v:239). CHeapSpec's `angelic` ranges over
+  RelVal only, so this needs a local `fun Φ h => ∃ gs, cexec_ghosts gs Φ h`.
+  - before each instruction: in place of the auto-open part of `sexec_before`;
+  - stop arm: `cauto_close self ;; pure apc`, the choice offered ONLY when
+    `self = Some _` (top-level runs unchanged).
+- **Refinement:** the emitted CLems carry only nat/Z/string arguments, i.e. a
+  closed value, so the concrete angelic is instantiated with exactly the list
+  the symbolic side emitted.
+- **The opened list `os`** stays symbolic-only: the concrete side needs none.
+  It holds terms persisted by `drop_dead`, so `dcarrier` (VerifierRel.v:1122)
+  grows from 6 to 7 components.
+- **Adequacy:** `sound_cexec_ghosts` already covers any list; the new
+  existential is eliminated by taking its witness.
+- Develop the refinement step in a ZZ probe first (cfgver-ghosts: pet
+  cannot open VerifierRel.v).
+
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
 - **P1** Settle D5 (one rule or two) on measurements: run LoopI and one RSA
