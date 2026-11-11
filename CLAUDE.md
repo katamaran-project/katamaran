@@ -18,7 +18,8 @@ programs. Active development: `case_study/RiscvPmp/CFGVer/`. Commits tagged
 - Tier-1 skills that fire on their own: `cfgver-solve-vc`, `secret-data-walls`,
   `leakage-model-change`, `gmap-pitfalls`, `rocq-timeout-triage` (→
   `rocq-compile-oom`, `cfgver-scaling-diagnostics`), `phase-check`,
-  `branch-workflow`.
+  `branch-workflow`. `fresh-session` (name-only) is injected after a PLAN
+  phase commit.
 - Skills do not load reliably by description; hooks force the important ones
   (a denial names the skill to load — load it, do not work around it).
 

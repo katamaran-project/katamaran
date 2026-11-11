@@ -139,6 +139,19 @@ nothing. Three tiers of intervention now exist, and only the last two work:
   mechanism available**, because it needs no cooperation — the content arrives
   whether or not anyone thinks to ask. Prefer it for symptom-keyed skills, where
   the symptom is a deterministic string rather than a prose match.
+  **Channel caveat (verified 2026-11-11):** plain stdout from a PostToolUse hook
+  is logged as `hook_success` and shown only in the transcript view; it does NOT
+  reach the model. Only `{"hookSpecificOutput":{"hookEventName":"PostToolUse",
+  "additionalContext":…}}` does (as `skill-nudge.sh` does for PreToolUse). As of
+  that date `rocq-error-injector.sh` still prints plain stdout.
+- **inject, workflow** — `.claude/hooks/fresh-session-nudge.sh` (PostToolUse
+  Bash, 2026-11-11): when `git commit` (as a command word) leaves a HEAD whose
+  subject starts `WIP (LLM): PLAN-` and that is under 120 s old, it injects the
+  name-only **fresh-session** skill: write the handoff (PLAN, memory, uncommitted
+  files, ZZ probes, background jobs), then ask Emiel to `/clear`. It asks git
+  rather than reading the output, because every commit here is `-q`. It is
+  silent in subagents. Override: `CLAUDE_FRESH_NUDGE_OFF=1`. Test suite:
+  `fresh-session-nudge.test.sh` (19 cases).
 
 **Consequence for authoring: a new skill needs a GATE decided at the same time
 as its content.** When `skill-creator` drafts one, finish the job by answering
