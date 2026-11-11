@@ -534,6 +534,23 @@ with the two written `take_first`s before instruction 0 DROPPED, the
 - Not tested: offsets other than 0 (montymul's `-4/0/4/8(s8)`), the P3
   suffix form with auto-close's fold.
 
+## P3 RESULT (2026-11-11, in progress; Emiel: "Just continue with P3 from here")
+
+- **RsaMemcpy: DONE, GREEN.** `mlBlk` is split fixed `[q; e; f]` / entry
+  `[p; r; c; rest; drest]`; the pre states the two suffixes and `c ≠ 0`
+  (do-while: the guard is memcpy's `beqz`), the post the source suffix
+  unchanged and the destination suffix holding `rest`. ZERO ghosts in the
+  loop and in `mf` (seeds, `count0`/`join`/`empty_elim` glue and the
+  `mc_sd` tag deleted). The do-while's last trip (`c - 1 = 0`, not a
+  literal count) did NOT need a count0: it passed as is. On `mf`'s n = 0
+  path auto-close's group-1 `count0` empties both (distinct tags) arrays.
+  Controls (in the file, all FAIL): (c1) destination keeps `drest`; (c2)
+  source claimed `drest`; (c3) no `c ≠ 0`. `make`: ml 0.57 s, mf 0.14 s,
+  mcf 0.06 s; file 17.01 s user (14.77 at D3, +3 control VCs), 4.72 GB.
+- Deferred to P4 docs (a `Verifier.v` comment edit rebuilds the light
+  chain): `Verifier.v` ~1188 ("RsaMemcpy leave those to their posts") and
+  ~1320 (the D4 incident, now the pre-P3 form).
+
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
 - **P1** Settle D5 (one rule or two) on measurements: run LoopI and one RSA

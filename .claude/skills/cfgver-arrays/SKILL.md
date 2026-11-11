@@ -83,9 +83,11 @@ re-split into `secLeak x`, `secLeak r`. The solver also decomposes
 
 When to use which:
 - **`empty_at` instead of `empty`** when the seed is also made on a path that
-  SKIPS the loop (memcpy's `beqz n, ret`). There `empty`'s address is never
-  pinned and a later `join`'s plain match fails (`Example/Rsa/RsaMemcpy.v`).
-- **`count0` before a retagging `join`**: memcpy/memmove's exit glue empties
+  SKIPS the loop (memset's `beqz n, ret`). There `empty`'s address is never
+  pinned and a later `join`'s plain match fails (`Example/Rsa/RsaMemset.v`).
+  A loop in the self-call SUFFIX form needs no seeds (RsaMemcpy since
+  PLAN-arrv-auto P3: no ghosts at all).
+- **`count0` before a retagging `join`**: memmove's exit glue empties
   the source remainder this way.
 - **Back from bytes to a word header:** `empty_at` at the array start,
   `take_first` ×4, `add_last` ×4, `word_of_bytes1`, then `join` with the limbs
@@ -135,8 +137,8 @@ Ghosts written by hand are not folded.
 - **Never let auto ghosts branch.** A `count0` on one of two same-tag
   arrays opens an angelic disjunction. A `vs = []` assumed inside it cannot
   be substituted into an equation assumed before it, which strands a true
-  leaf that `rv_leaf` cannot close (RsaMemcpy `valid_ml_loop`, "D4
-  RESULT").
+  leaf that `rv_leaf` cannot close (RsaMemcpy `valid_ml_loop` in its
+  pre-P3 done-array form, "D4 RESULT").
 
 ## Loops over arrays
 
