@@ -29,6 +29,8 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   GATE S with Emiel, then D6a (heavy mirror of D3 + D4 together).
 - **UPDATE (2026-11-10, GATE S): GO** (Emiel "GO, check RSA files first").
   The RSA light files are checked (D4 RESULT). Next: D6a design discussion.
+- **UPDATE (2026-11-11): D6a DONE, heavy side GREEN** (see "D6a RESULT").
+  Next: P3 migration (needs Emiel's go-ahead), then P4.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -408,9 +410,8 @@ branch".
   "Measure baseline") puts D4's share at +1.5 s on the slow control at line
   321 (7.84 -> 9.39 s; file 31.73 -> 32.68 s user): the rest of the gap is
   NOT D4's (stale R1 number, or D3). Montymul/Outer stay for P3.
-- **Not built:** Montymul/Outer (P3). The heavy side is still red (D6a: the
-  concrete mirror of `sexec_before` and `auto_close`, with `os` in the
-  `Factors` carrier).
+- **Not built:** Montymul/Outer (P3). The heavy side was red until D6a
+  (now GREEN, "D6a RESULT").
 
 ## D6a design (2026-11-11): Emiel "Angelic ghost list", "Only when self = Some"
 
@@ -435,6 +436,33 @@ The concrete mirror of D3 (`sexec_before`'s auto-open) and D4 (`auto_close`).
   existential is eliminated by taking its witness.
 - Develop the refinement step in a ZZ probe first (cfgver-ghosts: pet
   cannot open VerifierRel.v).
+
+## D6a RESULT (2026-11-11): heavy side GREEN
+
+- **Shallow (`VerifierRel.v`):** `cauto_ghosts := fun Φ h => ∃ gs,
+  cexec_ghosts gs Φ h`; `cexec_before ai := cexec_ghosts (ai_ghost_before
+  ai) ;; cauto_ghosts`; `cauto_close self` = `cauto_ghosts` on `Some`,
+  `pure tt` on `None`; stop arm `cauto_close self ;; pure apc`. Monotonicity
+  instances for all three.
+- **Refinement:** `rauto_open`, `rauto_close`, `rexec_before` (developed in
+  `Example/ZZD6aRefineProbe.v`); the angelic `gs` is instantiated with the
+  list the symbolic side computed. `os` joins the drop carrier
+  (`dcarrier`/`dcarrier5`: 7 / 6 components, `OpenedC`, `wb_opened`,
+  `zz_persist_opened_subst`); it enters the loop-carried `Factors` premise
+  only through `factors_widen5` (one more `factors_pair_l`), so `dbundle3`
+  is unchanged. `rexF0`/`rexFS`/`rexec_cfg_addr` quantify `os`; the stop case
+  splits on `self` (`Some`: `rauto_close`, then the old tail at the
+  persisted pc).
+- **Adequacy (`Adequacy.v`):** `sound_cauto_ghosts` (take the witness),
+  `sound_cexec_before`, `sound_cauto_close`; used at the before-step and in
+  the stop arm of `sound_exec_cfg_addr_myWP2`. Gotcha: their `Φ`/`h` are
+  inferable from the hypothesis and so implicit; call them with `@`.
+- **Builds (make, -j1):** VerifierRel 113 s user / 7.6 GB; Adequacy 59 s /
+  7.5 GB; TablesRel → Validity → GenCompose → EndToEnd → CountdownRec(Result)
+  127 s / 7.5 GB; GenProg → MuladdParamLoopN → RsaSpikeSub(Result) 69 s /
+  7.4 GB. All green first time except one arity slip in Adequacy.
+- **Not re-checked:** the other Result files (merge gate), the Montymul
+  family (P3).
 
 ## Real phases (after GO; each needs Emiel's go-ahead)
 

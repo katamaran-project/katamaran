@@ -1431,6 +1431,39 @@ Section AdequacyTools.
           iApply (IH _ _ Hrest with "Hh'").
     Qed.
 
+    (* D6a (PLAN-arrv-auto): the AUTOMATIC ghosts.  The concrete mirror of
+       auto_open / auto_close is ANGELIC over a ghost list (cauto_ghosts :=
+       ∃ gs, cexec_ghosts gs), so its soundness is sound_cexec_ghosts at the
+       chosen list -- the symbolic side's computed list never appears here. *)
+    Lemma sound_cauto_ghosts :
+      forall (Φ : unit -> SCHeap -> Prop) (h : SCHeap),
+        cauto_ghosts Φ h ->
+        interpret_scheap h ⊢ ∃ h' : SCHeap, interpret_scheap h' ∧ ⌜Φ tt h'⌝.
+    Proof. intros Φ h [gs Hgs]. exact (sound_cexec_ghosts gs Φ h Hgs). Qed.
+
+    (* The before-step: the annotated ghosts, then auto-open. *)
+    Lemma sound_cexec_before (ai : AnnotInstr) :
+      forall (Φ : unit -> SCHeap -> Prop) (h : SCHeap),
+        cexec_before ai Φ h ->
+        interpret_scheap h ⊢ ∃ h' : SCHeap, interpret_scheap h' ∧ ⌜Φ tt h'⌝.
+    Proof.
+      intros Φ h Hexec. unfold cexec_before, bind, CHeapSpec.bind in Hexec.
+      iIntros "Hh".
+      iDestruct (sound_cexec_ghosts _ _ _ Hexec with "Hh") as (h1) "[Hh %Hexec1]".
+      iApply (@sound_cauto_ghosts _ _ Hexec1 with "Hh").
+    Qed.
+
+    (* The stop arm's fold-back: auto-close in a loop VC, nothing otherwise. *)
+    Lemma sound_cauto_close (self : CSelf) :
+      forall (Φ : unit -> SCHeap -> Prop) (h : SCHeap),
+        cauto_close self Φ h ->
+        interpret_scheap h ⊢ ∃ h' : SCHeap, interpret_scheap h' ∧ ⌜Φ tt h'⌝.
+    Proof.
+      destruct self as [sc|]; cbn [cauto_close].
+      - exact (@sound_cauto_ghosts).
+      - intros Φ h Hexec. iIntros "Hh". iExists h. iFrame. iPureIntro. exact Hexec.
+    Qed.
+
     (* ================================================================ *)
     (* BLOCK SOUNDNESS -- the Iris-level premise the block hook needs.    *)
     (*                                                                   *)
@@ -1734,11 +1767,15 @@ Section AdequacyTools.
           cbn [CHeapSpec.angelic_binary] in Hexec.
           destruct Hexec as [Hexit | [Hselfarm | Hexec]].
           * destruct (negb first && exit_hit cexit v) eqn:Hstop.
-            -- cbn [CHeapSpec.pure] in Hexit.
+            -- unfold bind, CHeapSpec.bind in Hexit.
                (* a stop is never the entry step *)
                apply andb_prop in Hstop as [Hfirst Hexit_eq].
                apply negb_true_iff in Hfirst; subst first.
                iIntros "(#Hbs & _ & Hh & Hpc & Hnpc & Hinstrs) Hk".
+               (* D6a: a loop VC folds its opened cells back first. *)
+               iDestruct (@sound_cauto_close _ _ _ Hexit with "Hh") as (h1) "[Hh %Hexit1]".
+               clear Hexit. rename Hexit1 into Hexit.
+               cbn [CHeapSpec.pure] in Hexit.
                iApply exitCondImpliesMyWP2_loop.
                iApply ("Hk" $! (SyncVal v)).
                iSplit. { iPureIntro. exists v. split; [reflexivity|exact Hexit_eq]. }
@@ -1840,7 +1877,7 @@ Section AdequacyTools.
                   back a NEW heap h1 together with the residual execution on
                   it.  Same role chunk_gc's cgc_binds_heap_fwd plays two lines
                   up, just no longer free. *)
-               iDestruct (sound_cexec_ghosts _ _ _ Hexec with "Hh") as (h1) "[Hh %Hexec1]".
+               iDestruct (@sound_cexec_before _ _ _ Hexec with "Hh") as (h1) "[Hh %Hexec1]".
                clear Hexec.
                (* ptsto_instrs_lookup works on the PROJECTED (AST) map, so the
                   lookup fact has to be projected too: lookup_fmap turns

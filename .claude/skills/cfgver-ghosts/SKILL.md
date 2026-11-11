@@ -40,9 +40,25 @@ strip : list AnnotInstr -> list AST := map ai_instr
 `sexec_ghost a {w : World} : SHeapSpec Unit w` is an ordinary action, bound in
 `step_after_drop` as `sexec_before ai ;; sexec_instruction ;; ghosts_after`,
 where `sexec_before ai := sexec_ghosts (ai_ghost_before ai) ;; auto_open
-(ai_instr ai)` (PLAN-arrv-auto D3, 2026-11-10; symbolic side only, the
-concrete mirror is D6a). `auto_open` adds a `take_first` before a
-LOAD/STORE (cfgver-arrays, "Auto-open").
+(ai_instr ai)` (PLAN-arrv-auto D3, 2026-11-10). `auto_open` adds a
+`take_first` before a LOAD/STORE (cfgver-arrays, "Auto-open").
+
+**Concrete mirror of the AUTOMATIC ghosts** (D6a, 2026-11-11). It is not
+literal, because the concrete side has no syntactic heap to recompute the
+choice from:
+
+- `VerifierRel.cauto_ghosts := fun Φ h => ∃ gs, cexec_ghosts gs Φ h` is an
+  ANGELIC ghost list.
+- `cexec_before ai` runs the annotated ghosts, then `cauto_ghosts`.
+- `cauto_close self` runs `cauto_ghosts` for `Some`, and nothing for `None`.
+
+Refinement (`rauto_open`/`rauto_close`/`rexec_before`) instantiates `gs` with
+the list the symbolic side emitted. That is possible because every emitted CLem
+is a closed value.
+
+Soundness: `Adequacy.sound_cauto_ghosts` takes the witness. Call it, and
+`sound_cexec_before`/`sound_cauto_close`, with `@`, because `Φ`/`h` are
+implicit.
 Ghosts run AFTER `chunk_gc`, so a debug break dumps the post-GC heap.
 
 | `Annot` | symbolic | concrete | soundness |
