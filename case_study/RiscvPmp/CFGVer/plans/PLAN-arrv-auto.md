@@ -44,6 +44,14 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   probe section): a measurement artifact (three VCs in one `coqc`, auto
   first). One VC per process, auto = written (~22.7 s file user each).
   Next: P3, memcpy family first (needs Emiel's go-ahead).
+- **UPDATE (2026-11-12): P3 RsaCcopy loop GREEN at ~2x cost** (222fd786,
+  see the P3 progress entry). NEXT: solver work M1-M4 in `Solver.v`, its
+  design and steps in PLAN-bv-arith-solver "REVISION 2026-11-12" (load
+  core-solver + rocq-implementation first). Then finish ccopy (controls,
+  Gate, GateResult), then LoopN -> montymul (mixed) -> rv_chain -> P4.
+  New probe `Example/Rsa/ZZCclShapes.v` (untracked): dumps the 25
+  undecided bv formulas of `valid_ccl_loop` and a node census; reuse it to
+  unit-test M1-M4 after Solver.vo is rebuilt.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -590,6 +598,21 @@ with the two written `take_first`s before instruction 0 DROPPED, the
     `mwf` glue: M→`td` at entry, and at exit flip, `split 4`, then the
     low 4 bytes→`tg`, an angelic match between two same-shape `td` halves.
   Next: RsaCcopy (full suffix contract).
+- **RsaCcopy loop: suffix form GREEN, committed 222fd786 (2026-11-12).**
+  `cclF` (q,S,E,F,M,h0..h3,sl,dl) fixed, `cclE` (p,r,c,srest,drest) entry;
+  `ccl_pre` a 5-way `asn.or` (limb disjunct first), `secLeakvar "S"`, bound
+  `c <u 0x80000005`; `ccf_seeds`/`ccf_glue` deleted, `ccf_annot` puts
+  `Some (cclBlk ts td)` at index 3. COST: 64.45 s user / 5.94 GB vs the old
+  31.3 s / 5.18 GB (`valid_ccl_loop` solve 23.2 vs 10.0 s, the `Fail`
+  control 14.1 vs 2.2 s). Not wrong disjuncts: census 0 errors, all guards
+  decided; the cost is `lia` in the leaves on 9 surviving bv asserts.
+  Fix in progress: PLAN-bv-arith-solver "REVISION 2026-11-12: M1-M4"
+  (Emiel: "Fix it ... Solver-side", "M1-M4").
+  Still to do for ccopy after M1-M4: loop negative controls (template
+  RsaMemcpy c1-c3); check `RsaCcopyGate.v`; a split-block wrapper in
+  `GenCompose.v` and rewire `RsaCcopyGateResult.v` (report first, ask before
+  big builds); the cfgver-arrays `empty_at` bullet ("RsaCcopy.v until
+  PLAN-arrv-auto P3 migrates it").
 - Deferred to P4 docs (a `Verifier.v` comment edit rebuilds the light
   chain): `Verifier.v` ~1188 ("RsaMemcpy leave those to their posts") and
   ~1320 (the D4 incident, now the pre-P3 form).

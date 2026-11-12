@@ -841,3 +841,82 @@ max(1.5×, +10 s) of the baseline).
 | 2026-11-09 | O5 KR-merge check + pick_pref constant rest + x_state revert | — | — | ~85 | 69 | phase-check 2022 s; Solver.vo + failed SolverLin (unchecked test row) 635 s; Build C 1350 s; Outer 117 s + 11 s (lint `++` parse error); pet OOMs replaying Outer's prefix (>7.6 GB) |
 | 2026-11-09 | O5 stopgap removal + leaf-pin census | — | — | ~10 | 3 | Outer 123.7 s user / 132 s wall; ZZMmqQPin 51 s user / 57 s wall (vm_compute 45 s, peak 6.3 GB); preamble walker check < 1 s |
 | 2026-11-09 | O6 old-rule removal + pick_pref fallback + mmq_inv reorder | — | — | ~75 | ~60 | Solver.vo ×2 (308 s, 316 s user); RsaMontymul ×3 incl. a 359 s mmq; Outer ×3 (one failing, 59 s); sentinels + -vos chain ~1100 s wall; no kills |
+
+## REVISION 2026-11-12: M1-M4, linear-form ranges + a relational no-wrap rule (PLANNED, nothing built)
+
+Asked by Emiel during PLAN-arrv-auto P3 (RsaCcopy): "Fix it by adding better
+support for bitvector equalities and inequalities Solver-side, it is in
+general inefficient to do this only at the end". Branch `issue/arrv-auto`
+(Emiel: "On issue/arrv-auto"); lands with arrv-auto at its P4.
+
+### Why (RsaCcopy suffix form, 222fd786)
+
+The suffix-form `RsaCcopy.v` costs 64.45 s user / 5.94 GB vs 31.3 s / 5.18 GB
+for the old invariant form (`valid_ccl_loop` solve 23.2 s vs 10.0 s; its
+negative-control `Fail` 14.1 s vs 2.2 s). Census of the postprocessed loop
+tree (`Example/Rsa/ZZCclShapes.v`, untracked): 0 `error`, every phase guard
+decided; the cost is `lia` in the leaves on the surviving asserts, re-run by
+backtracking in the `Fail` control. 25 bv formulas reach the leaves
+undecided (U = assume, A = assert; X = `p -ᵇ S`):
+
+| formula | what decides it |
+|---|---|
+| U `c ≠ 0`, `4 ≤u X`, `X <u c+p−S`, `c <u 0x80000005`, `1+p ≠ c+p` | (facts) |
+| A `0xffffffff + c ≠ 0` ×7 | M1: `lin_diff(1+p, c+p) = 1 − c` matches `c − 1` up to sign |
+| A `4 ≤u 1 + X` | M1 (offset match of `X`) + M3 (`X <u …` ⇒ X ≤ m−2, no wrap) |
+| A `1 + X <u c + p − S` | M4: `D = (c+p−S) − X = c`, c ≥ 2 by M1+M2 |
+| U `1+S ≠ c+S`, `2+S ≠ 1+(c+S)`, … (all `c ≠ 1`) | (facts; header branch) |
+| A `4 <u 3 + c` | M2 (`c ∈ [1, 0x80000004]`, `c ≠ 1` ⇒ `[2, …]`) + M1 (see `c ≠ 1`) |
+
+### Why not lia / a Fourier-Motzkin inside the solver (asked by Emiel)
+
+- lia's SEARCH is OCaml; only its certificate checker
+  (`ZMicromega.ZTautoChecker`) is Gallina. The solver must search inside
+  `vm_compute`.
+- mod 2^32 needs integer tightening of the wrap quotients (rational FM allows
+  q = ½): that is a verified Omega test.
+- The solver is queried at every bv assume/assert against hundreds of `wco`
+  facts; an exponential procedure there is a risk on every example.
+- Offered alternatives (zone/DBM domain, a verified Omega-lite) were not
+  taken: Emiel chose "M1-M4".
+
+### Design (decide-only; every None falls through to today's rules)
+
+- **M1 seeds keyed by LINEAR FORM.** Every `wco` relop/propeq fact gives a
+  bound on a linear form (`lin_view` of the non-literal side; an eq/neq
+  between two non-literals gives `lin_diff(a,b) R 0`). A query's form
+  matches a seed's up to a constant OFFSET (shift the interval, then
+  `rng_wrapf`) and up to SIGN (negate: `[lo,hi]` ↦ `[m−hi, m−lo]`, exact
+  only when 0 ∉ the interval; handle `≠ 0` specially, it is sign-invariant).
+  Compare linear forms with `Term_eqb` on atoms after a canonical ordering
+  (they come from `canon_term`, so the atom order is already canonical;
+  check this on the dumped shapes before relying on it).
+- **M2 `≠ k` trims an endpoint** for any constant k (today only k = 0):
+  `[lo,hi] ∧ ≠ lo ⇒ [lo+1,hi]`, symmetric at hi.
+- **M3 a symbolic `a <u b`** gives `a ≤ m−2` and `b ≥ 1`
+  (optionally one level: `a ≤ hi(b)−1`, `b ≥ lo(a)+1`).
+- **M4 relational no-wrap rule.** A fact `a <u b` / `a ≤u b` gives
+  `u(b) = u(a) + u(D)` exactly, with `D = lin_diff(b, a)` (no wrap since
+  u(a) ≤ u(b)). A goal `t1 <u/≤u t2` with `lin_const(t1, a) = j`,
+  `lin_const(t2, b) = k`: if the intervals show `a + j` and `b + k` do not
+  wrap, decide from `rng_iv D` shifted by `k − j`.
+- **Cost guard.** Build the seed table once per query (one `lin_view` per
+  fact), not once per atom per fuel level; guard on `ty.bvec` relops only.
+
+### Steps
+
+1. Prototype in a preamble (`From Katamaran Require Import Context
+   RiscvPmp.Base RiscvPmp.Sig. Import RiscvPmpBase RiscvPmpSignature
+   GenericSolver DList.`, iris.proofmode, `Local Set Implicit Arguments`),
+   the generalised `rng_seed_core`/`rng_pc_seed` (M1, M2, M3), then M4 as a
+   new arm of `rng_ultb`/`rng_uleb`. Unit-test with `Eval vm_compute` on
+   the shapes above, plus negatives.
+2. Port to `Solver.v` (Section RngA/RngB/RngDec, ~3294-3690); extend
+   `rng_seed_core_sound`, `rng_pc_seed_sound`, `rng_sound`,
+   `rng_ultb_sound`/`rng_uleb_sound`. One `make … Solver.vo` (~6 min).
+3. `Example/SolverLin.v` rows: the four positives above; negatives: D0 must
+   stay undecided; a WRAPPING control (`a <u b` with `a + 1` able to wrap
+   must not give `a + 1 <u b + 1`); a sign control.
+4. Re-measure `RsaCcopy.v` (one coqc, user CPU; target near 31 s), then the
+   sentinels (phase-check).
+5. Docs: core-solver S3 section; this file's progress log; memory.
