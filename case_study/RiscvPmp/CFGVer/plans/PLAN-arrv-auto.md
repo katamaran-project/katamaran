@@ -67,6 +67,11 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   DONE"): controls, `RsaCcopyGate.v`, split-block wrappers in `GenCompose.v`,
   `RsaCcopyGateResult.v` rewired, all built GREEN. NEXT (needs Emiel's
   go-ahead): LoopN -> montymul (mixed) -> rv_chain -> P4.
+- **UPDATE (2026-11-12, later): LoopN P3 DONE** (P3 entry "LoopN: DONE"):
+  template in place, LoopI/K/M, Tail, RsaSpikeSub, RsaSpikeNest in the
+  suffix form, zero loop ghosts; heavy Results (MuladdParamResult,
+  RsaSpikeSub(2)Result, RsaSpikeNestValid) and MuladdParamVC built GREEN.
+  NEXT (needs Emiel's go-ahead): montymul (mixed) -> rv_chain -> P4.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -656,6 +661,39 @@ with the two written `take_first`s before instruction 0 DROPPED, the
 - Deferred to P4 docs (a `Verifier.v` comment edit rebuilds the light
   chain): `Verifier.v` ~1188 ("RsaMemcpy leave those to their posts") and
   ~1320 (the D4 incident, now the pre-P3 form).
+- **LoopN: DONE, GREEN** (2026-11-12; Emiel: template "In place",
+  SpikeNest "Include it now").
+  - `MuladdParamLoopN.v` rewritten IN PLACE to the suffix form. `lnBlk` is
+    fixed `lnF = [q; eM; eX]` / entry `lnE = [n; rM; rX]`; `LoopN` lost
+    `ln_tdm`/`ln_tdx` and the done-array/`VM` machinery (`ln_inv`,
+    `ln_state`, `ln_mval`, `ln_store`). The pre states both suffixes at
+    `eX − 4n`/`eM − 4n` with `n ≠ 0 ∗ n <u 2^30`. The post keeps m's
+    suffix `rM` and gives x `∃ xs`. `ln_annot` = the bare instructions:
+    no ghosts.
+  - LoopI/K/M: zero ghosts. LoopI keeps controls c1–c3, all FAIL.
+  - `MuladdParamTail.v`: `hand_over` and the seeds deleted,
+    `tail_before i := nil`, `build_i` down to its 5 `add_first`/`add_last`.
+    K and M read I's arrays under I's tags, so no hand-over is needed.
+  - `RsaSpikeSub.v`: `lnSub := MkLoopN A0 A4 A1 false sub_loop_instrs 56 20
+    "vb" "va"`. `sub_seeds`/`sub_hand_back` deleted; no ghosts around the
+    loop.
+  - `RsaSpikeNest.v`: the hand-written lockstep loops moved to the split
+    suffix form (inner `inBlk` takes the outer suffix whole, outer `outBlk`,
+    the function `fn_annot_with` with no ghosts). `t_xval`/`t_addz`/`cl`
+    deleted. Controls (1) secbound, (2) dpub false FAILS / xupub passes,
+    (3) d claimed unchanged, (4) outer with no block: all as intended. (4)
+    fails by `Timeout!`, which `Fail` catches.
+  - Heavy side: `MuladdParamResult.in/kn/mt_valid`,
+    `RsaSpikeSubResult.sub_loop_valid`, `RsaSpikeNestValid.in/out_loop_valid`
+    are on `blkValid_of_loop_seg_blk`, using RsaCcopyGateResult's `Hba`/`Hfix`
+    pattern (`unfold lnF, lnE in *`).
+  - Cost: LoopI's VC 4.97 s (was ~12 s); MuladdParamTailVC peak 7.2 → 5.58 GB.
+  - Docs: cfgver-arrays "Tags" + "Loops over arrays" (now the suffix form;
+    the pre-P3 done-array form points at `git show 59f4e8d3:…RsaSpikeSub.v`),
+    cfgver-loop-vc status banner + migration pointer. Deferred to P4: the
+    cfgver-arrays `description:` still says "done-array seeds, tracking a
+    read-only array's value" (a description edit goes through
+    skill-routing-maintenance).
 
 ## Real phases (after GO; each needs Emiel's go-ahead)
 
@@ -714,3 +752,5 @@ copy relations need no take/drop. Kept as O3's fallback.
 | 2026-11-11 | LoopN probe re-measure | user: written vm 7.36/7.62, rest 4.78/4.81, Qed 3.49/3.51; auto vm 7.30/7.47, rest 4.83/5.31, Qed 3.48/3.44 | one VC per coqc; 5.0 GB both; the 1.6x (shared process) retracted |
 | 2026-11-12 | heavy chain after Solver M1-M4 | 907 s wall, 811 s user, 8.05 GB peak | `make -j1` Adequacy.vo + Validity.vo (BinaryResources .. Validity), watchdog, no kills |
 | 2026-11-12 | P3 ccopy finish | user: RsaCcopy 50.72 (valid_ccl_loop 5.30, controls 7.13/6.70/7.28), RsaCcopyGate 34.28 (valid_cg 12.88), GenCompose 25.95, EndToEnd 40.88, GenProg 18.51, RsaCcopyGateResult 22.35 s | all GREEN; peaks 5.49 / 5.38 / 7.44 / 7.49 / 7.44 / 7.44 GB; RsaCcopy was 30.3 s without the three controls |
+| 2026-11-12 | P3 LoopN light | user: LoopI 39.04 (with c1-c3), LoopK 16.70, LoopM 15.41, Tail 38.17, TailVC 119.38 (valid_tail 79.0), RsaSpikeSub 21.28, RsaSpikeNest 20.10 s | all GREEN, controls fail as intended; TailVC peak 5.58 GB (was 7.2), others 4.7-5.0 GB |
+| 2026-11-12 | P3 LoopN heavy | user: RsaSpikeSubResult 20.27, RsaSpikeSub2Result 49.77, RsaSpikeNestValid 18.87, MuladdParamResult 23.33 s; deps LoopD 13.07, LoopDAng 8.43, MuladdParam 27.42, MuladdParamVC 305.55 s (9.38 GB, its first full check since R1) | all GREEN; Result peaks 7.44 GB |

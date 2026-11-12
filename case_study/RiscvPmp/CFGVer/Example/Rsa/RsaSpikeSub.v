@@ -69,7 +69,7 @@ Definition sub_loop_instrs : list AST := List.firstn 14 (List.skipn 11 sub_instr
 (* ------------------------------------------------------------------------ *)
 (* 1. THE WORD LOOP -- muladd's loop M (MuladdParamLoopM.v), as compiled      *)
 (*    here: x pointer A0 (private), m pointer A4 (public), latch A1 = the     *)
-(*    end of m, store at index 10, exit +56.                                  *)
+(*    end of m, exit +56.                                                     *)
 (* ------------------------------------------------------------------------ *)
 
 (* what the body uses besides the two arrays and three pointers: the mask
@@ -81,9 +81,9 @@ Definition sub_scratch {Σ} : Assertion Σ :=
     ∗ asn.exist "v4" ty_xlenbits (A6 ↦ᵣ term_var "v4")
     ∗ asn.exist "v5" ty_xlenbits (A7 ↦ᵣ term_var "v5") )%asn.
 
-Definition lnSub : LoopN := MkLoopN A0 A4 A1 false sub_loop_instrs 10 56 20 "vb" "va" "db" "da".
+Definition lnSub : LoopN := MkLoopN A0 A4 A1 false sub_loop_instrs 56 20 "vb" "va".
 
-Lemma valid_sub_loop : cfg_vc_loop (selfBlk (lnRec lnSub (@sub_scratch))) (ln_annot lnSub).
+Lemma valid_sub_loop : cfg_vc_loop (lnBlk lnSub (@sub_scratch)) (ln_annot lnSub).
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -174,26 +174,14 @@ Definition subBlk : BlkAnnot := selfBlk (Σ := subCtx) (subRec).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
-(* before the loop: seed its two DONE arrays (empty, holding [], address
-   bound by the loop's angelic entry); after it: turn the done arrays back
-   into forward arrays (flip: value rev d) and JOIN each with its emptied
-   source (value rev d ++ r) -- for b that is LoopN's VM, so b comes back
-   with its own value (PLAN-arrv D13) *)
-Definition sub_seeds : list Annot :=
-  [ cl (clem_arrv_empty 4 (-4) "db"); cl (clem_arrv_empty 4 (-4) "da") ].
-Definition sub_hand_back : list Annot :=
-  [ cl (clem_arrv_flip 4 (-4) "db"); cl (clem_arrv_flip 4 (-4) "da")
-  ; cl (clem_arrv_join 4 4 "db" "vb" "vb"); cl (clem_arrv_join 4 4 "da" "va" "va") ].
-
-(* The seeds go AFTER instruction 10, not before 11: an instruction that
-   carries a block runs the block INSTEAD of itself, ghosts included
-   (Verifier.v, the `Some b` branch of the step) -- muladd's tail places its
-   build_i the same way. *)
+(* No ghosts around the loop: it is a suffix-form self-call (PLAN-arrv-auto
+   P3), so it takes a's and b's limb arrays as they are and hands them back
+   under the same tags, b (read-only) with its own value vb. *)
 Definition sub_annot : list AnnotInstr :=
   List.map (fun '(i, ins) =>
-              {| ai_ghost_before := if Nat.eqb i 25 then sub_hand_back else nil
+              {| ai_ghost_before := nil
                ; ai_instr := ins
-               ; ai_ghost_after := if Nat.eqb i 10 then sub_seeds else nil
+               ; ai_ghost_after := nil
                ; ai_block := if Nat.eqb i 11 then Some (lnBlk lnSub (@sub_scratch))
                              else None |})
     (List.combine (List.seq 0 (length sub_instrs)) sub_instrs).

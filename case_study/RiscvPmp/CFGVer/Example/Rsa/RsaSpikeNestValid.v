@@ -7,7 +7,7 @@
 (*  2. the OUTER loop is a valid block, from its loop VC, with the inner     *)
 (*     loop's validity (1) carried in its annotation list LV -- the question *)
 (*     of the spike: a loop block inside a loop body is sound by the same    *)
-(*     blkValid_of_loop_seg as any loop;                                     *)
+(*     blkValid_of_loop_seg_blk as any split loop block;                     *)
 (*  3. the function is a valid block, the outer loop (2) inside, its exit    *)
 (*     the return address r, public by its precondition.                    *)
 (* Kept out of RsaSpikeNest.v because GenCompose is heavy (Iris) and the    *)
@@ -75,10 +75,11 @@ Definition withBlkV (j : nat) (vb : BlkAnnotV blkValid) (l : list AnnotInstr)
 
 Lemma in_loop_valid : blkValid inBlk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q")
-           inner_instrs 28 12 [] inner_inv inner_post
-           (List.map liftV in_annot)
-           (fun v iota => eq_refl) eq_refl valid_in_loop).
+  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
+           inner_instrs 28 12 [] in_pre in_post
+           (List.map liftV in_annot)); [ | | reflexivity | exact valid_in_loop].
+  - intros v iota. env.destroy iota. reflexivity.
+  - intros fx e1 e2. unfold inF, inE in *. env.destroy e1. env.destroy e2. reflexivity.
 Qed.
 
 (* ---- 2. THE OUTER LOOP, THE INNER ONE INSIDE, IS A VALID BLOCK ----------- *)
@@ -94,10 +95,12 @@ Proof. reflexivity. Qed.
 
 Lemma out_loop_valid : blkValid outBlk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q")
-           outer_instrs 56 20 [] out_inv out_post out_annotV
-           (fun v iota => eq_refl) out_code
-           (eq_ind_r (fun l => cfg_vc_loop (selfBlk outRec) l) valid_out_loop out_erase)).
+  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
+           outer_instrs 56 20 [] out_pre out_post out_annotV);
+    [ | | exact out_code
+    | exact (eq_ind_r (fun l => cfg_vc_loop outBlk l) valid_out_loop out_erase)].
+  - intros v iota. env.destroy iota. reflexivity.
+  - intros fx e1 e2. unfold outF, outE in *. env.destroy e1. env.destroy e2. reflexivity.
 Qed.
 
 (* ---- 3. THE FUNCTION, THE OUTER LOOP INSIDE, IS A VALID BLOCK ------------ *)

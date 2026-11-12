@@ -34,7 +34,9 @@
 (* address).  Framing rule (PLAN-arrv D13): x is only read, so its value xv *)
 (* is NAMED and comes back unchanged; d is overwritten with secret data, so *)
 (* its new values are existential; t1 keeps its named value xu across the   *)
-(* inner block.                                                             *)
+(* inner block.  Both loops are in the SUFFIX form (PLAN-arrv-auto P3,      *)
+(* 2026-11-12): non-tail self-calls with no ghosts anywhere.  Was: done     *)
+(* arrays, xv = rev xd ++ xr, and seeds / hand-backs around each block.     *)
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
@@ -67,82 +69,74 @@ Definition inner_instrs : list AST := List.firstn 7 (List.skipn 5 nest_instrs).
 (* a + 4 * n: one past the last word *)
 Definition t_end4 {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd a (term_binop bop.bvmul (term_val ty_xlenbits (bv.of_N 4)) n).
-Definition t_addz {Σ} (a : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd a (term_val ty_xlenbits (bv.of_Z z)).
-(* x's value, as done and rest: rev xd ++ xr (MuladdParamLoopN's ln_mval) *)
-Definition t_xval {Σ} (xd xr : Term Σ (clemv_ty 4)) : Term Σ (clemv_ty 4) :=
-  term_binop bop.append (term_unop uop.rev xd) xr.
-
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 (* ------------------------------------------------------------------------ *)
-(* 1. THE INNER LOOP                                                        *)
+(* 1. THE INNER LOOP (PLAN-arrv-auto P3: a non-tail self-call)               *)
 (* ------------------------------------------------------------------------ *)
-(* q: its code base; d, f: d's start and end; n: the length; xu: the value  *)
-(* t1 holds (secret, named, unchanged).  d as DONE ++ REST at the cursor r *)
-(* (both tag "dv", RsaMemset's shape), k done, c to go, n = k + c.          *)
-Definition inCtx : LCtx :=
-  ["q"∷ty_xlenbits; "d"∷ty_xlenbits; "f"∷ty_xlenbits; "n"∷ty_xlenbits; "xu"∷ty_xlenbits].
+(* The contract states only d's unprocessed SUFFIX.  FIXED: the code base   *)
+(* q, d's end f, the length n (A2) and xu, the value t1 holds (secret,      *)
+(* named, unchanged).  ENTRY: the cursor r (A3), the count done k (A4), the *)
+(* count to go c (n = k + c) and the suffix's value.  No ghosts: auto-open  *)
+(* takes the cell at r, the back edge calls the loop on the rest, auto-     *)
+(* close folds the stored cell onto the suffix the call returned.  While    *)
+(* shape: the head tests k = n, so c may be 0.                              *)
+Definition inF : LCtx :=
+  ["q"∷ty_xlenbits; "f"∷ty_xlenbits; "n"∷ty_xlenbits; "xu"∷ty_xlenbits].
+Definition inE : LCtx :=
+  ["r"∷ty_xlenbits; "k"∷ty_xlenbits; "c"∷ty_xlenbits; "rest"∷clemv_ty 4].
+Definition inCtx : LCtx := inF ▻▻ inE.
 
-Definition inner_state {Σ} (d f n xu k c r : Term Σ ty_xlenbits)
-    (done rest : Term Σ (clemv_ty 4)) : Assertion Σ :=
-  ( clem_arrv_angelic 4 4 "dv" d k r done ∗ clem_arrv_angelic 4 4 "dv" r c f rest
-    ∗ A3 ↦ᵣ r ∗ A4 ↦ᵣ k ∗ A2 ↦ᵣ n ∗ T1 ↦ᵣ xu )%asn.
-
-Definition inner_inv : Assertion (inCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "k" ty_xlenbits (asn.exist "c" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 4) (asn.exist "rest" (clemv_ty 4)
-      ( inner_state (term_var "d") (term_var "f") (term_var "n") (term_var "xu")
-          (term_var "k") (term_var "c") (term_var "r") (term_var "done") (term_var "rest")
-        ∗ asn.formula (formula_propeq (term_var "n")
-            (term_binop bop.bvadd (term_var "k") (term_var "c")))
-        ∗ secLeakvar "k" ∗ secLeakvar "c" ∗ secLeakvar "r")))))
-    ∗ secLeakvar "n"
+Definition in_pre : Assertion (inCtx ▻ "a"∷ty_xlenbits) :=
+  ( clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
+    ∗ A3 ↦ᵣ term_var "r" ∗ A4 ↦ᵣ term_var "k" ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
+    ∗ asn.formula (formula_propeq (term_var "n")
+        (term_binop bop.bvadd (term_var "k") (term_var "c")))
+    ∗ secLeakvar "r" ∗ secLeakvar "k" ∗ secLeakvar "c" ∗ secLeakvar "n"
     ∗ asn.exist "t" ty_xlenbits (A5 ↦ᵣ term_var "t") )%asn.
 
-(* at the exit: all n done, nothing to go, t1 still xu *)
-Definition inner_post : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "r" ty_xlenbits (asn.exist "done" (clemv_ty 4) (asn.exist "rest" (clemv_ty 4)
-      (inner_state (term_var "d") (term_var "f") (term_var "n") (term_var "xu")
-         (term_var "n") (term_val ty_xlenbits bv.zero) (term_var "r")
-         (term_var "done") (term_var "rest"))))
+(* what the inner loop leaves with any value *)
+Definition in_scratch {Σ} : Assertion Σ :=
+  ( asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
+    ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
     ∗ asn.exist "t" ty_xlenbits (A5 ↦ᵣ term_var "t") )%asn.
+
+(* at the exit: the suffix with SOME values, A2 still n, t1 still xu *)
+Definition in_post : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( asn.exist "ds" (clemv_ty 4)
+      (clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "ds"))
+    ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
+    ∗ in_scratch )%asn.
 
 Definition inRec : @CFGVerifierContract inCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 [] inner_inv inner_post.
-Definition inBlk : BlkAnnot := selfBlk (Σ := inCtx) (inRec).
+  gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 [] in_pre in_post.
+Definition inBlk : BlkAnnot :=
+  {| blk_fixed := inF; blk_entry := inE; blk_contract := inRec |}.
 
-(* the load takes d's next cell from REST, the store's cell goes to DONE *)
-Definition in_annot_of (l : list AST) : list AnnotInstr :=
-  List.map (fun '(i, ins) =>
-              {| ai_ghost_before := if Nat.eqb i 1 then [ cl (clem_arrv_take_first 4 4 "dv") ] else nil
-               ; ai_instr := ins
-               ; ai_ghost_after := if Nat.eqb i 3 then [ cl (clem_arrv_add_last 4 4 "dv") ] else nil
-               ; ai_block := None |})
-    (List.combine (List.seq 0 (length l)) l).
-Definition in_annot : list AnnotInstr := in_annot_of inner_instrs.
+(* for negative controls: the inner loop over other code / pre / post *)
+Definition in_blk_with (l : list AST) (pre : Assertion (inCtx ▻ "a"∷ty_xlenbits))
+    (post : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : BlkAnnot :=
+  {| blk_fixed := inF; blk_entry := inE;
+     blk_contract := gen_seg_contract (term_var "q") (term_var "q") l 28 12 [] pre post |}.
 
-Lemma valid_in_loop : cfg_vc_loop (selfBlk inRec) in_annot.
+Definition in_annot : list AnnotInstr := List.map AST_AnnotInstr inner_instrs.
+
+Lemma valid_in_loop : cfg_vc_loop inBlk in_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
 (* 2. THE OUTER LOOP, the inner loop a BLOCK in its body                     *)
 (* ------------------------------------------------------------------------ *)
-(* q: its code base; d, f: d's start and end; g: x's end; xe: the end of    *)
-(* x's DONE array (x - 4, it walks down); n: the length; xv: x's value,     *)
-(* NAMED.  x as rest (p .. g, c to go) and done (p - 4 down to xe, u done, *)
-(* most recent first), with xv = rev xd ++ xr as in MuladdParamLoopN; d     *)
-(* whole, its values existential.                                          *)
-Definition outCtx : LCtx :=
-  ["q"∷ty_xlenbits; "d"∷ty_xlenbits; "f"∷ty_xlenbits; "g"∷ty_xlenbits;
-   "xe"∷ty_xlenbits; "n"∷ty_xlenbits; "xv"∷clemv_ty 4].
-
-Definition out_state {Σ} (d f g xe n u c p : Term Σ ty_xlenbits)
-    (dvs xd xr : Term Σ (clemv_ty 4)) : Assertion Σ :=
-  ( clem_arrv_angelic 4 4 "dv" d n f dvs
-    ∗ clem_arrv_angelic 4 4 "xv" p c g xr
-    ∗ clem_arrv_angelic 4 (-4) "xd" (t_addz p (-4)) u xe xd
-    ∗ T0 ↦ᵣ u ∗ A1 ↦ᵣ p ∗ A0 ↦ᵣ d ∗ A2 ↦ᵣ n )%asn.
+(* FIXED: the code base q, d's start and end d, f, x's end g, the length n. *)
+(* ENTRY: u done (T0), c to go (n = u + c), the cursor p (A1), d's value    *)
+(* (d is WHOLE every trip: the inner loop takes all of it) and x's suffix's *)
+(* value.  x is only read, so its suffix comes back with its own value xr;  *)
+(* d's values are new.  No ghosts: auto-open takes x's cell at p, the inner *)
+(* block takes d as it is.                                                  *)
+Definition outF : LCtx :=
+  ["q"∷ty_xlenbits; "d"∷ty_xlenbits; "f"∷ty_xlenbits; "g"∷ty_xlenbits; "n"∷ty_xlenbits].
+Definition outE : LCtx :=
+  ["u"∷ty_xlenbits; "c"∷ty_xlenbits; "p"∷ty_xlenbits; "dvs"∷clemv_ty 4; "xr"∷clemv_ty 4].
+Definition outCtx : LCtx := outF ▻▻ outE.
 
 (* what the body overwrites: xu, the inner cursor and counter, the temporary *)
 Definition out_scratch {Σ} : Assertion Σ :=
@@ -151,53 +145,41 @@ Definition out_scratch {Σ} : Assertion Σ :=
     ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
     ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5") )%asn.
 
-Definition out_inv : Assertion (outCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "u" ty_xlenbits (asn.exist "c" ty_xlenbits (asn.exist "p" ty_xlenbits
-    (asn.exist "dvs" (clemv_ty 4) (asn.exist "xd" (clemv_ty 4) (asn.exist "xr" (clemv_ty 4)
-      ( out_state (term_var "d") (term_var "f") (term_var "g") (term_var "xe") (term_var "n")
-          (term_var "u") (term_var "c") (term_var "p")
-          (term_var "dvs") (term_var "xd") (term_var "xr")
-        ∗ asn.formula (formula_propeq (term_var "n")
-            (term_binop bop.bvadd (term_var "u") (term_var "c")))
-        ∗ asn.formula (formula_propeq (term_var "xv") (t_xval (term_var "xd") (term_var "xr")))
-        ∗ secLeakvar "u" ∗ secLeakvar "c" ∗ secLeakvar "p"))))))
-    ∗ secLeakvar "n" ∗ secLeakvar "d"
+Definition out_pre : Assertion (outCtx ▻ "a"∷ty_xlenbits) :=
+  ( clem_arrv_angelic 4 4 "dv" (term_var "d") (term_var "n") (term_var "f") (term_var "dvs")
+    ∗ clem_arrv_angelic 4 4 "xv" (term_var "p") (term_var "c") (term_var "g") (term_var "xr")
+    ∗ T0 ↦ᵣ term_var "u" ∗ A1 ↦ᵣ term_var "p" ∗ A0 ↦ᵣ term_var "d" ∗ A2 ↦ᵣ term_var "n"
+    ∗ asn.formula (formula_propeq (term_var "n")
+        (term_binop bop.bvadd (term_var "u") (term_var "c")))
+    ∗ secLeakvar "u" ∗ secLeakvar "c" ∗ secLeakvar "p" ∗ secLeakvar "n" ∗ secLeakvar "d"
     ∗ out_scratch )%asn.
 
-(* at the exit: u = n, nothing of x to go, x's value still xv *)
+(* at the exit: d with SOME values, x's suffix with its own value *)
 Definition out_post : Assertion (outCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "p" ty_xlenbits
-    (asn.exist "dvs" (clemv_ty 4) (asn.exist "xd" (clemv_ty 4) (asn.exist "xr" (clemv_ty 4)
-      ( out_state (term_var "d") (term_var "f") (term_var "g") (term_var "xe") (term_var "n")
-          (term_var "n") (term_val ty_xlenbits bv.zero) (term_var "p")
-          (term_var "dvs") (term_var "xd") (term_var "xr")
-        ∗ asn.formula (formula_propeq (term_var "xv") (t_xval (term_var "xd") (term_var "xr")))))))
+  ( asn.exist "ds" (clemv_ty 4)
+      (clem_arrv_angelic 4 4 "dv" (term_var "d") (term_var "n") (term_var "f") (term_var "ds"))
+    ∗ clem_arrv_angelic 4 4 "xv" (term_var "p") (term_var "c") (term_var "g") (term_var "xr")
+    ∗ A0 ↦ᵣ term_var "d" ∗ A2 ↦ᵣ term_var "n"
+    ∗ asn.exist "w0" ty_xlenbits (T0 ↦ᵣ term_var "w0")
+    ∗ asn.exist "w8" ty_xlenbits (A1 ↦ᵣ term_var "w8")
     ∗ out_scratch )%asn.
 
 Definition outRec : @CFGVerifierContract outCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") outer_instrs 56 20 [] out_inv out_post.
-Definition outBlk : BlkAnnot := selfBlk (Σ := outCtx) (outRec).
+  gen_seg_contract (term_var "q") (term_var "q") outer_instrs 56 20 [] out_pre out_post.
+Definition outBlk : BlkAnnot :=
+  {| blk_fixed := outF; blk_entry := outE; blk_contract := outRec |}.
 
-(* 1 (lw t1): x's next cell from rest, then onto done (it is only read);
-   3 (li a4, 0): the inner loop's empty DONE seed at d's start;
-   4 (inner): the inner loop, a BLOCK -- the run resumes at its exit, 11;
-   11 (idone): the inner loop's emptied rest goes, d is whole again *)
+(* 4 (inner): the inner loop, a BLOCK -- the run resumes at its exit, 11 *)
 Definition out_annot_with (ib : option BlkAnnot) : list AnnotInstr :=
   List.map (fun '(i, ins) =>
-              {| ai_ghost_before :=
-                   if Nat.eqb i 1 then [ cl (clem_arrv_take_first 4 4 "xv") ]
-                   else if Nat.eqb i 11 then [ cl (clem_arrv_empty_elim 4 4 "dv") ]
-                   else nil
+              {| ai_ghost_before := nil
                ; ai_instr := ins
-               ; ai_ghost_after :=
-                   if Nat.eqb i 1 then [ cl (clem_arrv_add_first 4 (-4) "xd") ]
-                   else if Nat.eqb i 3 then [ cl (clem_arrv_empty_at 4 4 "dv" "dv") ]
-                   else nil
+               ; ai_ghost_after := nil
                ; ai_block := if Nat.eqb i 4 then ib else None |})
     (List.combine (List.seq 0 (length outer_instrs)) outer_instrs).
 Definition out_annot : list AnnotInstr := out_annot_with (Some inBlk).
 
-Lemma valid_out_loop : cfg_vc_loop (selfBlk outRec) out_annot.
+Lemma valid_out_loop : cfg_vc_loop outBlk out_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -237,18 +219,13 @@ Definition fnRec : @CFGVerifierContract fnCtx :=
     nest_instrs 10 fn_regs (secLeakvar "r" ∗ fn_pre)%asn fn_post.
 Definition fnBlk : BlkAnnot := selfBlk (Σ := fnCtx) (fnRec).
 
-(* 0 (li t0, 0): seed x's DONE array (empty, address bound by the loop's
-   angelic entry); 1 (outer): the outer loop, a BLOCK; 15 (ret): x's done
-   array flipped forward (value rev xd) and joined with its emptied rest
-   (value rev xd ++ xr = xv) -- RsaSpikeSub's hand-back *)
+(* 1 (outer): the outer loop, a BLOCK; no ghosts -- it takes both arrays
+   whole and hands x back with its own value *)
 Definition fn_annot_with (ob : option BlkAnnot) : list AnnotInstr :=
   List.map (fun '(i, ins) =>
-              {| ai_ghost_before :=
-                   if Nat.eqb i 15 then [ cl (clem_arrv_flip 4 (-4) "xd")
-                                        ; cl (clem_arrv_join 4 4 "xd" "xv" "xv") ]
-                   else nil
+              {| ai_ghost_before := nil
                ; ai_instr := ins
-               ; ai_ghost_after := if Nat.eqb i 0 then [ cl (clem_arrv_empty 4 (-4) "xd") ] else nil
+               ; ai_ghost_after := nil
                ; ai_block := if Nat.eqb i 1 then ob else None |})
     (List.combine (List.seq 0 (length nest_instrs)) nest_instrs).
 Definition fn_annot : list AnnotInstr := fn_annot_with (Some outBlk).
@@ -265,41 +242,37 @@ Proof. Time solve_mb_vc. Qed.
 Definition inner_instrs_secbound : list AST :=
   BTYPE (bv.of_Z 28) T1 A4 RISCV_BEQ :: List.tl inner_instrs.
 
-Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") inner_instrs_secbound 28 12 []
-                    inner_inv inner_post)) (in_annot_of inner_instrs_secbound).
+Goal cfg_vc_loop (in_blk_with inner_instrs_secbound in_pre in_post)
+       (List.map AST_AnnotInstr inner_instrs_secbound).
 Proof. Fail solve_mb_vc. Abort.
 
-(* (2) xu stored to a PUBLIC array: the inner loop with d public on entry
-   and required public at every back edge and at the exit.  Rejected while
-   xu is secret; the twin with xu public (xupub = true) is accepted, so the
-   rejection is the store of xu, not the contract's shape. *)
-Definition inner_inv_dpub (xupub : bool) : Assertion (inCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "k" ty_xlenbits (asn.exist "c" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 4) (asn.exist "rest" (clemv_ty 4)
-      ( inner_state (term_var "d") (term_var "f") (term_var "n") (term_var "xu")
-          (term_var "k") (term_var "c") (term_var "r") (term_var "done") (term_var "rest")
-        ∗ asn.formula (formula_propeq (term_var "n")
-            (term_binop bop.bvadd (term_var "k") (term_var "c")))
-        ∗ secLeakvar "k" ∗ secLeakvar "c" ∗ secLeakvar "r"
-        ∗ secLeakvar "done" ∗ secLeakvar "rest")))))
-    ∗ secLeakvar "n"
+(* (2) xu stored to a PUBLIC array: the inner loop with d's suffix public on
+   entry and required public at the exit (so at every back edge's return
+   too).  Rejected while xu is secret; the twin with xu public (xupub =
+   true) is accepted, so the rejection is the store of xu, not the
+   contract's shape. *)
+Definition in_pre_dpub (xupub : bool) : Assertion (inCtx ▻ "a"∷ty_xlenbits) :=
+  ( clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
+    ∗ A3 ↦ᵣ term_var "r" ∗ A4 ↦ᵣ term_var "k" ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
+    ∗ asn.formula (formula_propeq (term_var "n")
+        (term_binop bop.bvadd (term_var "k") (term_var "c")))
+    ∗ secLeakvar "r" ∗ secLeakvar "k" ∗ secLeakvar "c" ∗ secLeakvar "n"
+    ∗ secLeakvar "rest"
     ∗ (if xupub then secLeakvar "xu" else asn.formula formula_true)
     ∗ asn.exist "t" ty_xlenbits (A5 ↦ᵣ term_var "t") )%asn.
 
-Definition inner_post_dpub : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "r" ty_xlenbits (asn.exist "done" (clemv_ty 4) (asn.exist "rest" (clemv_ty 4)
-      (inner_state (term_var "d") (term_var "f") (term_var "n") (term_var "xu")
-         (term_var "n") (term_val ty_xlenbits bv.zero) (term_var "r")
-         (term_var "done") (term_var "rest")
-       ∗ secLeakvar "done")))
-    ∗ asn.exist "t" ty_xlenbits (A5 ↦ᵣ term_var "t") )%asn.
+Definition in_post_dpub : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( asn.exist "ds" (clemv_ty 4)
+      (clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "ds")
+       ∗ secLeakvar "ds")
+    ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
+    ∗ in_scratch )%asn.
 
-Goal cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 []
-                    (inner_inv_dpub false) inner_post_dpub)) in_annot.
+Goal cfg_vc_loop (in_blk_with inner_instrs (in_pre_dpub false) in_post_dpub) in_annot.
 Proof. Fail solve_mb_vc. Abort.
 
-Lemma valid_in_loop_xupub : cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q")
-    inner_instrs 28 12 [] (inner_inv_dpub true) inner_post_dpub)) in_annot.
+Lemma valid_in_loop_xupub :
+  cfg_vc_loop (in_blk_with inner_instrs (in_pre_dpub true) in_post_dpub) in_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* (3) The function's post claiming d UNCHANGED (its pre value dv): the
@@ -318,5 +291,5 @@ Proof. Fail solve_mb_vc. Abort.
 
 (* (4) The outer loop WITHOUT the inner block: the inner loop runs inline,
    with a symbolic trip count the executor cannot unroll. *)
-Goal cfg_vc_loop (selfBlk outRec) (out_annot_with None).
+Goal cfg_vc_loop outBlk (out_annot_with None).
 Proof. Fail solve_mb_vc. Abort.

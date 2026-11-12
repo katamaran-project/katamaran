@@ -18,8 +18,10 @@ VC") and `.claude/archive/loop-rule-2026-10-14.md`.
 
 > **On `issue/arrv-auto` (PLAN-arrv-auto), not yet merged.** The self-call
 > REPLACED PLAN-loop-rule's "stop at the head". Light side (R1) and heavy
-> side (R2, 2026-11-10) both build. The existing loops are only re-pinned
-> (`selfBlk`, entry `[ctx]`); split fixed/entry blocks come with P3.
+> side (R2, 2026-11-10) both build. P3 moves the loops to split
+> fixed/entry blocks in the suffix form: RsaCcopy and LoopN (with its users
+> Muladd's tail, RsaSpikeSub, RsaSpikeNest) are done; montymul and rv_chain
+> still use the re-pinned `selfBlk`, entry `[ctx]`.
 
 ## The loop contract
 
@@ -157,8 +159,11 @@ table.
   - `cdLink_valid`;
   - `countdown_rec_noninterferent_param`.
 
-Migration of the loops to the self-call form: PLAN-arrv-auto P3 (LoopN, the RSA
-loops).
+Migration of the loops to the self-call form: PLAN-arrv-auto P3. A split
+SUFFIX-form block: `Example/Muladd/MuladdParamLoopN.v` (`lnBlk`, fixed
+`[q; eM; eX]`, entry `[n; rM; rX]`), its heavy side
+`MuladdParamResult.in_valid` / `RsaSpikeNestValid.in_loop_valid` (the
+`blkValid_of_loop_seg_blk` pattern above).
 
 ## DON'Ts
 

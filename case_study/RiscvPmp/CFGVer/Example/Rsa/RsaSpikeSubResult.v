@@ -74,11 +74,14 @@ Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal
 
 Lemma sub_loop_valid : blkValid (lnBlk lnSub (@sub_scratch)).
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q")
+  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
            (ln_instrs lnSub) (ln_exit lnSub) (ln_fuel lnSub) []
-           (ln_inv lnSub (@sub_scratch)) (ln_post lnSub (@sub_scratch))
-           (List.map liftV (ln_annot lnSub))
-           (fun v iota => eq_refl) eq_refl valid_sub_loop).
+           (ln_pre lnSub (@sub_scratch)) (ln_post lnSub (@sub_scratch))
+           (List.map liftV (ln_annot lnSub))); [ | | reflexivity | exact valid_sub_loop].
+  (* over the split context `lnF ▻▻ lnE` the two `term_var "q"` agree only
+     on a destroyed valuation (RsaCcopyGateResult.ccl_loop_valid) *)
+  - intros v iota. env.destroy iota. reflexivity.
+  - intros fx e1 e2. unfold lnF, lnE in *. env.destroy e1. env.destroy e2. reflexivity.
 Qed.
 
 (* ---- 2. br_i31_SUB IS A VALID BLOCK -------------------------------------- *)
@@ -86,8 +89,7 @@ Qed.
 (* sub_annot, typed: the loop block at index 11 carries its validity *)
 Definition sub_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) =>
-              MkAnnotInstrV (if Nat.eqb i 25 then sub_hand_back else nil) ins
-                (if Nat.eqb i 10 then sub_seeds else nil)
+              MkAnnotInstrV nil ins nil
                 (if Nat.eqb i 11 then Some (MkBlkAnnotV _ sub_loop_valid) else None))
     (List.combine (List.seq 0 (length sub_instrs)) sub_instrs).
 

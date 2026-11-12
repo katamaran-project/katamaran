@@ -40,11 +40,11 @@ variable: a callee would bind that angelically and the ambiguity would return.
 
 - A top-level `DArr`/`DBytes` array's tag is its value name (`gen_data_at`).
 - A template takes its arrays' tags as Coq parameters (`LoopN`'s
-  `ln_tm ln_tx ln_tdm ln_tdx`, RSA's `sub_mem ta tb`).
+  `ln_tm ln_tx`, RSA's `sub_mem ta tb`).
 - Every lemma names the tag of EACH array it matches: `join w s t1 t2 t`
   (result `t`), `lockstep w s t1 t2`, all others one `t`, which is kept
-  (`flip` included). A done array therefore keeps its tag until a `join` gives
-  the result the source's (`join "db" "vb" "vb"`, RsaSpikeSub).
+  (`flip` included). A seeded array therefore keeps its tag until a `join`
+  gives the result another (`join 4 4 th t t`, RsaCcopyGate's header).
 - A tag mismatch is a FAILED match, not an ambiguity: the ghost or block
   consume errors.
 
@@ -86,8 +86,8 @@ When to use which:
   SKIPS the loop (a `beqz n, ret` guard). There `empty`'s address is never
   pinned and a later `join`'s plain match fails (`Example/Rsa/RsaMemmove.v`
   contract (b)). A loop in the self-call SUFFIX form needs no seeds
-  (RsaMemcpy, RsaMemset, RsaMemmove (a), RsaCcopy since P3: no ghosts in
-  the loop at all).
+  (RsaMemcpy, RsaMemset, RsaMemmove (a), RsaCcopy and the LoopN users
+  since P3: no ghosts in the loop at all).
 - **`count0` before a retagging `join`**: this empties a source remainder
   so that it can join. In the suffix form auto-close's group 1 does it
   (`count0` on a count-0 array with a unique shape).
@@ -144,22 +144,29 @@ Ghosts written by hand are not folded.
 
 ## Loops over arrays
 
-Template: `Example/Muladd/MuladdParamLoopN.v`. The remaining count n is the
-only varying variable; addresses are END − s·n.
+Template: `Example/Muladd/MuladdParamLoopN.v` (suffix form since
+PLAN-arrv-auto P3, 2026-11-12). The remaining count n is the only varying
+variable; addresses are END − s·n.
 
-- **Seeds for a loop block's done arrays** (`clem_arrv_empty`) go in
-  `ai_ghost_after` of the instruction BEFORE the block, because ghosts on an
-  instruction that carries a block never run (**cfgver-loop-vc**). Muladd's
-  tail puts `build_i` after index 66 for its block at 67. Symptom: the block
-  entry fails to match a done array that is simply absent from the heap.
-  Ghosts after a block's exit go in `ai_ghost_before` of the exit instruction.
-- **Tracking a read-only array's value.** The done array (stride −s, grown by
-  `add_first`) and the remaining source satisfy `VM = rev dM ++ rM`, with `VM`
-  a CONTRACT variable instantiated angelically at entry (`[]` seed,
-  `rM := vb`). After the loop, `flip` the done array and `join` it with the
-  emptied source; the post can then state the array with its pre value. An
-  overwritten array's value is just ∃. Worked case with negative controls:
-  `Example/Rsa/RsaSpikeSub.v` (`sub_mem_out`).
+- **Suffix form.** The block's pre and post state only the UNPROCESSED
+  suffix `arrv … (END − s·n) n END rs`. Fixed: base/end and totals; entry:
+  n and the suffix values. Auto-open takes the head, the self-call (a
+  non-tail call, **cfgver-loop-vc**) consumes the tail, auto-close folds the
+  head back on. No seeds, no done arrays, no ghosts in or around the loop.
+- **A read-only array** is stated with the SAME value in pre and post
+  (`rM`); an overwritten one is `∃ xs` in the post. Outside the loop, the
+  caller's array at its full count IS the suffix at n = total, so a block
+  fires on it directly: no hand-over, no `flip`/`join` (Muladd's tail,
+  RsaSpikeSub, RsaSpikeNest, whose inner block takes the outer suffix
+  whole). Negative controls: `MuladdParamLoopI` c1–c3, `RsaSpikeNest` (1)–(4).
+- **The array must start in the heap with the block's tag.** A tag
+  mismatch is a failed block consume (see Tags above).
+- Ghosts that ARE still needed before a block go in `ai_ghost_after` of
+  the instruction BEFORE it: ghosts on an instruction that carries a block
+  never run (**cfgver-loop-vc**). After its exit: `ai_ghost_before` of the
+  exit instruction.
+- Pre-P3 done-array form (seeds, `VM = rev dM ++ rM`, `flip` + `join`):
+  `git show 59f4e8d3:case_study/RiscvPmp/CFGVer/Example/Rsa/RsaSpikeSub.v`.
 - **Name the bare count as the existential** (cfgver-contracts, "Every
   existential must occur BARE").
 
