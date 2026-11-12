@@ -85,9 +85,9 @@ When to use which:
 - **`empty_at` instead of `empty`** when the seed is also made on a path that
   SKIPS the loop (a `beqz n, ret` guard). There `empty`'s address is never
   pinned and a later `join`'s plain match fails (`Example/Rsa/RsaMemmove.v`
-  contract (b), and `RsaCcopy.v` until PLAN-arrv-auto P3 migrates it). A
-  loop in the self-call SUFFIX form needs no seeds (RsaMemcpy, RsaMemset,
-  RsaMemmove (a) since P3: no ghosts in the loop at all).
+  contract (b)). A loop in the self-call SUFFIX form needs no seeds
+  (RsaMemcpy, RsaMemset, RsaMemmove (a), RsaCcopy since P3: no ghosts in
+  the loop at all).
 - **`count0` before a retagging `join`**: this empties a source remainder
   so that it can join. In the suffix form auto-close's group 1 does it
   (`count0` on a count-0 array with a unique shape).

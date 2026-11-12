@@ -105,8 +105,13 @@ table.
     `cself_of (Some (self_of_blk b)) ι.[a↦_]` to the fixed half
     `inst (sub_cat_left (blk_entry b)) ι` (= `env.drop`).
   - Wrappers: `GenCompose.blockSound_of_loop_contract` (also takes `Hfix`),
-    `blkValid_of_loop_contract`, `blkValid_of_loop_seg`. `seg_vc_loop b`
-    takes the BlkAnnot.
+    `blkValid_of_loop_blk` (any split block, takes `Hfix`), its `selfBlk`
+    corollaries `blkValid_of_loop_contract`/`blkValid_of_loop_seg`, and for a
+    generated SPLIT block `blkValid_of_seg_at_blk`/`blkValid_of_loop_seg_blk`.
+    When the placement is a fixed variable, `Hfix` is `intros fx e1 e2.
+    env.destroy e1. env.destroy e2. reflexivity.`
+    (`Example/Rsa/RsaCcopyGateResult.ccl_loop_valid`). `seg_vc_loop b` takes
+    the BlkAnnot.
 - The top-level triple lemma `sound_cexec_triple_addr_myWP2` is specialised
   to `self := None` (its only caller is the top-level VC); `_w` stays
   generic and takes `▷ selfSound … (cself_of self ι.[a↦_])`.

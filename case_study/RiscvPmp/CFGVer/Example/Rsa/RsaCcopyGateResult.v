@@ -61,30 +61,31 @@ Import RiscvPmpIrisAdeqParams2.
 Import SmallStepNotations.
 Import IrisModelBinary.RiscvPmpIrisBase2.
 
-(* A block-free annotation as a typed list; erases back by conversion. *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
-
 Lemma map_snd_combine_seq {A} (l : list A) k :
   List.map snd (List.combine (List.seq k (length l)) l) = l.
 Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
 
-(* ---- 1. br_ccopy's LOOP IS A VALID BLOCK --------------------------------- *)
+(* ---- 1. br_ccopy's LOOP IS A VALID BLOCK ---------------------------------
+   A SPLIT block (PLAN-arrv-auto P3: fixed cclF, entry cclE) with no
+   annotations; its placement q is a FIXED parameter, so destroying the two
+   entry valuations shows it does not depend on them. *)
 
 Lemma ccl_loop_valid : blkValid (cclBlk "vs" "dv").
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q")
-           ccl_instrs 40 14 [] (ccl_inv "vs" "dv") (ccl_post "vs" "dv")
-           (List.map liftV (ccl_annot "vs" "dv"))
-           (fun v iota => eq_refl) eq_refl valid_ccl_loop).
+  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
+           ccl_instrs 40 14 [] (ccl_pre "vs" "dv") (ccl_post "vs" "dv")
+           (List.map AST_AnnotInstrV ccl_instrs)); [ | | exact (map_aiv_instr_AST _) | exact valid_ccl_loop].
+  (* over the split context `cclF ▻▻ cclE` the two `term_var "q"` no longer
+     agree by `eq_refl` on an abstract valuation: destroy it first *)
+  - intros v iota. env.destroy iota. reflexivity.
+  - intros fx e1 e2. unfold cclF, cclE in *. env.destroy e1. env.destroy e2. reflexivity.
 Qed.
 
 (* ---- 2. br_ccopy IS A VALID BLOCK ---------------------------------------- *)
 
 Definition ccf_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) =>
-              MkAnnotInstrV (if Nat.eqb i 13 then ccf_glue "vs" "dv" else nil) ins
-                (if Nat.eqb i 2 then ccf_seeds "vs" "dv" else nil)
+              MkAnnotInstrV nil ins nil
                 (if Nat.eqb i 3 then Some (MkBlkAnnotV _ ccl_loop_valid) else None))
     (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs).
 

@@ -63,6 +63,10 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   Emiel's word. NEXT
   (needs Emiel's go-ahead): finish ccopy (Gate, GateResult rewired to the
   suffix form), then LoopN -> montymul (mixed) -> rv_chain -> P4.
+- **UPDATE (2026-11-12, end): RsaCcopy P3 DONE** (P3 entry "RsaCcopy
+  DONE"): controls, `RsaCcopyGate.v`, split-block wrappers in `GenCompose.v`,
+  `RsaCcopyGateResult.v` rewired, all built GREEN. NEXT (needs Emiel's
+  go-ahead): LoopN -> montymul (mixed) -> rv_chain -> P4.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -624,6 +628,31 @@ with the two written `take_first`s before instruction 0 DROPPED, the
   `GenCompose.v` and rewire `RsaCcopyGateResult.v` (report first, ask before
   big builds); the cfgver-arrays `empty_at` bullet ("RsaCcopy.v until
   PLAN-arrv-auto P3 migrates it").
+- **RsaCcopy DONE (2026-11-12): controls, Gate, GateResult all GREEN.**
+  - Controls in `RsaCcopy.v` (each FAILS, ~7 s): (c1) destination keeps its
+    old limbs (`ccl_dkeep`), (c2) source claimed to hold the destination's
+    old value, (c3) no `c <> 0` (`ccl_pre_g false`). New knobs:
+    `ccl_pre_g nz`, `ccl_post_g sv dlimb`, `ccl_blk_with pre post`.
+    rocq-mcp's pet OOMed (>7.6 GB) on (c3) after a GenCompose session in the
+    same pet; under coqc alone each control is 4.8 GB, ~8 s. Check slow
+    controls with coqc, not pet.
+  - `RsaCcopyGate.v` unchanged, green as is.
+  - `GenCompose.v` (Emiel: option 1, "generalise, keep the selfBlk lemmas as
+    corollaries"): `blkValid_of_loop_blk` (any split block; premises as the
+    old lemma plus `Hfix`), `blkValid_of_loop_contract` now its corollary
+    (same statement); `blkValid_of_seg_at_blk`, `blkValid_of_loop_seg_blk`
+    for a generated split block.
+  - `RsaCcopyGateResult.v`: step 1 `ccl_loop_valid : blkValid (cclBlk ..)`
+    via `blkValid_of_loop_seg_blk`. TRAP: over `cclF ▻▻ cclE`, `Hba` is no
+    longer `fun v iota => eq_refl` (the lookup through an abstract iota is
+    stuck); `env.destroy iota; reflexivity`. `Hfix`: `unfold cclF, cclE in *`
+    first, else `env.destroy` does nothing. Step 2 has no glue/seeds;
+    `liftV` removed.
+  - Docs: CFGVer/CLAUDE.md GenCompose row, cfgver-loop-vc "Wrappers",
+    cfgver-arrays `empty_at` bullet (ccopy migrated).
+  - Other users of GenCompose/EndToEnd/GenProg (Muladd/CheckScalar/Spike
+    Results) were NOT rebuilt: the changed lemma kept its statement, so they
+    are only stale `.vo`s (merge gate).
 - Deferred to P4 docs (a `Verifier.v` comment edit rebuilds the light
   chain): `Verifier.v` ~1188 ("RsaMemcpy leave those to their posts") and
   ~1320 (the D4 incident, now the pre-P3 form).
@@ -683,3 +712,5 @@ copy relations need no take/drop. Kept as O3's fallback.
 | 2026-11-10 | D4 RSA light rest | user s: Memset 14.60 (13.93), Memmove 20.17 (19.58), SpikeSub 24.47 (24.52), SpikeSub2 25.90 (25.74), SpikeSb 13.89 (13.61), SpikeArrv 16.38 (15.26, after the control fix), SpikeNest 31.35 (21.80) | all GREEN; SpikeArrv control replaced (D4 RESULT) |
 | 2026-11-10 | D4 SpikeNest baseline | user: file 32.68 s with D4 / 31.73 s with auto_close stubbed to []; control l.321 9.39 / 7.84 s | D4 costs ~1.5 s there; the 1.44x vs R1 is mostly not D4 |
 | 2026-11-11 | LoopN probe re-measure | user: written vm 7.36/7.62, rest 4.78/4.81, Qed 3.49/3.51; auto vm 7.30/7.47, rest 4.83/5.31, Qed 3.48/3.44 | one VC per coqc; 5.0 GB both; the 1.6x (shared process) retracted |
+| 2026-11-12 | heavy chain after Solver M1-M4 | 907 s wall, 811 s user, 8.05 GB peak | `make -j1` Adequacy.vo + Validity.vo (BinaryResources .. Validity), watchdog, no kills |
+| 2026-11-12 | P3 ccopy finish | user: RsaCcopy 50.72 (valid_ccl_loop 5.30, controls 7.13/6.70/7.28), RsaCcopyGate 34.28 (valid_cg 12.88), GenCompose 25.95, EndToEnd 40.88, GenProg 18.51, RsaCcopyGateResult 22.35 s | all GREEN; peaks 5.49 / 5.38 / 7.44 / 7.49 / 7.44 / 7.44 GB; RsaCcopy was 30.3 s without the three controls |

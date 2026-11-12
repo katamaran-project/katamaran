@@ -231,7 +231,8 @@ Definition ccl_at {Σ} (p S : Term Σ ty_xlenbits) (k : nat) : Assertion Σ :=
 Definition ccl_limbs {Σ} (p S : Term Σ ty_xlenbits) : Assertion Σ :=
   asn.formula (formula_relop bop.bvule (t_lit 4) (t_sub p S)).
 
-Definition ccl_pre (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits) :=
+(* `nz := false` drops `c <> 0` (negative control (c3)) *)
+Definition ccl_pre_g (nz : bool) (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits) :=
   let hs := hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3") in
   let hdr k :=
     ( ccl_at (term_var "p") (term_var "S") k
@@ -244,7 +245,7 @@ Definition ccl_pre (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits) :
     ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "E" ∗ secLeakvar "S"
     ∗ clem_arrv_angelic 1 1 ts (term_var "p") (term_var "c") (term_var "E") (term_var "srest")
     ∗ clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "drest")
-    ∗ secLeakvar "c" ∗ clem_nonzero (term_var "c")
+    ∗ secLeakvar "c" ∗ (if nz then clem_nonzero (term_var "c") else ⊤%asn)
     ∗ asn.formula (formula_relop bop.eq (term_var "E") (t_end (term_var "p") (term_var "c")))
     ∗ asn.or
         ( ccl_limbs (term_var "p") (term_var "S")
@@ -256,21 +257,23 @@ Definition ccl_pre (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits) :
        could (c = -1) *)
     ∗ asn.formula (formula_relop bop.bvult (term_var "c")
                                            (term_val ty_xlenbits (bv.of_N 0x80000005))) )%asn.
+Definition ccl_pre := ccl_pre_g true.
 
 (* the source suffix unchanged; the destination suffix keeps its remaining
-   header bytes, its limbs unnamed *)
-Definition ccl_post (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+   header bytes, its limbs unnamed.  `_g`: the source's value `sv` and the
+   destination's limb-phase assertion `dlimb` as parameters (negative
+   controls (c1), (c2)) *)
+Definition cclP : LCtx := cclCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits.
+Definition ccl_post_g (ts td : string) (sv : Term cclP (clemv_ty 1)) (dlimb : Assertion cclP)
+    : Assertion cclP :=
   let dst k :=
     ( ccl_at (term_var "p") (term_var "S") k
       ∗ asn.exist "dl'" (clemv_ty 1)
           (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F")
              (cons_terms (List.skipn k (hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3")))
                 (term_var "dl'"))) )%asn in
-  ( clem_arrv_angelic 1 1 ts (term_var "p") (term_var "c") (term_var "E") (term_var "srest")
-    ∗ asn.or
-        ( ccl_limbs (term_var "p") (term_var "S")
-          ∗ asn.exist "dd" (clemv_ty 1)
-              (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "dd")) )
+  ( clem_arrv_angelic 1 1 ts (term_var "p") (term_var "c") (term_var "E") sv
+    ∗ asn.or (ccl_limbs (term_var "p") (term_var "S") ∗ dlimb)
         (asn.or (dst 0%nat) (asn.or (dst 1%nat) (asn.or (dst 2%nat) (dst 3%nat))))
     ∗ asn.exist "w0" ty_xlenbits (A0 ↦ᵣ term_var "w0")
     ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
@@ -279,6 +282,10 @@ Definition ccl_post (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits �
     ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
     ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5")
     ∗ asn.exist "w6" ty_xlenbits (A6 ↦ᵣ term_var "w6") )%asn.
+Definition ccl_post (ts td : string) : Assertion cclP :=
+  ccl_post_g ts td (term_var "srest")
+    (asn.exist "dd" (clemv_ty 1)
+       (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "dd"))).
 
 Definition cclRec (ts td : string) : @CFGVerifierContract cclCtx :=
   gen_seg_contract (term_var "q") (term_var "q") ccl_instrs 40 14 [] (ccl_pre ts td) (ccl_post ts td).
@@ -289,6 +296,31 @@ Definition ccl_annot : list AnnotInstr := List.map AST_AnnotInstr ccl_instrs.
 
 Lemma valid_ccl_loop : cfg_vc_loop (cclBlk "vs" "dv") ccl_annot.
 Proof. Time solve_cc_all. Qed.
+
+(* NEGATIVE CONTROLS for the ghost-free loop (each must FAIL; the RsaMemcpy
+   template) *)
+Definition ccl_blk_with (pre : Assertion (cclCtx ▻ "a"∷ty_xlenbits)) (post : Assertion cclP)
+    : BlkAnnot :=
+  {| blk_fixed := cclF; blk_entry := cclE;
+     blk_contract := gen_seg_contract (term_var "q") (term_var "q") ccl_instrs 40 14 [] pre post |}.
+Definition ccl_dkeep : Assertion cclP :=
+  clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "drest").
+
+(* (c1) the destination's limbs keep their old value (under a secret ctl
+   they hold either array's bytes) *)
+Goal cfg_vc_loop (ccl_blk_with (ccl_pre "vs" "dv") (ccl_post_g "vs" "dv" (term_var "srest") ccl_dkeep))
+  ccl_annot.
+Proof. Time Fail solve_cc_all. Abort.
+(* (c2) the source claimed to hold the destination's old value *)
+Goal cfg_vc_loop (ccl_blk_with (ccl_pre "vs" "dv")
+  (ccl_post_g "vs" "dv" (term_var "drest")
+     (asn.exist "dd" (clemv_ty 1)
+        (clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "dd")))))
+  ccl_annot.
+Proof. Time Fail solve_cc_all. Abort.
+(* (c3) no `c <> 0`: auto-open's take_first cannot fire *)
+Goal cfg_vc_loop (ccl_blk_with (ccl_pre_g false "vs" "dv") (ccl_post "vs" "dv")) ccl_annot.
+Proof. Time Fail solve_cc_all. Abort.
 
 (* ------------------------------------------------------------------------ *)
 (* 2. br_ccopy, ITS EXIT THE RETURN ADDRESS                                 *)

@@ -2264,7 +2264,37 @@ End SegCompose.
    faithfulness at every address and the placement premise `Hpl`.  The VC is
    the loop VC (PLAN-loop-rule.md, TODO I7): the loop rule
    (Adequacy.blockSound_of_loop_vc) does the induction, if any.  The result
-   goes straight into another program's annotation (vb_ok). *)
+   goes straight into another program's annotation (vb_ok).
+   For ANY block, split fixed/entry parameters included (PLAN-arrv-auto P3):
+   `Hfix` says the placement depends only on the FIXED parameters, which the
+   self-call shares with the run (Adequacy.blockSound_of_loop_vc). *)
+Lemma blkValid_of_loop_blk (b : BlkAnnot)
+    (LV : list (AnnotInstrV blkValid))
+    (Hv : cfg_vc_loop b (List.map eraseV LV))
+    (Hcode : List.map aiv_instr LV = cfg_instrs (blk_contract b))
+    (Hf : forall Σ (GS : sailGS2 Σ) (v : bv xlenbits),
+            ⊢ blockFaithful (List.map eraseV LV) v b
+                (table_of_list (cfg_placement (blk_contract b)) 0 (List.map eraseV LV)))
+    (Hpl : forall Σ (GS : sailGS2 Σ) (v : bv xlenbits) (ι : Valuation (blk_ctx b)),
+        asn.interpret (extend_to_minimal_pre (cfg_precondition (blk_contract b)))
+          (ι.["a"∷ty_xlenbits ↦ SyncVal v]) ⊢
+        ⌜inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement (blk_contract b)) ι = SyncVal v⌝)
+    (Hfix : forall (fx : Valuation (blk_fixed b)) (e1 e2 : Valuation (blk_entry b)),
+        inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement (blk_contract b)) (env.cat fx e1)
+        = inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement (blk_contract b)) (env.cat fx e2)) :
+  blkValid b.
+Proof.
+  intros Σ GS words v.
+  iPoseProof (blockSound_of_loop_contract words b (List.map eraseV LV) Hv
+                (eq_trans (strip_eraseV LV) Hcode)) as "H".
+  - intros v'. apply blocksSound_of_V.
+  - intros v' ι. apply (Hpl Σ GS v' ι).
+  - exact Hfix.
+  - iApply ("H" with "[]"); iIntros (v'); iApply Hf.
+Qed.
+
+(* the all-fixed case: no entry parameters, so the placement is trivially
+   fixed *)
 Lemma blkValid_of_loop_contract {R : LCtx} (c : @CFGVerifierContract R)
     (LV : list (AnnotInstrV blkValid))
     (Hv : cfg_vc_loop (selfBlk c) (List.map eraseV LV))
@@ -2278,15 +2308,9 @@ Lemma blkValid_of_loop_contract {R : LCtx} (c : @CFGVerifierContract R)
         ⌜inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement c) ι = SyncVal v⌝) :
   blkValid (selfBlk c).
 Proof.
-  intros Σ GS words v.
-  iPoseProof (blockSound_of_loop_contract words (selfBlk c) (List.map eraseV LV) Hv
-                (eq_trans (strip_eraseV LV) Hcode)) as "H".
-  - intros v'. apply blocksSound_of_V.
-  - intros v' ι. apply (Hpl Σ GS v' ι).
-  - (* no entry parameters: the placement is trivially fixed *)
-    intros fx e1 e2. cbn [selfBlk blk_entry] in e1, e2.
-    destruct (env.view e1). destruct (env.view e2). reflexivity.
-  - iApply ("H" with "[]"); iIntros (v'); iApply Hf.
+  apply (blkValid_of_loop_blk (selfBlk c) LV Hv Hcode Hf Hpl).
+  intros fx e1 e2. cbn [selfBlk blk_entry] in e1, e2.
+  destruct (env.view e1). destruct (env.view e2). reflexivity.
 Qed.
 
 (* ...and for a generated segment the faithfulness is blockFaithful_of_seg_at
@@ -2344,6 +2368,75 @@ Lemma blkValid_of_loop_seg {R : LCtx}
 Proof.
   apply (blkValid_of_seg_at base base_a (exit_of_off base target) code fl regs
            extra_pre post LV Hba); [|exact Hcode|exact Hv].
+  intros Σ GS v iota. iIntros "Hpre".
+  iDestruct (seg_pre_placement base base_a (exit_of_off base target) code fl regs
+               extra_pre post iota v (Hba v iota) with "Hpre") as "%Hp".
+  iPureIntro. exact (seg_exit_sync_off base target iota v Hp).
+Qed.
+
+(* ...and for a SPLIT block over a generated segment (fixed F, entry E;
+   PLAN-arrv-auto P3): the same premises plus `Hfix` on the base, which is
+   the placement.  The faithfulness is blockFaithful_of_seg_at's, by
+   conversion: blockFaithful reads only blk_ctx, blk_contract and blk_exit,
+   and `(F ▻▻ E) ▻▻ ε` reduces to `F ▻▻ E`.  Worked example:
+   Example/Rsa/RsaCcopyGateResult.ccl_loop_valid. *)
+Lemma blkValid_of_seg_at_blk {F E : LCtx}
+    (base : Term (F ▻▻ E) ty_xlenbits) (base_a : Term (F ▻▻ E ▻ "a"∷ty_xlenbits) ty_xlenbits)
+    (ex : Term (F ▻▻ E) ty_xlenbits)
+    (code : list AST) (fl : nat) (regs : list reg_spec_rel)
+    (extra_pre : Assertion (F ▻▻ E ▻ "a"∷ty_xlenbits))
+    (post : Assertion (F ▻▻ E ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
+    (LV : list (AnnotInstrV blkValid))
+    (Hba : forall (v : bv xlenbits) (iota : Valuation (F ▻▻ E)),
+             inst (T := fun Σ => Term Σ ty_xlenbits) base_a
+               (iota.["a"∷ty_xlenbits ↦ ty.SyncVal v])
+             = inst (T := fun Σ => Term Σ ty_xlenbits) base iota)
+    (Hex : forall Σ (GS : sailGS2 Σ) (v : bv xlenbits) (iota : Valuation (F ▻▻ E)),
+             asn.interpret (extend_to_minimal_pre (cfg_precondition
+                 (gen_seg_contract_at base base_a ex code fl regs extra_pre post)))
+               (iota.["a"∷ty_xlenbits ↦ ty.SyncVal v])
+             ⊢ ⌜ exists x, inst (T := fun Σ => Term Σ ty_xlenbits) ex iota = ty.SyncVal x ⌝)
+    (Hfix : forall (fx : Valuation F) (e1 e2 : Valuation E),
+        inst (T := fun Σ => Term Σ ty_xlenbits) base (env.cat fx e1)
+        = inst (T := fun Σ => Term Σ ty_xlenbits) base (env.cat fx e2))
+    (Hcode : List.map aiv_instr LV = code)
+    (Hv : cfg_vc_loop {| blk_fixed := F; blk_entry := E;
+                         blk_contract := gen_seg_contract_at base base_a ex code fl regs extra_pre post |}
+            (List.map eraseV LV)) :
+  blkValid {| blk_fixed := F; blk_entry := E;
+              blk_contract := gen_seg_contract_at base base_a ex code fl regs extra_pre post |}.
+Proof.
+  apply (blkValid_of_loop_blk _ LV Hv Hcode); [ | | exact Hfix].
+  - intros Σ GS v.
+    exact (blockFaithful_of_seg_at base base_a ex code fl regs extra_pre post v
+             (List.map eraseV LV) (Hba v) (Hex Σ GS v) (eq_trans (strip_eraseV LV) Hcode)).
+  - intros Σ GS v iota. exact (seg_pre_placement base base_a ex code fl regs
+                                 extra_pre post iota v (Hba v iota)).
+Qed.
+
+(* the offset case of the split block *)
+Lemma blkValid_of_loop_seg_blk {F E : LCtx}
+    (base : Term (F ▻▻ E) ty_xlenbits) (base_a : Term (F ▻▻ E ▻ "a"∷ty_xlenbits) ty_xlenbits)
+    (code : list AST) (target : N) (fl : nat) (regs : list reg_spec_rel)
+    (extra_pre : Assertion (F ▻▻ E ▻ "a"∷ty_xlenbits))
+    (post : Assertion (F ▻▻ E ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
+    (LV : list (AnnotInstrV blkValid))
+    (Hba : forall (v : bv xlenbits) (iota : Valuation (F ▻▻ E)),
+             inst (T := fun Σ => Term Σ ty_xlenbits) base_a
+               (iota.["a"∷ty_xlenbits ↦ ty.SyncVal v])
+             = inst (T := fun Σ => Term Σ ty_xlenbits) base iota)
+    (Hfix : forall (fx : Valuation F) (e1 e2 : Valuation E),
+        inst (T := fun Σ => Term Σ ty_xlenbits) base (env.cat fx e1)
+        = inst (T := fun Σ => Term Σ ty_xlenbits) base (env.cat fx e2))
+    (Hcode : List.map aiv_instr LV = code)
+    (Hv : cfg_vc_loop {| blk_fixed := F; blk_entry := E;
+                         blk_contract := gen_seg_contract base base_a code target fl regs extra_pre post |}
+            (List.map eraseV LV)) :
+  blkValid {| blk_fixed := F; blk_entry := E;
+              blk_contract := gen_seg_contract base base_a code target fl regs extra_pre post |}.
+Proof.
+  apply (blkValid_of_seg_at_blk base base_a (exit_of_off base target) code fl regs
+           extra_pre post LV Hba); [|exact Hfix|exact Hcode|exact Hv].
   intros Σ GS v iota. iIntros "Hpre".
   iDestruct (seg_pre_placement base base_a (exit_of_off base target) code fl regs
                extra_pre post iota v (Hba v iota) with "Hpre") as "%Hp".
