@@ -3280,11 +3280,12 @@ End Lin.
     Qed.
 
     (* ---- PLAN-bv-arith-solver S3: decide bv eq/neq/ule/ult by INTERVALS from wco ----
-       Seed an unsigned interval per atom from the path condition's relops
-       against a literal (bvult/bvule/eq/neq/propeq), propagate it through the
-       linear view of the term (rng_lin_int; rng_wrapf is exact only when no
-       multiple of 2^n is crossed, else the full range), and decide the relop
-       when the intervals of `t1 - t2` (eq/neq) or of t1, t2 (ule/ult) settle it.
+       Seed constraints on LINEAR FORMS from the path condition's relops
+       (bvult/bvule/eq/neq/propeq; the seed table, Section RngC below),
+       propagate them through the linear view of the term (rng_lin_int;
+       rng_wrapf is exact only when no multiple of 2^n is crossed, else the
+       full range), and decide the relop when the intervals of `t1 - t2`
+       (eq/neq) or of t1, t2 (ule/ult) settle it, else by M4 (rng_m4).
        DECIDE ONLY (D1): it never rewrites, so a None is always safe.
        Projection-based: rng_uprj reads the unsigned value of each run of the
        pair, so the verdict holds componentwise.  Every helper is prefixed rng_
@@ -3351,8 +3352,6 @@ End Lin.
       Definition rng_full : Z * Z := (0, m - 1)%Z.
       Definition rng_meet (r1 r2 : Z * Z) : Z * Z := (Z.max (fst r1) (fst r2), Z.min (snd r1) (snd r2)).
       Definition rng_inr (r : Z * Z) (z : Z) : Prop := (fst r <= z <= snd r)%Z.
-      Lemma rng_inr_full p t ι : rng_inr rng_full (rng_uprj p t ι).
-      Proof. pose proof (rng_uprj_bounds p t ι). unfold rng_inr, rng_full; cbn; lia. Qed.
       Lemma rng_inr_meet r1 r2 z : rng_inr r1 z -> rng_inr r2 z -> rng_inr (rng_meet r1 r2) z.
       Proof. unfold rng_inr, rng_meet; cbn; lia. Qed.
 
@@ -3360,53 +3359,6 @@ End Lin.
       Variant rng_rk := RngRkUlt | RngRkUle | RngRkEq | RngRkNeq.
       Definition rng_rk_holds {j} (k : rng_rk) (x y : bv j) : Prop :=
         match k with RngRkUlt => bv.ult x y | RngRkUle => bv.ule x y | RngRkEq => x = y | RngRkNeq => x <> y end.
-      Definition rng_qval (t : T) : option (bv n) := match q_view t with QVal v => Some v | _ => None end.
-      Lemma rng_qval_spec t v : rng_qval t = Some v -> t = term_val (ty.bvec n) v.
-      Proof. unfold rng_qval. pose proof (q_view_spec t) as H. destruct (q_view t); try discriminate. now intros [= <-]. Qed.
-      Lemma rng_prj_val p v ι : rng_prj p (inst (term_val (ty.bvec n) v : T) ι) = v.
-      Proof. now destruct p. Qed.
-
-      Definition rng_seed_core (k : rng_rk) (a b t : T) : option (Z * Z) :=
-        if Term_eqb a t then
-          match rng_qval b with
-          | Some v => let u := bv.unsigned v in
-              match k with RngRkUlt => Some (0, u - 1)%Z | RngRkUle => Some (0, u)%Z | RngRkEq => Some (u, u)
-                         | RngRkNeq => if (u =? 0)%Z then Some (1, m - 1)%Z else None end
-          | None => None end
-        else if Term_eqb b t then
-          match rng_qval a with
-          | Some v => let u := bv.unsigned v in
-              match k with RngRkUlt => Some (u + 1, m - 1)%Z | RngRkUle => Some (u, m - 1)%Z | RngRkEq => Some (u, u)
-                         | RngRkNeq => if (u =? 0)%Z then Some (1, m - 1)%Z else None end
-          | None => None end
-        else None.
-
-      Lemma rng_ne0_ge1 (x v : bv n) : x <> v -> bv.unsigned v = 0%Z -> (1 <= bv.unsigned x)%Z.
-      Proof.
-        intros Hne Hv. pose proof (bv.unsigned_bounds x).
-        destruct (Z.eq_dec (bv.unsigned x) 0) as [Hx|]; [|lia].
-        exfalso. apply Hne, bv.unsigned_inj. now rewrite Hx Hv.
-      Qed.
-
-      Lemma rng_seed_core_sound k a b t r p ι : rng_seed_core k a b t = Some r ->
-        rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> rng_inr r (rng_uprj p t ι).
-      Proof.
-        unfold rng_seed_core. pose proof (rng_uprj_bounds p t ι) as Hb. unfold rng_uprj in Hb |- *.
-        destruct (Term_eqb_spec a t) as [<-|_].
-        - destruct (rng_qval b) as [v|] eqn:Hq; [|discriminate]. apply rng_qval_spec in Hq as ->.
-          rewrite rng_prj_val. pose proof (bv.unsigned_bounds v).
-          destruct k; cbn [rng_rk_holds]; [| | |destruct (Z.eqb_spec (bv.unsigned v) 0)]; intros [= <-]; unfold rng_inr; cbn [fst snd];
-            rewrite ?bv.ult_iff_unsigned_lt ?bv.ule_iff_unsigned_le; intros HH;
-            [lia|lia|rewrite HH; lia|eapply rng_ne0_ge1 in HH; [lia|eassumption]].
-        - destruct (Term_eqb_spec b t) as [<-|_]; [|discriminate].
-          destruct (rng_qval a) as [v|] eqn:Hq; [|discriminate]. apply rng_qval_spec in Hq as ->.
-          rewrite rng_prj_val. pose proof (bv.unsigned_bounds v).
-          destruct k; cbn [rng_rk_holds]; [| | |destruct (Z.eqb_spec (bv.unsigned v) 0)]; intros [= <-]; unfold rng_inr; cbn [fst snd];
-            rewrite ?bv.ult_iff_unsigned_lt ?bv.ule_iff_unsigned_le; intros HH;
-            [lia|lia|rewrite -HH; lia|].
-          assert (HH' : rng_prj p (inst b ι) <> v) by (intros E; now apply HH).
-          eapply rng_ne0_ge1 in HH'; [lia|eassumption].
-      Qed.
     End RngA.
 
 
@@ -3415,66 +3367,11 @@ End Lin.
       Local Notation T := (Term Σ (ty.bvec n)).
       Local Notation m := (2 ^ Z.of_nat n)%Z.
 
-      Definition rng_seed_rel {σ} (k : rng_rk) (a b : Term Σ σ) (t : T) : option (Z * Z) :=
-        match σ return Term Σ σ -> Term Σ σ -> option (Z * Z) with
-        | ty.bvec j => fun a b =>
-            match Nat.eq_dec j n with
-            | left e => rng_seed_core k (eq_rect j (fun j => Term Σ (ty.bvec j)) a n e)
-                                    (eq_rect j (fun j => Term Σ (ty.bvec j)) b n e) t
-            | right _ => None end
-        | _ => fun _ _ => None end a b.
-
-      Lemma rng_seed_rel_sound {j} k (a b : Term Σ (ty.bvec j)) t r p ι : rng_seed_rel k a b t = Some r ->
-        rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> rng_inr r (rng_uprj p t ι).
-      Proof.
-        cbn. destruct (Nat.eq_dec j n) as [e|]; [subst j|discriminate]. cbn.
-        apply rng_seed_core_sound.
-      Qed.
-
-      Definition rng_formula_seed (f : Formula Σ) (t : T) : option (Z * Z) :=
-        match f with
-        | formula_relop op a b =>
-            match op in bop.RelOp σ return Term Σ σ -> Term Σ σ -> option (Z * Z) with
-            | bop.bvult => fun a b => rng_seed_rel RngRkUlt a b t
-            | bop.bvule => fun a b => rng_seed_rel RngRkUle a b t
-            | bop.eq => fun a b => rng_seed_rel RngRkEq a b t
-            | bop.neq => fun a b => rng_seed_rel RngRkNeq a b t
-            | _ => fun _ _ => None end a b
-        | formula_propeq a b => rng_seed_rel RngRkEq a b t
-        | _ => None
-        end.
-
       Lemma rng_relop_prj {j} (op : bop.RelOp (ty.bvec j)) (a b : Term Σ (ty.bvec j)) ι p :
         instprop (formula_relop op a b) ι -> bop.eval_relop_prop op (rng_prj p (inst a ι)) (rng_prj p (inst b ι)).
       Proof.
         cbn. rewrite bop.comProjLeftRVEval_relop_relprop bop.comProjRightRVEval_relop_relprop.
         destruct p; cbn; tauto.
-      Qed.
-
-      Lemma rng_formula_seed_sound f t r p ι : rng_formula_seed f t = Some r -> instprop f ι -> rng_inr r (rng_uprj p t ι).
-      Proof.
-        destruct f as [| | | σ op a b | | | | | σ a b |]; cbn [rng_formula_seed]; try discriminate.
-        - destruct op as [τ|τ| | |j|j|j|j]; try discriminate;
-            [destruct τ; try discriminate|destruct τ; try discriminate| |];
-            intros Hs Hf; (eapply rng_seed_rel_sound; [exact Hs|]);
-            apply (rng_relop_prj p) in Hf; exact Hf.
-        - destruct σ; try discriminate. intros Hs Hf.
-          eapply rng_seed_rel_sound; [exact Hs|]. cbn in Hf |- *. now rewrite Hf.
-      Qed.
-
-      Fixpoint rng_pc_seed (C : PathCondition Σ) (t : T) : Z * Z :=
-        match C with
-        | ctx.nil => rng_full (n := n)
-        | ctx.snoc C f => match rng_formula_seed f t with
-                          | Some r => rng_meet r (rng_pc_seed C t)
-                          | None => rng_pc_seed C t end
-        end.
-      Lemma rng_pc_seed_sound C t p ι : instprop C ι -> rng_inr (rng_pc_seed C t) (rng_uprj p t ι).
-      Proof.
-        induction C as [|C IHC f]; cbn [rng_pc_seed].
-        - intros _. apply rng_inr_full.
-        - intros [HC Hf]. destruct (rng_formula_seed f t) as [r|] eqn:Hs; [|now apply IHC].
-          apply rng_inr_meet; [|now apply IHC]. eapply rng_formula_seed_sound; eassumption.
       Qed.
 
       Definition rng_mulint (k : Z) (r : Z * Z) : Z * Z :=
@@ -3511,32 +3408,6 @@ End Lin.
         - unfold rng_full; cbn [fst snd]. pose proof (Z.mod_pos_bound s m Hm). lia.
       Qed.
 
-      Definition rng_is_self (ms : list (Z * T)) (t : T) : bool :=
-        match ms with cons (_, a) nil => Term_eqb a t | _ => false end.
-      Fixpoint rng_iv (fuel : nat) (C : PathCondition Σ) (t : T) {struct fuel} : Z * Z :=
-        rng_meet (rng_pc_seed C t)
-          match fuel with
-          | O => rng_full (n := n)
-          | S f => match rng_qval t with
-                   | Some v => (bv.unsigned v, bv.unsigned v)
-                   | None => let '(c, ms) := lin_view f t in
-                             if rng_is_self ms t then rng_full (n := n)
-                             else rng_wrapf (rng_lin_int (rng_iv f C) (rng_sr (n := n) c) (rng_sr_ms ms))
-                   end
-          end.
-      Lemma rng_sound fuel C t p ι : instprop C ι -> rng_inr (rng_iv fuel C t) (rng_uprj p t ι).
-      Proof.
-        revert t; induction fuel as [|f IH]; intros t HC; cbn [rng_iv];
-          (apply rng_inr_meet; [now apply rng_pc_seed_sound|]).
-        - apply rng_inr_full.
-        - destruct (rng_qval t) as [v|] eqn:Hq.
-          + apply rng_qval_spec in Hq as ->. rewrite rng_uprj_val. unfold rng_inr; cbn [fst snd]; lia.
-          + pose proof (lin_view_sound f t) as Hl. destruct (lin_view f t) as [c ms].
-            destruct (rng_is_self ms t); [apply rng_inr_full|].
-            assert (E : rng_uprj p t ι = rng_uprj p (lin_eval c ms) ι) by (apply rng_uprj_equiv; now symmetry).
-            rewrite E rng_uprj_lin_eval -rng_lin_sum_sr. apply rng_wrapf_sound, rng_lin_int_sound.
-            intros a. now apply IH.
-      Qed.
     End RngB.
 
 
@@ -3562,48 +3433,6 @@ End Lin.
         - unfold rng_uprj. split; [apply bv.unsigned_inj|intros ->; reflexivity].
       Qed.
       Definition rng_fuel : nat := 8.
-      Definition rng_eqb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
-        let r := rng_iv rng_fuel C (lin_diff t1 t2) in
-        if (1 <=? fst r)%Z then Some false else if (snd r <=? 0)%Z then Some true else None.
-      Lemma rng_eqb_sound C t1 t2 b ι p : rng_eqb C t1 t2 = Some b -> instprop C ι ->
-        (rng_prj p (inst t1 ι) = rng_prj p (inst t2 ι) <-> b = true).
-      Proof.
-        unfold rng_eqb. intros Hb HC.
-        pose proof (rng_sound rng_fuel C (lin_diff t1 t2) p ι HC) as Hr.
-        pose proof (rng_uprj_bounds p (lin_diff t1 t2) ι) as Hu.
-        transitivity (@eq Z (rng_uprj p (lin_diff t1 t2) ι) 0%Z); [symmetry; apply rng_uprj_diff_zero|].
-        destruct (rng_iv rng_fuel C (lin_diff t1 t2)) as [lo hi]. unfold rng_inr in Hr; cbn [fst snd] in Hb, Hr.
-        destruct (Z.leb_spec 1 lo); [injection Hb as <-; split; [lia|discriminate]|].
-        destruct (Z.leb_spec hi 0); [injection Hb as <-; split; [reflexivity|intros _; lia]|discriminate].
-      Qed.
-      Definition rng_ultb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
-        let r1 := rng_iv rng_fuel C t1 in let r2 := rng_iv rng_fuel C t2 in
-        if (snd r1 <? fst r2)%Z then Some true else if (snd r2 <=? fst r1)%Z then Some false else None.
-      Lemma rng_ultb_sound C t1 t2 b ι p : rng_ultb C t1 t2 = Some b -> instprop C ι ->
-        (bv.ult (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
-      Proof.
-        unfold rng_ultb. intros Hb HC. rewrite bv.ult_iff_unsigned_lt.
-        change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
-        change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
-        pose proof (rng_sound rng_fuel C t1 p ι HC) as H1. pose proof (rng_sound rng_fuel C t2 p ι HC) as H2.
-        destruct (rng_iv rng_fuel C t1) as [l1 h1], (rng_iv rng_fuel C t2) as [l2 h2]. unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
-        destruct (Z.ltb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
-        destruct (Z.leb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|discriminate].
-      Qed.
-      Definition rng_uleb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
-        let r1 := rng_iv rng_fuel C t1 in let r2 := rng_iv rng_fuel C t2 in
-        if (snd r1 <=? fst r2)%Z then Some true else if (snd r2 <? fst r1)%Z then Some false else None.
-      Lemma rng_uleb_sound C t1 t2 b ι p : rng_uleb C t1 t2 = Some b -> instprop C ι ->
-        (bv.ule (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
-      Proof.
-        unfold rng_uleb. intros Hb HC. rewrite bv.ule_iff_unsigned_le.
-        change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
-        change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
-        pose proof (rng_sound rng_fuel C t1 p ι HC) as H1. pose proof (rng_sound rng_fuel C t2 p ι HC) as H2.
-        destruct (rng_iv rng_fuel C t1) as [l1 h1], (rng_iv rng_fuel C t2) as [l2 h2]. unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
-        destruct (Z.leb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
-        destruct (Z.ltb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|discriminate].
-      Qed.
       Lemma rng_relop_iff {j} (op : bop.RelOp (ty.bvec j)) (a b : Term Σ (ty.bvec j)) ι :
         instprop (formula_relop op a b) ι <-> forall p, bop.eval_relop_prop op (rng_prj p (inst a ι)) (rng_prj p (inst b ι)).
       Proof.
@@ -3617,6 +3446,483 @@ End Lin.
         split; [intros [= -> ->] [|]; reflexivity|intros H; f_equal; [apply (H true)|apply (H false)]].
       Qed.
     End RngDec.
+
+    (* ---- PLAN-bv-arith-solver REVISION 2026-11-12, M1-M4 ----
+       A wco fact becomes a SEED: a constraint (interval RngIn or excluded
+       point RngNe) on the unsigned value of a LINEAR FORM (c, Σ k·a), signed
+       coefficients, pruned, from canon_term per side (M1).  rng_table C is
+       built once per query.  A query form matches a seed up to a constant
+       offset or a negation (rng_match).  Excluded points trim an interval's
+       endpoints (M2).  An ult/ule between two non-constants bounds each side
+       by the other's constant bound when it has one (M3, rng_bnd).
+       rng_ivB recurses through the atoms of a form (fuel rng_fuel), in base
+       coordinates (constant 0); rng_iv adds the constant once and wraps.
+       M4 (rng_m4): a fact a ≤u b gives u(b) = u(a) + u(b - a) exactly; a
+       goal t1 <u/≤u t2 whose forms are a + j, b + k with no wrap is decided
+       from the interval of b - a shifted by k - j.  DECIDE ONLY. *)
+    Section RngC.
+      Context {Σ : LCtx} {n : nat}.
+      Local Notation T := (Term Σ (ty.bvec n)).
+      Local Notation m := (2 ^ Z.of_nat n)%Z.
+      Local Notation LF := (Z * list (Z * T))%type.
+
+      (* ---- linear forms: c + Σ k·a, coefficients signed-reduced, zeros pruned ---- *)
+      Definition rng_lform (c : Z) (ms : list (Z * T)) : LF := (rng_sr (n := n) c, rng_sr_ms (n := n) (lin_prune ms)).
+      Definition rng_lf (t : T) : LF := let '(c, ms) := lin_view qfuel (canon_term t) in rng_lform c ms.
+      Definition rng_lfd (t1 t2 : T) : LF := let '(c, ms) := lin_view qfuel (lin_diff t1 t2) in rng_lform c ms.
+      Definition rng_val (p : bool) (ι : Valuation Σ) (f : LF) : Z := (rng_lin_sum (fst f) (snd f) ι p mod m)%Z.
+
+      (* ---- seeds: a constraint on the unsigned value of one linear form ---- *)
+      Variant rng_sk := RngIn (lo hi : Z) | RngNe (v : Z).
+      Definition rng_seed : Type := (LF * rng_sk)%type.
+      Definition rng_holds (p : bool) (ι : Valuation Σ) (s : rng_seed) : Prop :=
+        let z := rng_val p ι (fst s) in
+        match snd s with RngIn lo hi => (lo <= z <= hi)%Z | RngNe v => z <> (v mod m)%Z end.
+
+      (* an upper (dflt m-1) / lower (dflt 0) bound of a form: exact if it is a constant *)
+      Definition rng_bnd (f : LF) (dflt : Z) : Z := match snd f with nil => (fst f mod m)%Z | _ => dflt end.
+      Definition rng_seeds_core (k : rng_rk) (a b : T) : list rng_seed :=
+        match k with
+        | RngRkEq => cons (rng_lfd a b, RngIn 0 0) nil
+        | RngRkNeq => cons (rng_lfd a b, RngNe 0) nil
+        | RngRkUlt => let fa := rng_lf a in let fb := rng_lf b in
+            cons (fa, RngIn 0 (rng_bnd fb (m - 1) - 1)) (cons (fb, RngIn (rng_bnd fa 0 + 1) (m - 1)) nil)
+        | RngRkUle => let fa := rng_lf a in let fb := rng_lf b in
+            cons (fa, RngIn 0 (rng_bnd fb (m - 1))) (cons (fb, RngIn (rng_bnd fa 0) (m - 1)) nil)
+        end%Z.
+      Definition rng_seeds_rel {σ} (k : rng_rk) (a b : Term Σ σ) : list rng_seed :=
+        match σ return Term Σ σ -> Term Σ σ -> list rng_seed with
+        | ty.bvec j => fun a b =>
+            match Nat.eq_dec j n with
+            | left e => rng_seeds_core k (eq_rect j (fun j => Term Σ (ty.bvec j)) a n e)
+                                      (eq_rect j (fun j => Term Σ (ty.bvec j)) b n e)
+            | right _ => nil end
+        | _ => fun _ _ => nil end a b.
+      Definition rng_fseeds (f : Formula Σ) : list rng_seed :=
+        match f with
+        | formula_relop op a b =>
+            match op in bop.RelOp σ return Term Σ σ -> Term Σ σ -> list rng_seed with
+            | bop.bvult => fun a b => rng_seeds_rel RngRkUlt a b
+            | bop.bvule => fun a b => rng_seeds_rel RngRkUle a b
+            | bop.eq => fun a b => rng_seeds_rel RngRkEq a b
+            | bop.neq => fun a b => rng_seeds_rel RngRkNeq a b
+            | _ => fun _ _ => nil end a b
+        | formula_propeq a b => rng_seeds_rel RngRkEq a b
+        | _ => nil
+        end.
+      Fixpoint rng_table (C : PathCondition Σ) : list rng_seed :=
+        match C with ctx.nil => nil | ctx.snoc C f => List.app (rng_fseeds f) (rng_table C) end.
+
+      (* ---- matching a query form against a seed: up to an offset or a sign ---- *)
+      Fixpoint rng_mseqb (a b : list (Z * T)) : bool :=
+        match a, b with
+        | nil, nil => true
+        | cons (k1, y1) a', cons (k2, y2) b' => (Z.eqb k1 k2 && Term_eqb y1 y2 && rng_mseqb a' b')%bool
+        | _, _ => false end.
+      Definition rng_neg (ms : list (Z * T)) : list (Z * T) := rng_sr_ms (n := n) (lin_neg ms).
+      Definition rng_wr (lo hi : Z) : rng_sk := let r := rng_wrapf (n := n) (lo, hi) in RngIn (fst r) (snd r).
+      Definition rng_match (c : Z) (ms msn : list (Z * T)) (s : rng_seed) : option rng_sk :=
+        let '((sc, sms), k) := s in
+        if rng_mseqb ms sms then
+          let d := (c - sc)%Z in
+          Some (match k with RngIn lo hi => rng_wr (lo + d) (hi + d) | RngNe v => RngNe ((v + d) mod m) end)%Z
+        else if rng_mseqb msn sms then
+          let d := (c + sc)%Z in
+          Some (match k with RngIn lo hi => rng_wr (d - hi) (d - lo) | RngNe v => RngNe ((d - v) mod m) end)%Z
+        else None.
+      Fixpoint rng_collect (c : Z) (ms msn : list (Z * T)) (tab : list rng_seed) : (Z * Z) * list Z :=
+        match tab with
+        | nil => (rng_full (n := n), nil)
+        | cons s tab' =>
+            let '(r, ex) := rng_collect c ms msn tab' in
+            match rng_match c ms msn s with
+            | Some (RngIn lo hi) => (rng_meet (lo, hi) r, ex)
+            | Some (RngNe v) => (r, cons v ex)
+            | None => (r, ex) end
+        end.
+
+      (* ---- M2: an excluded point trims an endpoint ---- *)
+      Fixpoint rng_trim_lo (fuel : nat) (ex : list Z) (lo : Z) : Z :=
+        match fuel with O => lo | S f => if existsb (Z.eqb lo) ex then rng_trim_lo f ex (lo + 1)%Z else lo end.
+      Fixpoint rng_trim_hi (fuel : nat) (ex : list Z) (hi : Z) : Z :=
+        match fuel with O => hi | S f => if existsb (Z.eqb hi) ex then rng_trim_hi f ex (hi - 1)%Z else hi end.
+      Definition rng_trim (ex : list Z) (r : Z * Z) : Z * Z :=
+        (rng_trim_lo (S (length ex)) ex (fst r), rng_trim_hi (S (length ex)) ex (snd r)).
+
+      (* ---- the interval of a form ---- *)
+      (* the interval of the BASE form (0, ms): seeds meet and trim here, the constant is added once *)
+      Definition rng_is_unit (ms : list (Z * T)) : bool :=
+        match ms with cons (k, _) nil => Z.eqb k 1 | _ => false end.
+      Fixpoint rng_ivB (fuel : nat) (tab : list rng_seed) (ms : list (Z * T)) {struct fuel} : Z * Z :=
+        let '(r0, ex) := rng_collect 0 ms (rng_neg ms) tab in
+        let r1 := match fuel with
+                  | O => rng_full (n := n)
+                  | S f => if rng_is_unit ms then rng_full (n := n)
+                           else rng_wrapf (n := n) (rng_lin_int (fun a => rng_ivB f tab (cons (1%Z, a) nil)) 0 ms)
+                  end in
+        rng_trim ex (rng_meet r0 r1).
+      Definition rng_iv (tab : list rng_seed) (f : LF) : Z * Z :=
+        match snd f with
+        | nil => ((fst f mod m)%Z, (fst f mod m)%Z)
+        | ms => let r := rng_ivB rng_fuel tab ms in rng_wrapf (n := n) (fst r + fst f, snd r + fst f)%Z
+        end.
+
+      (* ---- M4: a fact a <=u b gives u(b) = u(a) + u(b - a) exactly ---- *)
+      Definition rng_fact_ord (f : Formula Σ) : option (T * T) :=
+        match f with
+        | formula_relop op a b =>
+            match op in bop.RelOp σ return Term Σ σ -> Term Σ σ -> option (T * T) with
+            | @bop.bvult _ j | @bop.bvule _ j => fun a b =>
+                match Nat.eq_dec j n with
+                | left e => Some (eq_rect j (fun j => Term Σ (ty.bvec j)) a n e, eq_rect j (fun j => Term Σ (ty.bvec j)) b n e)
+                | right _ => None end
+            | _ => fun _ _ => None end a b
+        | _ => None
+        end.
+      (* goal t1 <u t2 (strict) / t1 <=u t2, f1 = lf t1, f2 = lf t2 *)
+      Definition rng_m4_one (tab : list rng_seed) (strict : bool) (f1 f2 : LF) (a b : T) : option bool :=
+        let fa := rng_lf a in let fb := rng_lf b in
+        if (rng_mseqb (snd f1) (snd fa) && rng_mseqb (snd f2) (snd fb))%bool then
+          let j := (fst f1 - fst fa)%Z in let k := (fst f2 - fst fb)%Z in
+          let ra := rng_iv tab fa in let rb := rng_iv tab fb in
+          if ((0 <=? fst ra + j) && (snd ra + j <? m) && (0 <=? fst rb + k) && (snd rb + k <? m))%Z%bool then
+            let rd := rng_iv tab (rng_lfd b a) in
+            let lo := (fst rd + k - j)%Z in let hi := (snd rd + k - j)%Z in
+            if strict then (if (0 <? lo)%Z then Some true else if (hi <=? 0)%Z then Some false else None)
+            else (if (0 <=? lo)%Z then Some true else if (hi <? 0)%Z then Some false else None)
+          else None
+        else None.
+      Fixpoint rng_m4 (C : PathCondition Σ) (tab : list rng_seed) (strict : bool) (f1 f2 : LF) : option bool :=
+        match C with
+        | ctx.nil => None
+        | ctx.snoc C f =>
+            match rng_fact_ord f with
+            | Some (a, b) => match rng_m4_one tab strict f1 f2 a b with
+                             | Some r => Some r
+                             | None => rng_m4 C tab strict f1 f2 end
+            | None => rng_m4 C tab strict f1 f2 end
+        end.
+
+      (* ---- deciders (replace rng_eqb / rng_ultb / rng_uleb) ---- *)
+      Definition rng_eqb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
+        let r := rng_iv (rng_table C) (rng_lfd t1 t2) in
+        if (1 <=? fst r)%Z then Some false else if (snd r <=? 0)%Z then Some true else None.
+      Definition rng_ultb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
+        let tab := rng_table C in let f1 := rng_lf t1 in let f2 := rng_lf t2 in
+        let r1 := rng_iv tab f1 in let r2 := rng_iv tab f2 in
+        if (snd r1 <? fst r2)%Z then Some true else if (snd r2 <=? fst r1)%Z then Some false
+        else rng_m4 C tab true f1 f2.
+      Definition rng_uleb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
+        let tab := rng_table C in let f1 := rng_lf t1 in let f2 := rng_lf t2 in
+        let r1 := rng_iv tab f1 in let r2 := rng_iv tab f2 in
+        if (snd r1 <=? fst r2)%Z then Some true else if (snd r2 <? fst r1)%Z then Some false
+        else rng_m4 C tab false f1 f2.
+    End RngC.
+
+    Section RngP.
+    Context {Σ : LCtx} {n : nat}.
+    Local Notation T := (Term Σ (ty.bvec n)).
+    Local Notation m := (2 ^ Z.of_nat n)%Z.
+    Local Notation LF := (Z * list (Z * T))%type.
+    Lemma rng_m_pos : (0 < m)%Z.
+    Proof. apply Z.pow_pos_nonneg; lia. Qed.
+    Lemma rng_sum_c c (ms : list (Z * T)) ι p : rng_lin_sum c ms ι p = (c + rng_lin_sum 0 ms ι p)%Z.
+    Proof.
+      induction ms as [|[k a] ms IH]; cbn [rng_lin_sum fold_right]; [lia|].
+      change (fold_right _ c ms) with (rng_lin_sum c ms ι p).
+      change (fold_right _ 0%Z ms) with (rng_lin_sum 0 ms ι p). rewrite IH. lia.
+    Qed.
+    Lemma rng_sum_neg (ms : list (Z * T)) ι p : rng_lin_sum 0 (lin_neg ms) ι p = (- rng_lin_sum 0 ms ι p)%Z.
+    Proof.
+      induction ms as [|[k a] ms IH]; cbn [rng_lin_sum fold_right lin_neg]; [lia|].
+      change (fold_right _ 0%Z (lin_neg ms)) with (rng_lin_sum 0 (lin_neg ms) ι p).
+      change (fold_right _ 0%Z ms) with (rng_lin_sum 0 ms ι p). rewrite IH. lia.
+    Qed.
+    Lemma rng_sum_sr_ms c (ms : list (Z * T)) ι p : (rng_lin_sum c (rng_sr_ms (n := n) ms) ι p mod m)%Z = (rng_lin_sum c ms ι p mod m)%Z.
+    Proof.
+      induction ms as [|[k a] ms IH]; cbn [rng_lin_sum rng_sr_ms List.map fold_right]; [reflexivity|].
+      change (fold_right _ c (List.map _ ms)) with (rng_lin_sum c (rng_sr_ms (n := n) ms) ι p).
+      change (fold_right _ c ms) with (rng_lin_sum c ms ι p).
+      rewrite Zplus_mod IH (Zmult_mod (rng_sr k)) rng_sr_mod -Zmult_mod -Zplus_mod. reflexivity.
+    Qed.
+    Lemma rng_lform_sound c (ms : list (Z * T)) ι p : rng_val p ι (rng_lform (n := n) c ms) = (rng_lin_sum c ms ι p mod m)%Z.
+    Proof.
+      unfold rng_val, rng_lform; cbn [fst snd]. rewrite rng_lin_sum_sr -!rng_uprj_lin_eval.
+      apply rng_uprj_equiv, lin_eval_prune.
+    Qed.
+    Lemma rng_lf_sound (t : T) ι p : rng_val p ι (rng_lf t) = rng_uprj p t ι.
+    Proof.
+      unfold rng_lf. pose proof (lin_view_sound qfuel (canon_term t)) as Hl.
+      destruct (lin_view qfuel (canon_term t)) as [c ms]. rewrite rng_lform_sound -rng_uprj_lin_eval.
+      apply rng_uprj_equiv. rewrite Hl. apply canon_term_equiv.
+    Qed.
+    Lemma rng_lfd_sound (t1 t2 : T) ι p : rng_val p ι (rng_lfd t1 t2) = rng_uprj p (lin_diff t1 t2) ι.
+    Proof.
+      unfold rng_lfd. pose proof (lin_view_sound qfuel (lin_diff t1 t2)) as Hl.
+      destruct (lin_view qfuel (lin_diff t1 t2)) as [c ms]. rewrite rng_lform_sound -rng_uprj_lin_eval.
+      apply rng_uprj_equiv. exact Hl.
+    Qed.
+    Lemma rng_val_bounds p ι (f : LF) : (0 <= rng_val p ι f < m)%Z.
+    Proof. apply Z.mod_pos_bound, rng_m_pos. Qed.
+    Lemma rng_val_base p ι (f : LF) : rng_val p ι f = ((fst f + rng_lin_sum 0 (snd f) ι p) mod m)%Z.
+    Proof. unfold rng_val. now rewrite rng_sum_c. Qed.
+    Lemma rng_bnd_hi p ι (f : LF) : (rng_val p ι f <= rng_bnd f (m - 1))%Z.
+    Proof.
+      unfold rng_bnd. pose proof (rng_val_bounds p ι f). destruct f as [c [|x ms]]; cbn [snd fst]; [|lia].
+      unfold rng_val, rng_lin_sum; cbn [fst snd fold_right]; lia.
+    Qed.
+    Lemma rng_bnd_lo p ι (f : LF) : (rng_bnd f 0 <= rng_val p ι f)%Z.
+    Proof.
+      unfold rng_bnd. pose proof (rng_val_bounds p ι f). destruct f as [c [|x ms]]; cbn [snd fst]; [|lia].
+      unfold rng_val, rng_lin_sum; cbn [fst snd fold_right]; lia.
+    Qed.
+    (* rewrite rng_lfd_sound BEFORE rng_lf_sound: rng_lf ?t unifies with rng_lfd a b (?t := a ⊕ -1·b) *)
+    Lemma rng_seeds_core_sound k (a b : T) p (ι : Valuation Σ) :
+      rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> List.Forall (rng_holds p ι) (rng_seeds_core k a b).
+    Proof.
+      pose proof (rng_bnd_hi p ι (rng_lf a)) as Ha1. pose proof (rng_bnd_lo p ι (rng_lf a)) as Ha2.
+      pose proof (rng_bnd_hi p ι (rng_lf b)) as Hb1. pose proof (rng_bnd_lo p ι (rng_lf b)) as Hb2.
+      rewrite !rng_lf_sound in Ha1, Ha2, Hb1, Hb2.
+      pose proof (rng_uprj_bounds p a ι) as Ba. pose proof (rng_uprj_bounds p b ι) as Bb.
+      destruct k; cbn [rng_rk_holds rng_seeds_core]; intros H;
+        [rewrite bv.ult_iff_unsigned_lt in H|rewrite bv.ule_iff_unsigned_le in H|apply rng_uprj_diff_zero in H|];
+        rewrite !List.Forall_cons_iff; unfold rng_holds; cbn [fst snd]; rewrite ?rng_lfd_sound ?rng_lf_sound;
+        repeat match goal with |- _ /\ _ => split end; try apply List.Forall_nil; unfold rng_uprj in *; try lia.
+      rewrite Z.mod_0_l; [|pose proof rng_m_pos; lia]. intros E. apply H, rng_uprj_diff_zero, E.
+    Qed.
+    Lemma rng_seeds_rel_sound {j} k (a b : Term Σ (ty.bvec j)) p (ι : Valuation Σ) :
+      rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> List.Forall (rng_holds p ι) (rng_seeds_rel (n := n) k a b).
+    Proof.
+      cbn. destruct (Nat.eq_dec j n) as [e|]; [subst j|constructor]. cbn. apply rng_seeds_core_sound.
+    Qed.
+    Lemma rng_fseeds_sound (f : Formula Σ) p ι : instprop f ι -> List.Forall (rng_holds p ι) (rng_fseeds (n := n) f).
+    Proof.
+      destruct f as [| | | σ op a b | | | | | σ a b |]; cbn [rng_fseeds]; try (intros; apply List.Forall_nil).
+      - destruct op as [τ|τ| | |j|j|j|j]; try (intros; apply List.Forall_nil);
+          [destruct τ; try (intros; apply List.Forall_nil)|destruct τ; try (intros; apply List.Forall_nil)| |];
+          intros Hf; apply rng_seeds_rel_sound; apply (rng_relop_prj p) in Hf; exact Hf.
+      - destruct σ; try (intros; apply List.Forall_nil). intros Hf.
+        apply rng_seeds_rel_sound. cbn in Hf |- *. now rewrite Hf.
+    Qed.
+    Lemma rng_table_sound (C : PathCondition Σ) p ι : instprop C ι -> List.Forall (rng_holds p ι) (rng_table (n := n) C).
+    Proof.
+      induction C as [|C IHC f]; cbn [rng_table]; [intros; apply List.Forall_nil|].
+      intros [HC Hf]. apply List.Forall_app. split; [now apply rng_fseeds_sound|now apply IHC].
+    Qed.
+    Lemma rng_mseqb_sound (a b : list (Z * T)) : rng_mseqb a b = true -> a = b.
+    Proof.
+      revert b; induction a as [|[k1 y1] a IH]; intros [|[k2 y2] b]; cbn [rng_mseqb]; try discriminate; [reflexivity|].
+      destruct (Z.eqb_spec k1 k2), (Term_eqb_spec y1 y2); cbn; try discriminate.
+      intros H. subst. f_equal. now apply IH.
+    Qed.
+    Lemma rng_mod_shift x c sc : ((c + x) mod m)%Z = ((((sc + x) mod m) + (c - sc)) mod m)%Z.
+    Proof. rewrite Zplus_mod_idemp_l. f_equal. lia. Qed.
+    Lemma rng_mod_flip x c sc : ((c + x) mod m)%Z = (((c + sc) - ((sc - x) mod m)) mod m)%Z.
+    Proof. rewrite Zminus_mod_idemp_r. f_equal. lia. Qed.
+    Lemma rng_val_neg p ι sc (ms : list (Z * T)) : rng_val p ι (sc, rng_neg (n := n) ms) = ((sc - rng_lin_sum 0 ms ι p) mod m)%Z.
+    Proof. unfold rng_val, rng_neg; cbn [fst snd]. rewrite rng_sum_sr_ms rng_sum_c rng_sum_neg. f_equal; lia. Qed.
+    Definition rng_tgt p ι (f : LF) (k : rng_sk) : Prop :=
+      match k with RngIn lo hi => (lo <= rng_val p ι f <= hi)%Z | RngNe v => rng_val p ι f <> v end.
+    Lemma rng_match_sound c (ms : list (Z * T)) s k p ι :
+      rng_match c ms (rng_neg (n := n) ms) s = Some k -> rng_holds p ι s -> rng_tgt p ι (c, ms) k.
+    Proof.
+      destruct s as [[sc sms] sk]. unfold rng_match.
+      destruct (rng_mseqb ms sms) eqn:E1.
+      - apply rng_mseqb_sound in E1; subst sms. intros [= <-]. unfold rng_holds, rng_tgt; cbn [fst snd].
+        assert (Hv : rng_val p ι (c, ms) = ((rng_val p ι (sc, ms) + (c - sc)) mod m)%Z)
+          by (rewrite !rng_val_base; cbn [fst snd]; apply rng_mod_shift).
+        destruct sk as [lo hi|v]; cbn [rng_wr]; intros Hs.
+        + rewrite Hv. apply rng_wrapf_sound. unfold rng_inr; cbn [fst snd]; lia.
+        + intros E. apply Hs.
+          assert (Hv' : rng_val p ι (sc, ms) = ((rng_val p ι (c, ms) + (sc - c)) mod m)%Z)
+            by (rewrite !rng_val_base; cbn [fst snd]; apply rng_mod_shift).
+          rewrite Hv' E Zplus_mod_idemp_l. f_equal; lia.
+      - destruct (rng_mseqb (rng_neg ms) sms) eqn:E2; [|discriminate].
+        apply rng_mseqb_sound in E2; subst sms. intros [= <-]. unfold rng_holds, rng_tgt; cbn [fst snd].
+        assert (Hv : rng_val p ι (c, ms) = (((c + sc) - rng_val p ι (sc, rng_neg ms)) mod m)%Z)
+          by (rewrite rng_val_neg rng_val_base; cbn [fst snd]; apply rng_mod_flip).
+        destruct sk as [lo hi|v]; cbn [rng_wr]; intros Hs.
+        + rewrite Hv. apply rng_wrapf_sound. unfold rng_inr; cbn [fst snd]; lia.
+        + intros E. apply Hs.
+          assert (Hv' : rng_val p ι (sc, rng_neg ms) = (((c + sc) - rng_val p ι (c, ms)) mod m)%Z).
+          { rewrite rng_val_neg rng_val_base; cbn [fst snd]. rewrite Zminus_mod_idemp_r. f_equal; lia. }
+          rewrite Hv' E Zminus_mod_idemp_r. f_equal; lia.
+    Qed.
+    Lemma rng_collect_sound c (ms : list (Z * T)) tab p ι : List.Forall (rng_holds p ι) tab ->
+      rng_inr (fst (rng_collect c ms (rng_neg (n := n) ms) tab)) (rng_val p ι (c, ms)) /\
+      List.Forall (fun e => rng_val p ι (c, ms) <> e) (snd (rng_collect c ms (rng_neg (n := n) ms) tab)).
+    Proof.
+      induction tab as [|s tab IH]; cbn [rng_collect].
+      - intros _. split; [|apply List.Forall_nil]. pose proof (rng_val_bounds p ι (c, ms)).
+        unfold rng_inr, rng_full; cbn [fst snd]; lia.
+      - intros Hall. apply List.Forall_cons_iff in Hall as [Hs Hall]. specialize (IH Hall).
+        destruct (rng_collect c ms (rng_neg ms) tab) as [r ex]; cbn [fst snd] in IH. destruct IH as [Hr Hex].
+        destruct (rng_match c ms (rng_neg ms) s) as [k|] eqn:Em; [|now split].
+        assert (Ht : rng_tgt p ι (c, ms) k) by (eapply rng_match_sound; eassumption).
+        destruct k as [lo hi|v]; cbn [rng_tgt] in Ht; cbn [fst snd].
+        + split; [apply rng_inr_meet; [exact Ht|exact Hr]|exact Hex].
+        + split; [exact Hr|now constructor].
+    Qed.
+    Lemma rng_trim_lo_sound fuel ex lo z : List.Forall (fun e => z <> e) ex -> (lo <= z)%Z -> (rng_trim_lo fuel ex lo <= z)%Z.
+    Proof.
+      revert lo; induction fuel as [|f IH]; intros lo Hex Hlo; cbn [rng_trim_lo]; [exact Hlo|].
+      destruct (existsb (Z.eqb lo) ex) eqn:Ee; [|exact Hlo]. apply IH; [exact Hex|].
+      apply existsb_exists in Ee as [e [Hin He]]. apply Z.eqb_eq in He; subst e.
+      rewrite List.Forall_forall in Hex. specialize (Hex lo Hin). lia.
+    Qed.
+    Lemma rng_trim_hi_sound fuel ex hi z : List.Forall (fun e => z <> e) ex -> (z <= hi)%Z -> (z <= rng_trim_hi fuel ex hi)%Z.
+    Proof.
+      revert hi; induction fuel as [|f IH]; intros hi Hex Hhi; cbn [rng_trim_hi]; [exact Hhi|].
+      destruct (existsb (Z.eqb hi) ex) eqn:Ee; [|exact Hhi]. apply IH; [exact Hex|].
+      apply existsb_exists in Ee as [e [Hin He]]. apply Z.eqb_eq in He; subst e.
+      rewrite List.Forall_forall in Hex. specialize (Hex hi Hin). lia.
+    Qed.
+    Lemma rng_trim_sound ex r z : List.Forall (fun e => z <> e) ex -> rng_inr r z -> rng_inr (rng_trim ex r) z.
+    Proof.
+      unfold rng_inr, rng_trim; cbn [fst snd]. intros Hex [Hl Hh].
+      split; [now apply rng_trim_lo_sound|now apply rng_trim_hi_sound].
+    Qed.
+    Lemma rng_ivB_sound fuel tab (ms : list (Z * T)) p ι : List.Forall (rng_holds p ι) tab ->
+      rng_inr (rng_ivB fuel tab ms) (rng_val p ι (0%Z, ms)).
+    Proof.
+      intros Htab. revert ms; induction fuel as [|f IH]; intros ms; cbn [rng_ivB];
+        pose proof (rng_collect_sound 0 ms Htab) as [Hr Hex];
+        destruct (rng_collect 0 ms (rng_neg ms) tab) as [r0 ex]; cbn [fst snd] in Hr, Hex;
+        (apply rng_trim_sound; [exact Hex|]); (apply rng_inr_meet; [exact Hr|]).
+      - pose proof (rng_val_bounds p ι (0%Z, ms)). unfold rng_inr, rng_full; cbn [fst snd]; lia.
+      - destruct (rng_is_unit ms).
+        + pose proof (rng_val_bounds p ι (0%Z, ms)). unfold rng_inr, rng_full; cbn [fst snd]; lia.
+        + unfold rng_val; cbn [fst snd]. apply rng_wrapf_sound, rng_lin_int_sound. intros a.
+          specialize (IH (cons (1%Z, a) nil)). unfold rng_val in IH; cbn [fst snd rng_lin_sum fold_right] in IH.
+          pose proof (rng_uprj_bounds p a ι).
+          rewrite Z.mul_1_l Z.add_0_r Z.mod_small in IH; [exact IH|lia].
+    Qed.
+    Lemma rng_iv_sound tab (f : LF) p ι : List.Forall (rng_holds p ι) tab -> rng_inr (rng_iv tab f) (rng_val p ι f).
+    Proof.
+      intros Htab. destruct f as [c ms]. unfold rng_iv; cbn [fst snd]. destruct ms as [|x ms'].
+      - unfold rng_val, rng_lin_sum; cbn [fst snd fold_right]. unfold rng_inr; cbn [fst snd]; lia.
+      - pose proof (rng_ivB_sound rng_fuel (cons x ms') Htab) as H.
+        assert (E : rng_val p ι (c, cons x ms') = ((rng_val p ι (0%Z, cons x ms') + c) mod m)%Z).
+        { rewrite !rng_val_base; cbn [fst snd]. rewrite (rng_mod_shift _ c 0) Z.sub_0_r. reflexivity. }
+        rewrite E. apply rng_wrapf_sound. unfold rng_inr in *; cbn [fst snd] in *; lia.
+    Qed.
+    End RngP.
+    Section RngE.
+    Context {Σ : LCtx} {n : nat}.
+    Local Notation T := (Term Σ (ty.bvec n)).
+    Local Notation m := (2 ^ Z.of_nat n)%Z.
+    Local Notation LF := (Z * list (Z * T))%type.
+    Lemma rng_udiff p (a b : T) ι : (rng_uprj p a ι <= rng_uprj p b ι)%Z ->
+      rng_uprj p (lin_diff b a) ι = (rng_uprj p b ι - rng_uprj p a ι)%Z.
+    Proof.
+      intros Hle. rewrite (rng_uprj_equiv p ι (lin_diff_equiv b a)) rng_uprj_add rng_uprj_mul rng_uprj_tvZ.
+      pose proof (rng_uprj_bounds p a ι). pose proof (rng_uprj_bounds p b ι).
+      rewrite Zplus_mod_idemp_r Zplus_mod Zmult_mod_idemp_l -Zplus_mod.
+      rewrite Z.mod_small; lia.
+    Qed.
+    Lemma rng_fact_ord_sound (f : Formula Σ) (a b : T) p ι : rng_fact_ord (n := n) f = Some (a, b) -> instprop f ι ->
+      (rng_uprj p a ι <= rng_uprj p b ι)%Z.
+    Proof.
+      destruct f as [| | | σ op a' b' | | | | | σ a' b' |]; cbn [rng_fact_ord]; try discriminate.
+      destruct op as [τ|τ| | |j|j|j|j]; try discriminate.
+      all: destruct (Nat.eq_dec j n) as [e|]; [|discriminate]; subst j; cbn; intros [= <- <-] Hf;
+           apply (rng_relop_prj p) in Hf; cbn in Hf; unfold rng_uprj.
+      - apply bv.ule_iff_unsigned_le in Hf. exact Hf.
+      - apply bv.ult_iff_unsigned_lt in Hf. apply Z.lt_le_incl. exact Hf.
+    Qed.
+    Definition rng_cmp (strict : bool) (x y : Z) : Prop := if strict then (x < y)%Z else (x <= y)%Z.
+    Lemma rng_m4_one_sound tab strict (f1 f2 : LF) (a b : T) r p ι :
+      List.Forall (rng_holds p ι) tab -> (rng_uprj p a ι <= rng_uprj p b ι)%Z ->
+      rng_m4_one tab strict f1 f2 a b = Some r ->
+      (rng_cmp strict (rng_val p ι f1) (rng_val p ι f2) <-> r = true).
+    Proof.
+      intros Htab Hab. unfold rng_m4_one. cbv zeta.
+      destruct (rng_mseqb (snd f1) (snd (rng_lf a))) eqn:E1; [|discriminate].
+      destruct (rng_mseqb (snd f2) (snd (rng_lf b))) eqn:E2; [|discriminate]. cbn [andb].
+      apply rng_mseqb_sound in E1, E2.
+      pose proof (@rng_iv_sound _ _ tab (rng_lf a) p ι Htab) as Ha. rewrite rng_lf_sound in Ha.
+      pose proof (@rng_iv_sound _ _ tab (rng_lf b) p ι Htab) as Hb. rewrite rng_lf_sound in Hb.
+      pose proof (@rng_iv_sound _ _ tab (rng_lfd b a) p ι Htab) as Hd. rewrite rng_lfd_sound (rng_udiff p a b ι Hab) in Hd.
+      assert (V1 : rng_val p ι f1 = ((rng_uprj p a ι + (fst f1 - fst (rng_lf a))) mod m)%Z).
+      { rewrite <- (rng_lf_sound a ι p), !rng_val_base, E1. apply rng_mod_shift. }
+      assert (V2 : rng_val p ι f2 = ((rng_uprj p b ι + (fst f2 - fst (rng_lf b))) mod m)%Z).
+      { rewrite <- (rng_lf_sound b ι p), !rng_val_base, E2. apply rng_mod_shift. }
+      rewrite V1 V2. clear V1 V2 E1 E2.
+      set (j := (fst f1 - fst (rng_lf a))%Z) in *. set (k := (fst f2 - fst (rng_lf b))%Z) in *.
+      pose proof (rng_uprj_bounds p a ι). pose proof (rng_uprj_bounds p b ι).
+      set (ua := rng_uprj p a ι) in *. set (ub := rng_uprj p b ι) in *.
+      destruct (rng_iv tab (rng_lf a)) as [la ha], (rng_iv tab (rng_lf b)) as [lb hb], (rng_iv tab (rng_lfd b a)) as [ld hd].
+      unfold rng_inr in Ha, Hb, Hd; cbn [fst snd] in *.
+      destruct ((0 <=? la + j) && (ha + j <? m) && (0 <=? lb + k) && (hb + k <? m))%Z%bool eqn:Ew; [|discriminate].
+      repeat rewrite andb_true_iff in Ew. rewrite ?Z.leb_le ?Z.ltb_lt in Ew.
+      rewrite (Z.mod_small (ua + j)); [|lia]. rewrite (Z.mod_small (ub + k)); [|lia].
+      destruct strict; unfold rng_cmp.
+      - destruct (Z.ltb_spec 0 (ld + k - j)); [intros [= <-]; split; [reflexivity|intros _; lia]|].
+        destruct (Z.leb_spec (hd + k - j) 0); [intros [= <-]; split; [lia|discriminate]|discriminate].
+      - destruct (Z.leb_spec 0 (ld + k - j)); [intros [= <-]; split; [reflexivity|intros _; lia]|].
+        destruct (Z.ltb_spec (hd + k - j) 0); [intros [= <-]; split; [lia|discriminate]|discriminate].
+    Qed.
+    Lemma rng_m4_sound (C : PathCondition Σ) tab strict (f1 f2 : LF) r p ι :
+      List.Forall (rng_holds p ι) tab -> instprop C ι -> rng_m4 C tab strict f1 f2 = Some r ->
+      (rng_cmp strict (rng_val p ι f1) (rng_val p ι f2) <-> r = true).
+    Proof.
+      intros Htab. induction C as [|C IH f]; cbn [rng_m4]; [discriminate|].
+      intros [HC Hf]. destruct (rng_fact_ord f) as [[a b]|] eqn:Eo; [|now apply IH].
+      pose proof (@rng_fact_ord_sound f a b p ι Eo Hf) as Hab.
+      destruct (rng_m4_one tab strict f1 f2 a b) as [r'|] eqn:E1; [|now apply IH].
+      intros [= <-]. eapply rng_m4_one_sound; eassumption.
+    Qed.
+    Lemma rng_eqb_sound (C : PathCondition Σ) (t1 t2 : T) b ι p : rng_eqb C t1 t2 = Some b -> instprop C ι ->
+      (rng_prj p (inst t1 ι) = rng_prj p (inst t2 ι) <-> b = true).
+    Proof.
+      unfold rng_eqb. intros Hb HC.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lfd t1 t2) p ι (@rng_table_sound _ _ C p ι HC)) as Hr.
+      rewrite rng_lfd_sound in Hr.
+      pose proof (rng_uprj_bounds p (lin_diff t1 t2) ι) as Hu.
+      transitivity (@eq Z (rng_uprj p (lin_diff t1 t2) ι) 0%Z); [symmetry; apply rng_uprj_diff_zero|].
+      destruct (rng_iv (rng_table C) (rng_lfd t1 t2)) as [lo hi]. unfold rng_inr in Hr; cbn [fst snd] in Hb, Hr.
+      destruct (Z.leb_spec 1 lo); [injection Hb as <-; split; [lia|discriminate]|].
+      destruct (Z.leb_spec hi 0); [injection Hb as <-; split; [reflexivity|intros _; lia]|discriminate].
+    Qed.
+    Lemma rng_ultb_sound (C : PathCondition Σ) (t1 t2 : T) b ι p : rng_ultb C t1 t2 = Some b -> instprop C ι ->
+      (bv.ult (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
+    Proof.
+      unfold rng_ultb. cbv zeta. intros Hb HC. rewrite bv.ult_iff_unsigned_lt.
+      change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
+      change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
+      pose proof (@rng_table_sound _ n C p ι HC) as Ht.
+      pose proof (@rng_m4_sound C (rng_table C) true (rng_lf t1) (rng_lf t2) b p ι Ht HC) as HM.
+      rewrite !rng_lf_sound in HM. unfold rng_cmp in HM.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t1) p ι Ht) as H1. rewrite rng_lf_sound in H1.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t2) p ι Ht) as H2. rewrite rng_lf_sound in H2.
+      destruct (rng_iv (rng_table C) (rng_lf t1)) as [l1 h1], (rng_iv (rng_table C) (rng_lf t2)) as [l2 h2].
+      unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
+      destruct (Z.ltb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
+      destruct (Z.leb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|exact (HM Hb)].
+    Qed.
+    Lemma rng_uleb_sound (C : PathCondition Σ) (t1 t2 : T) b ι p : rng_uleb C t1 t2 = Some b -> instprop C ι ->
+      (bv.ule (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
+    Proof.
+      unfold rng_uleb. cbv zeta. intros Hb HC. rewrite bv.ule_iff_unsigned_le.
+      change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
+      change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
+      pose proof (@rng_table_sound _ n C p ι HC) as Ht.
+      pose proof (@rng_m4_sound C (rng_table C) false (rng_lf t1) (rng_lf t2) b p ι Ht HC) as HM.
+      rewrite !rng_lf_sound in HM. unfold rng_cmp in HM.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t1) p ι Ht) as H1. rewrite rng_lf_sound in H1.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t2) p ι Ht) as H2. rewrite rng_lf_sound in H2.
+      destruct (rng_iv (rng_table C) (rng_lf t1)) as [l1 h1], (rng_iv (rng_table C) (rng_lf t2)) as [l2 h2].
+      unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
+      destruct (Z.leb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
+      destruct (Z.ltb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|exact (HM Hb)].
+    Qed.
+    End RngE.
+    (* Opaque from here on: the kernel otherwise unfolds a decider when it
+       re-checks rng_decb_sound's `cbn [rng_decb] in Hb` / `exact Hb`, and
+       weak-head-reduces its body -- canon_term on open terms -- which never
+       finishes (reproduced on the probe: Qed timeout vs 0.03 s Opaque).  It
+       also keeps arw's `cbn in *` from unfolding them. *)
+    #[local] Opaque rng_eqb rng_ultb rng_uleb.
 
     Definition rng_decb {w : World} {σ} (op : RelOp σ) : STerm σ w -> STerm σ w -> option bool :=
       match op in RelOp σ return STerm σ w -> STerm σ w -> option bool with
@@ -4188,9 +4494,9 @@ End Iso.
          error rather than a silent fallthrough. *)
       destruct op;
       [ destruct (try_lin_cancel bop.eq (peval t1) (peval t2)) as [d|] eqn:Hc;
-        [ apply try_lin_cancel_spec in Hc; rewrite Hc | ]
+        [ apply try_lin_cancel_spec in Hc; rewrite Hc | clear Hc ]
       | destruct (try_lin_cancel bop.neq (peval t1) (peval t2)) as [d|] eqn:Hc;
-        [ apply try_lin_cancel_spec in Hc; rewrite Hc | ]
+        [ apply try_lin_cancel_spec in Hc; rewrite Hc | clear Hc ]
       (* le now dispatches through try_fetch_bound as well -- same shape as the
          eq/neq arms above.  RelOp has 8 constructors (eq neq le lt bvsle
          bvslt bvule bvult): le is 3rd, then three idtacs (lt bvsle bvslt),

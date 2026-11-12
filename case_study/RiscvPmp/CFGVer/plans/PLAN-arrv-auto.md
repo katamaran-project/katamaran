@@ -52,6 +52,11 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   New probe `Example/Rsa/ZZCclShapes.v` (untracked): dumps the 25
   undecided bv formulas of `valid_ccl_loop` and a node census; reuse it to
   unit-test M1-M4 after Solver.vo is rebuilt.
+- **UPDATE (2026-11-12, later): solver M1-M4 DONE** (PLAN-bv-arith-solver
+  "M1-M4 RESULT"): RsaCcopy.v 30.3 s user (was 64.45 s; old invariant form
+  31.3 s), sentinels + RsaMem{cpy,set,move} GREEN within baseline. NEXT
+  (needs Emiel's go-ahead): finish ccopy (Gate, GateResult rewired to the
+  suffix form), then LoopN -> montymul (mixed) -> rv_chain -> P4.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.

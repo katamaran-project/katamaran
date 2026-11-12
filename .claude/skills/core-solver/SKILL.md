@@ -71,8 +71,20 @@ normal form). Self-tests, positive and negative: `Example/SolverLin.v`.
 
 - **S1 `lin_decide`**: `lin_diff` a constant ⇒ decide. No publicness guard
   needed: a constant difference decides the pair in both runs.
-- **S3 `rng_decide`**: an unsigned interval of `lin_diff` from `wco` relops
-  against constants. It decides only, never rewrites.
+- **S3 `rng_decide`**: unsigned intervals of LINEAR FORMS. It decides only,
+  never rewrites.
+  - `rng_table (wco w)` turns each bv relop fact into seeds on forms
+    (`canon_term` per side, M1): an interval `RngIn` or an excluded point
+    `RngNe`. A query form matches a seed up to an offset or a negation.
+  - Excluded points trim interval endpoints (M2). An ult/ule between two
+    non-constants bounds each side by the other's constant bound (M3).
+  - M4 `rng_m4`: a fact `a ≤u b` decides `t1 <u/≤u t2` for forms `a + j`,
+    `b + k` when neither side wraps, from the interval of `b − a`.
+  - `rng_eqb`/`rng_ultb`/`rng_uleb` are `#[local] Opaque` after `End RngE`.
+    A `Qed` that converts through one otherwise makes the KERNEL reduce
+    `canon_term` on open terms and never finish, while every tactic is
+    instant (`rng_decb_sound`, 2026-11-12). Any new decider needs the same.
+  - The per-term seeds it replaced: `.claude/archive/old-rng-seeds-2026-11-12.md`.
 - **S2 `lin_isolate`**: among bare ±1 variables occurring in no other atom,
   `pick_pref` chooses one and emits `x = ∓(rest)`, so `try_unify_eq` can act.
   In an assert the variable to eliminate is the ANGELIC one a consume

@@ -841,8 +841,9 @@ max(1.5×, +10 s) of the baseline).
 | 2026-11-09 | O5 KR-merge check + pick_pref constant rest + x_state revert | — | — | ~85 | 69 | phase-check 2022 s; Solver.vo + failed SolverLin (unchecked test row) 635 s; Build C 1350 s; Outer 117 s + 11 s (lint `++` parse error); pet OOMs replaying Outer's prefix (>7.6 GB) |
 | 2026-11-09 | O5 stopgap removal + leaf-pin census | — | — | ~10 | 3 | Outer 123.7 s user / 132 s wall; ZZMmqQPin 51 s user / 57 s wall (vm_compute 45 s, peak 6.3 GB); preamble walker check < 1 s |
 | 2026-11-09 | O6 old-rule removal + pick_pref fallback + mmq_inv reorder | — | — | ~75 | ~60 | Solver.vo ×2 (308 s, 316 s user); RsaMontymul ×3 incl. a 359 s mmq; Outer ×3 (one failing, 59 s); sentinels + -vos chain ~1100 s wall; no kills |
+| 2026-11-12 | M1-M4 (REVISION 2026-11-12) | — | — | ~50 | ~33 | Solver.vo ×2 (one killed at 542 s user: kernel Qed through an unfolded decider; 288 s user / 3.67 GB green); RsaCcopy 30.3 s user; -vos chain 701 s user; sentinels ~92 s user; RsaMem{cpy,set,move} 50.6 s user; no cap hit |
 
-## REVISION 2026-11-12: M1-M4, linear-form ranges + a relational no-wrap rule (PLANNED, nothing built)
+## REVISION 2026-11-12: M1-M4, linear-form ranges + a relational no-wrap rule (DONE 2026-11-12, see "M1-M4 RESULT")
 
 Asked by Emiel during PLAN-arrv-auto P3 (RsaCcopy): "Fix it by adding better
 support for bitvector equalities and inequalities Solver-side, it is in
@@ -920,3 +921,46 @@ undecided (U = assume, A = assert; X = `p -ᵇ S`):
 4. Re-measure `RsaCcopy.v` (one coqc, user CPU; target near 31 s), then the
    sentinels (phase-check).
 5. Docs: core-solver S3 section; this file's progress log; memory.
+
+### M1-M4 RESULT (2026-11-12)
+
+Built in `theories/Symbolic/Solver.v` (Sections `RngC` defs, `RngP` lemmas,
+`RngE` decider soundness, after `End RngDec`); 288 s user / 3.67 GB.
+Emiel chose "canon_term per side" for M1's seed forms.
+
+- **M1** `rng_table (wco w)`: each bv relop fact becomes seeds on LINEAR
+  FORMS (`canon_term` per side): an interval `RngIn lo hi` or an excluded
+  point `RngNe v`. A query form matches a seed up to an offset or a
+  negation. **M2** excluded points trim endpoints. **M3** an ult/ule
+  between two non-constants bounds each side by the other's constant
+  bound. **M4** `rng_m4`: a fact `a ≤u b` decides `a + j <u/≤u b + k` when
+  neither side wraps, from the interval of `b − a`.
+- The per-term seed machinery it replaced (`rng_qval`, `rng_seed_core`,
+  `rng_pc_seed`, old `rng_iv`/`rng_sound`, ...) is gone, verbatim in
+  `.claude/archive/old-rng-seeds-2026-11-12.md`. `rng_relop_prj` stays.
+- **Kernel trap (cost one killed build):** `rng_decb_sound`'s `Qed` never
+  finished while every tactic was instant -- the kernel unfolded a decider
+  while re-checking `cbn [rng_decb] in Hb` / `exact Hb` and reduced
+  `canon_term` on open terms. Fix: `#[local] Opaque rng_eqb rng_ultb
+  rng_uleb.` after `End RngE` (probe: Qed timeout vs 0.03 s). Recorded in
+  core-solver S3 ("Any new decider needs the same"). Also `clear Hc` in
+  `simplify_relop_spec`'s eq/neq fall-through arms (precaution).
+- **`Example/SolverLin.v`** rows (after `s3_neg_ok`), all pass: the four
+  positives of the "Why" table (`s3m_pos`), D0 undecided (`s3m_d0`), a
+  wrapping control (`s3m_wrap`, no `4 ≤u X` fact: `2 + X` can wrap at
+  X = m−2, so `2 + X <u c+q−T` stays undecided while M3 still refutes
+  `1 + X = 0`), a sign control (`s3m_sign`), and end-to-end
+  `classify (sf …)` Valid/Refuted/Open (`s3m_tests`). The old rows lost
+  nothing.
+- **RsaCcopy.v: 30.3 s user / 5.07 GB** (was 64.45 s / 5.94 GB; old
+  invariant form 31.3 s / 5.18 GB). `valid_ccl_loop` solve 5.36 s + Qed
+  3.37 s (was 23.2 s; old form 10.0 s). Its `Fail` control 7.9 s (was
+  14.1 s; old form 2.2 s) -- the remaining gap, if anyone chases it, is in
+  the control's backtracking, not the proof.
+- **Phase check (phase-check sentinels, user s, baseline in parentheses):**
+  LoopN 9.05 (7.8), LoopI 23.97 (24.2), CSL1 13.21 (13.85), CSL2 11.87
+  (14.3), Cmovznz4 15.18 (15.1), Cmovznz4Result `.vok` 18.19 (17.9);
+  out-of-gate RsaMemcpy 18.23 (proofs ~2 s, ~10 s is the Require),
+  RsaMemset 13.58 (13.93), RsaMemmove 18.82 (19.58). All GREEN, every
+  in-file negative control still fails. No other `.v` uses a removed name.
+- Not checked: RsaMontymul/Outer, the top-level VCs (full gate's job).
