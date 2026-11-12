@@ -359,15 +359,18 @@ Definition gen_seg_contract {Σ : LCtx}
    it calls -- a segment needs nothing a parametric-base contract does not. *)
 
 (* ========================================================================== *)
-(* 4. THE reg_convert TABLE                                                    *)
+(* 4. THE reg_convert TABLE — CANONICAL EQUATIONS                              *)
 (* ========================================================================== *)
 
 (* `asn_regidx_pts` dispatches through `reg_convert`, which matches on
    `bv.to_bitstring`: cbn will NOT reduce it at ANY delta setting -- only
    vm_compute does.  So every Iris-side segment proof needs these equations to
-   get from `T4 ↦ᵣ _` to `x29 ↦ᵣ _`, and they were being re-proved per file
-   (with rc_T1 defined twice over).  Note X0 is None: x0 is hardwired zero and
-   has no ghost cell, so `asn_regidx_pts X0 v` is Top. *)
+   get from `T4 ↦ᵣ _` to `x29 ↦ᵣ _`.
+
+   Note X0 is None: x0 is hardwired zero and has no ghost cell, so
+   `asn_regidx_pts X0 v` is Top. These lemmas were historically re-proved
+   per file. Now centralized here as the canonical equations. *)
+
 Lemma rc_X0 : reg_convert X0 = None.     Proof. vm_compute; reflexivity. Qed.
 Lemma rc_X1 : reg_convert X1 = Some x1.  Proof. vm_compute; reflexivity. Qed.
 Lemma rc_X2 : reg_convert X2 = Some x2.  Proof. vm_compute; reflexivity. Qed.
@@ -395,12 +398,10 @@ Lemma rc_S3 : reg_convert S3 = Some x19. Proof. vm_compute; reflexivity. Qed.
 
 Ltac reg_reduce :=
   unfold asn_regidx_pts;
-  rewrite ?rc_X0; rewrite ?rc_X1; rewrite ?rc_X2; rewrite ?rc_X3;
-  rewrite ?rc_X4; rewrite ?rc_T0; rewrite ?rc_T1; rewrite ?rc_T2;
-  rewrite ?rc_A0; rewrite ?rc_A1; rewrite ?rc_A2; rewrite ?rc_A3;
-  rewrite ?rc_A4; rewrite ?rc_A5; rewrite ?rc_A6; rewrite ?rc_A7;
-  rewrite ?rc_T3; rewrite ?rc_T4; rewrite ?rc_T5; rewrite ?rc_T6;
-  rewrite ?rc_S0; rewrite ?rc_S1; rewrite ?rc_S2; rewrite ?rc_S3.
+  simp only [rc_X0; rc_X1; rc_X2; rc_X3; rc_X4;
+             rc_T0; rc_T1; rc_T2; rc_T3; rc_T4; rc_T5; rc_T6;
+             rc_A0; rc_A1; rc_A2; rc_A3; rc_A4; rc_A5; rc_A6; rc_A7;
+             rc_S0; rc_S1; rc_S2; rc_S3].
 
 (* ========================================================================== *)
 (* 4. COUNTED LOOPS                                                            *)
