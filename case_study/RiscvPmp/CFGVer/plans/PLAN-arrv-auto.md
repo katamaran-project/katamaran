@@ -63,7 +63,7 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   Emiel's word. NEXT
   (needs Emiel's go-ahead): finish ccopy (Gate, GateResult rewired to the
   suffix form), then LoopN -> montymul (mixed) -> rv_chain -> P4.
-- **UPDATE (2026-11-12, end): RsaCcopy P3 DONE** (P3 entry "RsaCcopy
+- **UPDATE (2026-11-12, end): RsaCcopy P3 DONE, 59f4e8d3** (P3 entry "RsaCcopy
   DONE"): controls, `RsaCcopyGate.v`, split-block wrappers in `GenCompose.v`,
   `RsaCcopyGateResult.v` rewired, all built GREEN. NEXT (needs Emiel's
   go-ahead): LoopN -> montymul (mixed) -> rv_chain -> P4.
