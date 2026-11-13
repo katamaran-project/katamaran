@@ -3,6 +3,23 @@
 Status: PROPOSAL, for review. Nothing implemented. Branch `issue/arrv-auto`.
 Written 2026-11-13. The Coq below is a SKETCH and has not been checked.
 
+> **HANDOFF (2026-11-13, commit 24bba86f).**
+> - Landed: this proposal, plus the corrected `REFACTORING_STATUS.md`.
+> - No code was changed for SegSpec.
+> - Decision waiting on Emiel: he is having a separate Opus session review
+>   this file. Do NOT start Phase 0 until he reports back. §6 holds the
+>   questions for that review.
+> - BUILD STATE IS NOT GREEN, from the earlier refactor in this session:
+>   - `EndToEnd.vo` is missing (only `.vos`).
+>   - `GenSegment.vo` (Nov 12) is older than its source.
+>   - `Example/CountdownRecResult.vo` was deleted.
+>   - The other six Result `.vo`s predate `GenCompose.vo` (11-13 10:27).
+>
+>   Emiel approved rebuilding `EndToEnd.vo` plus the 7 Result files listed
+>   in §1 (sequentially, `-j1`, with the 1.5× watchdog). Either restore that
+>   first, or fold it into Phase 1/2's rebuild.
+> - Next step after the review: Phase 0, the convertibility probes (§3).
+
 ## 1. Problem
 
 Every generated block is built in two halves. The light half sits in
