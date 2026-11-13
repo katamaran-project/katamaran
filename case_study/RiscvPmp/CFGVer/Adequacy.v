@@ -53,6 +53,7 @@ From stdpp Require Import gmap.
 From Katamaran Require Import
      RiscvPmp.CFGVer.Verifier
      RiscvPmp.CFGVer.VerifierRel
+     RiscvPmp.CFGVer.TablesRel
      RiscvPmp.CFGVer.SpecIris
      RiscvPmp.CFGVer.Noninterference
      RiscvPmp.CFGVer.SpecLists

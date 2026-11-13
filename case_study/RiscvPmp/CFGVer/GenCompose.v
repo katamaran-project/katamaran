@@ -2350,6 +2350,28 @@ Proof.
                                  extra_pre post iota v (Hba v iota)).
 Qed.
 
+(* Hex proof for offset exit: common to both loop_seg and loop_seg_blk. *)
+Local Lemma hex_of_offset_exit {Ctx : LCtx}
+    (base : Term Ctx ty_xlenbits) (base_a : Term (Ctx ▻ "a"∷ty_xlenbits) ty_xlenbits)
+    (code : list AST) (target : N) (fl : nat) (regs : list reg_spec_rel)
+    (extra_pre : Assertion (Ctx ▻ "a"∷ty_xlenbits))
+    (post : Assertion (Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
+    (Hba : forall (v : bv xlenbits) (iota : Valuation Ctx),
+             inst (T := fun Σ => Term Σ ty_xlenbits) base_a
+               (iota.["a"∷ty_xlenbits ↦ ty.SyncVal v])
+             = inst (T := fun Σ => Term Σ ty_xlenbits) base iota) :
+  forall Σ (GS : sailGS2 Σ) (v : bv xlenbits) (iota : Valuation Ctx),
+    asn.interpret (extend_to_minimal_pre (cfg_precondition
+        (gen_seg_contract_at base base_a (exit_of_off base target) code fl regs extra_pre post)))
+      (iota.["a"∷ty_xlenbits ↦ ty.SyncVal v])
+    ⊢ ⌜ exists x, inst (T := fun Σ => Term Σ ty_xlenbits) (exit_of_off base target) iota = ty.SyncVal x ⌝.
+Proof.
+  intros Σ GS v iota. iIntros "Hpre".
+  iDestruct (seg_pre_placement base base_a (exit_of_off base target) code fl regs
+               extra_pre post iota v (Hba v iota) with "Hpre") as "%Hp".
+  iPureIntro. exact (seg_exit_sync_off base target iota v Hp).
+Qed.
+
 (* the offset case: its exit premise is the placement (seg_exit_sync_off) *)
 Lemma blkValid_of_loop_seg {R : LCtx}
     (base : Term R ty_xlenbits) (base_a : Term (R ▻ "a"∷ty_xlenbits) ty_xlenbits)
@@ -2368,10 +2390,7 @@ Lemma blkValid_of_loop_seg {R : LCtx}
 Proof.
   apply (blkValid_of_seg_at base base_a (exit_of_off base target) code fl regs
            extra_pre post LV Hba); [|exact Hcode|exact Hv].
-  intros Σ GS v iota. iIntros "Hpre".
-  iDestruct (seg_pre_placement base base_a (exit_of_off base target) code fl regs
-               extra_pre post iota v (Hba v iota) with "Hpre") as "%Hp".
-  iPureIntro. exact (seg_exit_sync_off base target iota v Hp).
+  exact (hex_of_offset_exit base base_a code target fl regs extra_pre post Hba).
 Qed.
 
 (* ...and for a SPLIT block over a generated segment (fixed F, entry E;
@@ -2437,10 +2456,7 @@ Lemma blkValid_of_loop_seg_blk {F E : LCtx}
 Proof.
   apply (blkValid_of_seg_at_blk base base_a (exit_of_off base target) code fl regs
            extra_pre post LV Hba); [|exact Hfix|exact Hcode|exact Hv].
-  intros Σ GS v iota. iIntros "Hpre".
-  iDestruct (seg_pre_placement base base_a (exit_of_off base target) code fl regs
-               extra_pre post iota v (Hba v iota) with "Hpre") as "%Hp".
-  iPureIntro. exact (seg_exit_sync_off base target iota v Hp).
+  exact (hex_of_offset_exit base base_a code target fl regs extra_pre post Hba).
 Qed.
 
 (* Ltac defined INSIDE a Section does not survive `End`, so these live after
