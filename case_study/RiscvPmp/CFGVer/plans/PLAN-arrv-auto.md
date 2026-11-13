@@ -72,7 +72,7 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   suffix form, zero loop ghosts; heavy Results (MuladdParamResult,
   RsaSpikeSub(2)Result, RsaSpikeNestValid) and MuladdParamVC built GREEN.
   NEXT (needs Emiel's go-ahead): montymul (mixed) -> rv_chain -> P4.
-- **UPDATE (2026-11-13): side trip PLAN-segspec DONE, GREEN, UNCOMMITTED**
+- **UPDATE (2026-11-13): side trip PLAN-segspec DONE, GREEN, committed 835e18b4**
   (`plans/PLAN-segspec.md` §12). Every generated block except montymul's is
   now stated as a `GenSegment.SegSpec` (`MkSegSpec "q" (ExitOff t | ExitRet
   "r") code fuel regs pre post`, `ss_contract`/`ss_blk`). Each heavy site is
@@ -86,8 +86,12 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
     CheckScalarPtr, the basic examples + Results), from the SegSpec Phase 1
     `GenSegment.v` edit. Emiel: "leave it for now". Not a blocker for
     montymul; the full rebuild needs Emiel's go-ahead.
-  - The SegSpec work (and this branch's skill edits) should be committed
-    first; ask Emiel.
+  - GREEN at 835e18b4 (-j1 watchdog): GenProg, CheckScalarParamResult,
+    CountdownRecResult, MuladdParamResult, RsaCcopyGateResult,
+    RsaSpikeNestValid, RsaSpikeSub(2)Result, RsaMemcpy/Memset/Memmove,
+    RsaSpikeArrv, RsaSpikeSb.
+  - NEXT STEP: montymul P3 (mixed contract, P3 census), with Emiel's
+    go-ahead. Read the P3 census and "LoopN: DONE" entries first.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
