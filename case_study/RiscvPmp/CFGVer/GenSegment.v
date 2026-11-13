@@ -398,10 +398,12 @@ Lemma rc_S3 : reg_convert S3 = Some x19. Proof. vm_compute; reflexivity. Qed.
 
 Ltac reg_reduce :=
   unfold asn_regidx_pts;
-  simp only [rc_X0; rc_X1; rc_X2; rc_X3; rc_X4;
-             rc_T0; rc_T1; rc_T2; rc_T3; rc_T4; rc_T5; rc_T6;
-             rc_A0; rc_A1; rc_A2; rc_A3; rc_A4; rc_A5; rc_A6; rc_A7;
-             rc_S0; rc_S1; rc_S2; rc_S3].
+  rewrite ?rc_X0; rewrite ?rc_X1; rewrite ?rc_X2; rewrite ?rc_X3;
+  rewrite ?rc_X4; rewrite ?rc_T0; rewrite ?rc_T1; rewrite ?rc_T2;
+  rewrite ?rc_A0; rewrite ?rc_A1; rewrite ?rc_A2; rewrite ?rc_A3;
+  rewrite ?rc_A4; rewrite ?rc_A5; rewrite ?rc_A6; rewrite ?rc_A7;
+  rewrite ?rc_T3; rewrite ?rc_T4; rewrite ?rc_T5; rewrite ?rc_T6;
+  rewrite ?rc_S0; rewrite ?rc_S1; rewrite ?rc_S2; rewrite ?rc_S3.
 
 (* ========================================================================== *)
 (* 4. COUNTED LOOPS                                                            *)
