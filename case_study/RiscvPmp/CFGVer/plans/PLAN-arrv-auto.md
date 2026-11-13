@@ -119,6 +119,43 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
     split's equation closes mmb_post, so `rv_chain`/`mb_search_ch` go. d
     keeps its window ghosts; its counts/values become ENTRY parameters
     (dd included). All three blocks as SegSpecs.
+  - **Two result tags** (Emiel: "Split names two tags"): the form is now
+    `clem_arrv_split w s t t1 t2 r`, prefix tagged t1, suffix t2 (join's
+    `t1 t2 t` mirror). With one tag the halves are same-shape arrays and
+    every later match on them (a block consume, the closing join) branches
+    per candidate; on a k = 0 path they even share a base. Montymul: y/m/d
+    split into yq/yt, mq/mt, dq/dt; mmq uses the q tags, mmt the t tags;
+    `join 4 4 "yq" "yt" "yv"` restores the caller's array. Proof body
+    unchanged (tags are Iris-invisible).
+  - **mmt/mmq/mmb converted** to SegSpecs in the suffix form;
+    `rv_chain`/`mb_search_ch` DELETED. Outer loop `mmoRec` still to do.
+  - Closer-cost fixes found on mmq (all shared, all GREEN, 2026-11-13):
+    - Solver `ResimpSecLeak` (core-solver).
+    - `bv_lin` single pass (`MuladdParamClose.v`; `bv_lin_rw_in` now
+      unused, ask before deleting).
+    - **`Contracts.erasure_norm`** (Emiel: "Shared tactic"): after
+      `cbn [Erasure.inst_symprop]` the goal's `inst_eq` atoms still carry
+      the erasure layer (`inst_eterm`/`nth_error`/`Ty_eq_dec` per variable
+      occurrence), which `eexists`/`hnf`/`cbn` reduce with no sharing. A
+      whitelist `lazy` then ONE whole-goal `cbn`; used by `solve_mb_vc`
+      and RsaCcopy's `solve_cc_vc`/`solve_cc_all` (cfgver-solve-vc).
+      mmq goal 7: 145 → 98 s, its `eexists` 45 → 0.27 s (cbn-only control
+      79.5 s vs 4.8 s for the pair).
+  - Measurements after all three (one at a time, `rocq_compile_file`):
+    LoopI 37.3 s, CSL2 12 s, Cmovznz4 15.1 s, RsaCcopy 47 s (sentinels;
+    negative controls still fail); RsaMontymul 563.7 → 391.8 s (mmq tactic
+    231 s + Qed 92 s), peak 11.27 GB; RsaMontymulOuter 76 s (valid_mmb
+    44 s, Qed 21 s). The Iris Result sentinel was skipped: Solver.v makes
+    ~20 heavy files stale, the merge gate covers it.
+  - Memory: the old 9.53 GB RsaMontymul baseline does not reproduce; the
+    pre-fix file under the same conditions hit 11.1 GB in the tactics and
+    was OOM-killed at Qed. ~11.3 GB is close to the 14 GB box ceiling.
+  - Remaining hot spot: `bv_lin`'s `Z.div_mod` elimination (58% of mmq
+    goal 7, 519 set pairs).
+  - TODO when Solver.v is next touched: its Resimp COST comment ("LoopI
+    1.59x, RsaCcopy 1.65x, RsaMontymul 2.4x" for w1) is partly stale
+    (w1 vs wlctx made no difference on mmq). Not edited now: a comment
+    edit restales every `.vo`.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
@@ -441,7 +478,9 @@ first", "Harden auto-open first".
   CLem's array consume is angelic), a branch that fails anyway. With the
   written takes REMOVED (`no_take`) valid_ccl still proves: 5.36 s vs
   7.7 s warm with them, so P3 dropping them is a saving.
-- **Sentinels** (user s, after hardening): LoopI 24.15 (24.2), CSL2 14.29
+- **Sentinels** (user s, after hardening; D3-era, SUPERSEDED as baselines
+  by P3, which added negative controls: LoopI 39.04, RsaCcopy 50.72, see
+  the measurement table 2026-11-12): LoopI 24.15 (24.2), CSL2 14.29
   (14.3), Cmovznz4 15.10 (15.1), RsaCcopy 31.35 (27.0; ccl 10.21 s, ccf
   3.13 s), RsaMemcpy 14.77 (14.07; proofs 2.92 / 0.22 / 0.06 s). RsaCcopy
   is 1.16×, inside the 1.2× gate; warm rerun of valid_ccl 7.7 s vs 10.2 s

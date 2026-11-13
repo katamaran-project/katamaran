@@ -1002,8 +1002,8 @@ Module RiscvPmpIrisInstanceWithContracts.
       iIntros "[H1 H2]". arrv_sync "H1". arrv_sync "H2". pdup. iApply (interp_arrv_join with "[$H1 $H2]").
     Qed.
 
-    Lemma clem_arrv_split_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) (r : RegIdx) :
-      ValidLemma (clem_lemma (clem_arrv_split w s t r)).
+    Lemma clem_arrv_split_sound `{sailGS2 Σ} (w : nat) (s : Z) (t t1 t2 : string) (r : RegIdx) :
+      ValidLemma (clem_lemma (clem_arrv_split w s t t1 t2 r)).
     Proof.
       intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
       destruct a as [a a']; destruct n as [n n']; destruct e as [e e']; destruct k as [k k'];

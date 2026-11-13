@@ -706,6 +706,36 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
       solve_vc_closers;
       auto.
 
+    (* Normalise the ERASURE LAYER of the goal in one shared pass (2026-11-13).
+       Run it right after a closer opens the residual tree with
+       `cbn [Erasure.inst_symprop]`, then follow it with the closer's own
+       whole-goal `cbn`.
+
+       Why: every `eassert_vareq` of the tree becomes an
+       `Erasure.inst_eq (inst_eterm ι (eterm_var x _ n)) (inst_eterm ι' t)`
+       atom.  Each variable occurrence in it walks the valuation
+       (`nth_error`, `list_remove`) and type-checks itself (`Ty_eq_dec`, a
+       unary-nat `eq_dec` for a bvec).  cbn/hnf/eexists reduce that
+       simpl-style, with NO sharing, again at every node and every leaf.
+       `lazy` restricted to exactly these constants is call-by-need and leaves
+       everything else (evalRel, inst_eformula', bv ops) folded.
+
+       Measured on RsaMontymul valid_mmq_loop goal 7: a whole-goal
+       `cbn -[Erasure.inst_symprop ty.SyncVal]` alone costs 79.5 s; this pass
+       0.63 s plus that cbn 4.2 s.  mb_search's worst eexists drops from 45 s
+       to 0.27 s and peak memory from 11.1 to 9.75 GB.  Without the cbn after
+       it, mb_search's leaves see unreduced evalRel over SyncVal and the run
+       went OOM: keep the pair.
+
+       Incomplete by design: a type's own eq_dec instance (enum/union/record,
+       declared by the model) is not named here, so such a node stays a stuck
+       match that the following cbn reduces.  That only costs speed. *)
+    Ltac erasure_norm :=
+      lazy [Erasure.inst_eq Erasure.inst_eterm Erasure.list_remove option.bind nth_error
+            Classes.eq_dec ty.Ty_eq_dec eq_rect f_equal_dec f_equal2_dec f_equal f_equal2
+            EqDecInstances.nat_EqDec EqDecInstances.nat_eqdec nat_rec nat_rect
+            eq_rec_r eq_rec eq_rect_r eq_sym].
+
     (* Closes the symbolic-base fetch residuals a parametric VC leaves behind
        (see the relval_fetch_* lemmas above).  Kept SEPARATE from solve_vc so
        solve_vc remains a general-purpose VC solver; a parametric-base VC is

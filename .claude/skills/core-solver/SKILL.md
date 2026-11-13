@@ -104,13 +104,41 @@ normal form). Self-tests, positive and negative: `Example/SolverLin.v`.
 - `secLeakT` is compositional: a literal, a binop/unop of passing operands, or
   the exact term in `wco`.
 
-## `ResimpSecLeak`: re-split a substituted public variable
+## `Resimp`: re-simplify what a substitution touched
 
-`unify_pathcondition` substitutes the old `wco` but never re-simplifies it, so
-`secLeak vs` with `vs := x :: r` would stay `secLeak (x :: r)`.
-`solver_generic` returns `C2 ▻▻ resimp_secLeak_tri ν`: after a non-trivial `ν`,
-every `secLeak (term_var x)` whose image is not a variable is re-split. This
-applies to secLeak ONLY, by Emiel's decision.
+`unify_pathcondition` substitutes the old `wco` but never re-simplifies it.
+So `secLeak vs` with `vs := x :: r` would stay `secLeak (x :: r)`, and a fact
+`x :: r = y1 ++ y2` with `y1 := []` would stay `x :: r = [] ++ y2`. That
+leaf is stranded: the goal simplifies to `y2 = x :: r`, and
+`assumption_formula` is syntactic, so it never matches.
+
+`solver_generic` returns `C2 ▻▻ resimp_tri ν`. After a non-trivial `ν`, every
+old `wco` formula that `ν` touches is substituted, run through
+`simplify_formula`, and the parts are appended:
+
+- **Touched** (`resimp_touches`) means `occurs_check` along the Tri.
+- **A refuted formula** appends `formula_false`. The next `combined_solver`
+  pass turns that into an inconsistent branch.
+- **Against an EMPTY path condition:** `resimp1` runs `simplify_formula` at
+  `wlctx Σ`, not at `w1`. Every structural split (`[] ++ y`, cons, secLeak)
+  still happens, but nothing scans `wco` (`rng_table`, fetch bounds,
+  `secLeakT`). Measured against the post-P3 baselines (2026-11-13): LoopI
+  1.04×, RsaCcopy 1.02×, Cmovznz4/CSL2 flat. RsaMontymul's mmq is 2.3×
+  (198 → 463 s), and all of that is in the CLOSER (`mb_search`/`rv_leaf`),
+  not in VC construction (vm_compute + solve_vc ≈ 95 s, unchanged).
+  `w1` vs `wlctx` made no difference there. Closer fixes since then
+  (single-pass `bv_lin`; `Contracts.erasure_norm`, **cfgver-solve-vc**)
+  brought the mmq tactic to 231 s (+92 s Qed) and the whole file
+  563.7 → 391.8 s.
+- **Dedup:** skip a part equal to the plainly substituted formula, a part
+  already appended, and a part already in `wco w1`. Without this, old copies
+  double on every later substitution.
+- **Soundness:** the parts follow from `wco w1` (`resimp_tri_valid`), so only
+  `solver_generic_spec` changes.
+
+It applies to ALL formula kinds. Emiel decided this on 2026-11-13, replacing
+the secLeak-only `ResimpSecLeak`. The motivating case is RsaMontymulOuter
+`valid_mmb`'s L4 = 0 path.
 
 ## Adding a NEW solver rule
 

@@ -217,85 +217,155 @@ Definition mm_bounds {Σ} (c k T : Term Σ ty_xlenbits) : Assertion Σ :=
         (term_val ty_xlenbits (bv.of_N 0x40000000)))
     ∗ asn.formula (formula_propeq T (term_binop bop.bvadd k c)) )%asn.
 
-Definition mmt_inv : Assertion (mmCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
-    (asn.exist "yr" (clemv_ty 4) (asn.exist "yd" (clemv_ty 4)
-    (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
-    (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
-      ( mm_arrays (term_var "c") (term_var "k") (term_var "eY") (term_var "eM") (term_var "eD")
-          (term_var "yE") (term_var "mE") (term_var "dS")
-          (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
-          (term_var "dd") (term_var "dw") (term_var "dr")
-        ∗ mmt_regs (term_var "c") (term_var "eY") (term_var "eM") (term_var "eD")
-            (term_var "xu") (term_var "fm")
-        ∗ asn.formula (formula_propeq (term_var "VY") (t_val2 (term_var "yd") (term_var "yr")))
-        ∗ asn.formula (formula_propeq (term_var "VM") (t_val2 (term_var "md") (term_var "mr")))
-        ∗ secLeakvar "c" ∗ secLeakvar "k"
-        ∗ asn.formula (formula_relop bop.neq (term_var "c") (term_val ty_xlenbits bv.zero))
-        ∗ mm_bounds (term_var "c") (term_var "k") (term_var "T") )))))))))
+(* SUFFIX form (PLAN-arrv-auto P3, a non-tail self-call).  The tail loop
+   owns the LAST c limbs of y and m (tags "yt", "mt": the caller split them
+   off with clem_arrv_split) and of d's rest ("dt").  FIXED: the code base,
+   the three ends, d's start, the total T and the two factors.  ENTRY: the
+   count c still to go, the done count k, and the arrays' values.  y and m
+   are read-only: auto-open takes the cell at each cursor, auto-close folds
+   it back, and the suffix comes back with its own value.  d is shifted
+   down in place, so it keeps its window ghosts: the done array dd (count
+   k) and the one-cell window dw travel with the suffix.  Do-while: c <> 0
+   in the pre. *)
+Definition mmtF : LCtx :=
+  ["q"∷ty_xlenbits; "eY"∷ty_xlenbits; "eM"∷ty_xlenbits; "eD"∷ty_xlenbits;
+   "dS"∷ty_xlenbits; "T"∷ty_xlenbits; "xu"∷ty_xlenbits; "fm"∷ty_xlenbits].
+Definition mmtE : LCtx :=
+  ["c"∷ty_xlenbits; "k"∷ty_xlenbits; "yr"∷clemv_ty 4; "mr"∷clemv_ty 4;
+   "dd"∷clemv_ty 4; "dw"∷clemv_ty 4; "dr"∷clemv_ty 4].
+Definition mmtCtx : LCtx := mmtF ▻▻ mmtE.
+
+(* d's three parts, c limbs to go: done d[0..v-1] at dS (count kd), the
+   window d[v], the rest d[v+1..eD) (tag td: "dt" here, "dq" in the
+   unrolled loop, whose eD is the end of its share) *)
+Definition mm_d {Σ} (td : string) (c kd eD dS : Term Σ ty_xlenbits) (dd dw dr : Term Σ (clemv_ty 4))
+    : Assertion Σ :=
+  ( clem_arrv_angelic 4 4 td (ln_back eD c 0) c eD dr
+    ∗ clem_arrv_angelic 4 4 "dw" (ln_back eD c (-4)) (term_val ty_xlenbits (bv.of_N 1))
+        (ln_back eD c 0) dw
+    ∗ clem_arrv_angelic 4 4 "dd" dS kd (ln_back eD c (-4)) dd )%asn.
+
+Definition mm_ym {Σ} (ty tm : string) (c eY eM : Term Σ ty_xlenbits) (yr mr : Term Σ (clemv_ty 4))
+    : Assertion Σ :=
+  ( clem_arrv_angelic 4 4 ty (ln_back eY c 0) c eY yr
+    ∗ clem_arrv_angelic 4 4 tm (ln_back eM c 0) c eM mr )%asn.
+
+Definition mmt_pre : Assertion (mmtCtx ▻ "a"∷ty_xlenbits) :=
+  ( mm_ym "yt" "mt" (term_var "c") (term_var "eY") (term_var "eM") (term_var "yr") (term_var "mr")
+    ∗ mm_d "dt" (term_var "c") (term_var "k") (term_var "eD") (term_var "dS")
+        (term_var "dd") (term_var "dw") (term_var "dr")
+    ∗ mmt_regs (term_var "c") (term_var "eY") (term_var "eM") (term_var "eD")
+        (term_var "xu") (term_var "fm")
+    ∗ secLeakvar "c" ∗ secLeakvar "k"
+    ∗ asn.formula (formula_relop bop.neq (term_var "c") (term_val ty_xlenbits bv.zero))
+    ∗ mm_bounds (term_var "c") (term_var "k") (term_var "T")
     ∗ secLeakvar "eY" ∗ secLeakvar "eM" ∗ secLeakvar "eD"
     ∗ mmt_scratch )%asn.
 
-(* at the exit: nothing to go, all T done, y and m still their own values *)
-Definition mmt_post : Assertion (mmCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "c" ty_xlenbits
-    (asn.exist "yr" (clemv_ty 4) (asn.exist "yd" (clemv_ty 4)
-    (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
-    (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
-      ( mm_arrays (term_var "c") (term_var "T") (term_var "eY") (term_var "eM") (term_var "eD")
-          (term_var "yE") (term_var "mE") (term_var "dS")
-          (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
-          (term_var "dd") (term_var "dw") (term_var "dr")
-        ∗ mmt_regs (term_var "c") (term_var "eY") (term_var "eM") (term_var "eD")
+(* at the exit: y and m's suffixes unchanged; d in its end shape (c0 = 0
+   limbs to go, all T done, the window on d[len]); the cursors at the ends *)
+Definition mmt_post : Assertion (mmtCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( mm_ym "yt" "mt" (term_var "c") (term_var "eY") (term_var "eM") (term_var "yr") (term_var "mr")
+    ∗ asn.exist "c0" ty_xlenbits
+      (asn.exist "dd0" (clemv_ty 4) (asn.exist "dw0" (clemv_ty 4) (asn.exist "dr0" (clemv_ty 4)
+      ( mm_d "dt" (term_var "c0") (term_var "T") (term_var "eD") (term_var "dS")
+          (term_var "dd0") (term_var "dw0") (term_var "dr0")
+        ∗ mmt_regs (term_var "c0") (term_var "eY") (term_var "eM") (term_var "eD")
             (term_var "xu") (term_var "fm")
-        ∗ asn.formula (formula_propeq (term_var "VY") (t_val2 (term_var "yd") (term_var "yr")))
-        ∗ asn.formula (formula_propeq (term_var "VM") (t_val2 (term_var "md") (term_var "mr")))
-        ∗ asn.formula (formula_propeq (term_var "c") (term_val ty_xlenbits bv.zero)) ))))))))
+        ∗ asn.formula (formula_propeq (term_var "c0") (term_val ty_xlenbits bv.zero)) ))))
     ∗ mmt_scratch )%asn.
 
-Definition mmtRec : @CFGVerifierContract mmCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mmt_instrs 104 34 [] mmt_inv mmt_post.
-Definition mmtBlk : BlkAnnot := selfBlk (Σ := mmCtx) (mmtRec).
+Definition mmtSpec : SegSpec mmtF mmtE :=
+  MkSegSpec "q" (ExitOff 104) mmt_instrs 34 [] mmt_pre mmt_post.
+Definition mmtRec : @CFGVerifierContract mmtCtx := ss_contract mmtSpec.
+Definition mmtBlk : BlkAnnot := ss_blk mmtSpec.
 
-(* 0 lw y[v+1], 1 lw m[v+1]: from rest, onto the flipped done array;
-   2 lw d[v+1]: from rest into the window; 21 sw d[v]: the window's first
-   cell, then onto done *)
+(* y and m: no ghosts (auto-open/close).  2 lw d[v+1]: from the rest into
+   the window; 21 sw d[v]: the window's first cell, then onto done *)
 Definition mmt_annot : list AnnotInstr :=
   List.map (fun '(i, ins) =>
               {| ai_ghost_before :=
-                   if Nat.eqb i 0 then [ cl (clem_arrv_take_first 4 4 "yv") ]
-                   else if Nat.eqb i 1 then [ cl (clem_arrv_take_first 4 4 "mv") ]
-                   else if Nat.eqb i 2 then [ cl (clem_arrv_take_first 4 4 "dr") ]
+                   if Nat.eqb i 2 then [ cl (clem_arrv_take_first 4 4 "dt") ]
                    else if Nat.eqb i 21 then [ cl (clem_arrv_take_first 4 4 "dw") ]
                    else nil
                ; ai_instr := ins
                ; ai_ghost_after :=
-                   if Nat.eqb i 0 then [ cl (clem_arrv_add_first 4 (-4) "yd") ]
-                   else if Nat.eqb i 1 then [ cl (clem_arrv_add_first 4 (-4) "md") ]
-                   else if Nat.eqb i 2 then [ cl (clem_arrv_add_last 4 4 "dw") ]
+                   if Nat.eqb i 2 then [ cl (clem_arrv_add_last 4 4 "dw") ]
                    else if Nat.eqb i 21 then [ cl (clem_arrv_add_last 4 4 "dd") ]
                    else nil
                ; ai_block := None |})
     (List.combine (List.seq 0 (length mmt_instrs)) mmt_instrs).
 
-Lemma valid_mmt_loop : cfg_vc_loop (selfBlk mmtRec) mmt_annot.
+Example mmt_lint : unbare_exists mmt_post = [] := eq_refl.
+
+Lemma valid_mmt_loop : cfg_vc_loop mmtBlk mmt_annot.
 Proof. Time solve_mb_vc. Qed.
+
+(* NEGATIVE CONTROLS for the suffix-form tail loop (each must FAIL) *)
+Definition mmt_blk_with (pre : Assertion (mmtCtx ▻ "a"∷ty_xlenbits))
+    (post : Assertion (mmtCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : BlkAnnot :=
+  {| blk_fixed := mmtF; blk_entry := mmtE;
+     blk_contract := gen_seg_contract (term_var "q") (term_var "q") mmt_instrs 104 34 [] pre post |}.
+Definition mmtP : LCtx := mmtCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits.
+Definition mmtQ : LCtx :=
+  mmtP ▻ "c0"∷ty_xlenbits ▻ "dd0"∷clemv_ty 4 ▻ "dw0"∷clemv_ty 4 ▻ "dr0"∷clemv_ty 4.
+Definition mmt_post_with (yv mv : Term mmtP (clemv_ty 4)) (kd : Term mmtQ ty_xlenbits)
+    : Assertion mmtP :=
+  ( mm_ym "yt" "mt" (term_var "c") (term_var "eY") (term_var "eM") yv mv
+    ∗ asn.exist "c0" ty_xlenbits
+      (asn.exist "dd0" (clemv_ty 4) (asn.exist "dw0" (clemv_ty 4) (asn.exist "dr0" (clemv_ty 4)
+      ( mm_d "dt" (term_var "c0") kd (term_var "eD") (term_var "dS")
+          (term_var "dd0") (term_var "dw0") (term_var "dr0")
+        ∗ mmt_regs (term_var "c0") (term_var "eY") (term_var "eM") (term_var "eD")
+            (term_var "xu") (term_var "fm")
+        ∗ asn.formula (formula_propeq (term_var "c0") (term_val ty_xlenbits bv.zero)) ))))
+    ∗ mmt_scratch )%asn.
+
+(* (c1) y's suffix claimed to come back holding m's *)
+Goal cfg_vc_loop (mmt_blk_with mmt_pre
+  (mmt_post_with (term_var "mr") (term_var "mr") (term_var "T"))) mmt_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
+(* (c2) d's done count claimed to stay k (it must reach T = k + c) *)
+Goal cfg_vc_loop (mmt_blk_with mmt_pre
+  (mmt_post_with (term_var "yr") (term_var "mr") (term_var "k"))) mmt_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
+(* (c3) no `c <> 0`: auto-open's take_first on y cannot fire *)
+Goal cfg_vc_loop (mmt_blk_with
+  ( mm_ym "yt" "mt" (term_var "c") (term_var "eY") (term_var "eM") (term_var "yr") (term_var "mr")
+    ∗ mm_d "dt" (term_var "c") (term_var "k") (term_var "eD") (term_var "dS")
+        (term_var "dd") (term_var "dw") (term_var "dr")
+    ∗ mmt_regs (term_var "c") (term_var "eY") (term_var "eM") (term_var "eD")
+        (term_var "xu") (term_var "fm")
+    ∗ secLeakvar "c" ∗ secLeakvar "k"
+    ∗ mm_bounds (term_var "c") (term_var "k") (term_var "T")
+    ∗ secLeakvar "eY" ∗ secLeakvar "eM" ∗ secLeakvar "eD"
+    ∗ mmt_scratch )%asn mmt_post) mmt_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
 
 (* ------------------------------------------------------------------------ *)
 (* 2. THE 4-UNROLLED LOOP (.LBB0_5): four limbs per trip, while v < len4.   *)
 (*    t5 = v = k (limbs done; the counter), a1 = len4 = L4; s8, s9, t6 =    *)
-(*    &y/&m/&d[v+1] + 4.  c limbs to go, R = len - len4 (public) the tail   *)
-(*    loop's share: T = L4 + R.  Like the tail loop, the invariant's        *)
-(*    unknowns are the BARE counts c (rest arrays) and k (done arrays,      *)
-(*    t5), so the back edge's matching solves c' = c - 4, k' = k + 4; what  *)
-(*    a trip count would have carried is stated directly: R <u c (a trip    *)
-(*    is left) and unroll_cong 4 c R ((c - R) & 3 = 0), which together give *)
-(*    the 4 reads room.  (A first version counted trips j with c = 4j + R:  *)
-(*    j occurred only under *4, nothing instantiated the next j, and the VC *)
-(*    failed -- killed at 11 GB, 2026-11-05; see Example/InvLint.v.)       *)
-(*    Do-while, entered with R <u c.                                        *)
+(*    &y/&m/&d[v+1] + 4.                                                    *)
 (* ------------------------------------------------------------------------ *)
-Definition mmqCtx : LCtx := mmCtx ▻ "L4"∷ty_xlenbits ▻ "R"∷ty_xlenbits.
+(* SUFFIX form (PLAN-arrv-auto P3), the tail loop's twin.  The unrolled loop
+   owns the FIRST L4 limbs of y, m and d's rest (tags "yq", "mq", "dq": the
+   caller cut them off with clem_arrv_split at a1 = L4); eY, eM, eD are the
+   ends of THAT share, and L4 is its total.  c limbs of the share to go, k
+   done, L4 = k + c; what a trip count would have carried is unroll_cong 4 c
+   0 (c is a multiple of 4), which with c <> 0 gives the 4 reads room.  (A
+   first version counted trips j with c = 4j + R: j occurred only under *4,
+   nothing instantiated the next j, and the VC failed -- killed at 11 GB,
+   2026-11-05; see Example/InvLint.v.)  Do-while: c <> 0 in the pre.
+
+   `secLeakvar c, k` come BEFORE mm_bounds, so `L4 = k + c` is assumed with
+   c, k already public and the solver's S2 eliminates L4, not k (PLAN-rsa O5,
+   PLAN-bv-arith-solver O6); L4 is therefore not stated public (mmt's T
+   likewise). *)
+Definition mmqF : LCtx :=
+  ["q"∷ty_xlenbits; "eY"∷ty_xlenbits; "eM"∷ty_xlenbits; "eD"∷ty_xlenbits;
+   "dS"∷ty_xlenbits; "L4"∷ty_xlenbits; "xu"∷ty_xlenbits; "fm"∷ty_xlenbits].
+Definition mmqE : LCtx := mmtE.
+Definition mmqCtx : LCtx := mmqF ▻▻ mmqE.
 
 Definition mmq_scratch {Σ} : Assertion Σ :=
   ( asn.exist "w0" ty_xlenbits (T0 ↦ᵣ term_var "w0")
@@ -311,88 +381,56 @@ Definition mmq_regs {Σ} (c k L4 eY eM eD xu fm : Term Σ ty_xlenbits) : Asserti
     ∗ T3 ↦ᵣ xu ∗ T4 ↦ᵣ fm ∗ A3 ↦ᵣ mask31
     ∗ A2 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1)) )%asn.
 
-(* mm_bounds is NOT part of the state: mmq_inv states it after `secLeakvar c, k`,
-   so its `T = k + c` is assumed with c, k already public and the solver's S2
-   eliminates T, not k (PLAN-rsa O5; mmt_inv has the same order).  Likewise
-   `secLeakvar "R"` comes AFTER `T = L4 + R`: R is then the one non-public
-   candidate, so S2 eliminates R := k + c - L4 rather than (by the all-public
-   fallback) k -- valid_mmq_loop 271 s with R public first and no fallback,
-   359 s with the fallback eliminating k (PLAN-bv-arith-solver O6). *)
-Definition mmq_state {Σ} (c k : Term Σ ty_xlenbits) (eY eM eD yE mE dS xu fm VY VM L4 : Term Σ _)
-    (yr yd mr md dd dw dr : Term Σ (clemv_ty 4)) : Assertion Σ :=
-  ( mm_arrays c k eY eM eD yE mE dS yr yd mr md dd dw dr
-    ∗ mmq_regs c k L4 eY eM eD xu fm
-    ∗ asn.formula (formula_propeq VY (t_val2 yd yr))
-    ∗ asn.formula (formula_propeq VM (t_val2 md mr)) )%asn.
-
-Definition mmq_inv : Assertion (mmqCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
-    (asn.exist "yr" (clemv_ty 4) (asn.exist "yd" (clemv_ty 4)
-    (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
-    (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
-      ( mmq_state (term_var "c") (term_var "k") (term_var "eY") (term_var "eM") (term_var "eD")
-          (term_var "yE") (term_var "mE") (term_var "dS")
-          (term_var "xu") (term_var "fm") (term_var "VY") (term_var "VM")
-          (term_var "L4")
-          (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
-          (term_var "dd") (term_var "dw") (term_var "dr")
-        ∗ secLeakvar "c" ∗ secLeakvar "k"
-        ∗ mm_bounds (term_var "c") (term_var "k") (term_var "T")
-        ∗ asn.formula (formula_relop bop.bvult (term_var "R") (term_var "c"))
-        ∗ unroll_cong 4 (term_var "c") (term_var "R") )))))))))
+Definition mmq_pre : Assertion (mmqCtx ▻ "a"∷ty_xlenbits) :=
+  ( mm_ym "yq" "mq" (term_var "c") (term_var "eY") (term_var "eM") (term_var "yr") (term_var "mr")
+    ∗ mm_d "dq" (term_var "c") (term_var "k") (term_var "eD") (term_var "dS")
+        (term_var "dd") (term_var "dw") (term_var "dr")
+    ∗ mmq_regs (term_var "c") (term_var "k") (term_var "L4") (term_var "eY") (term_var "eM")
+        (term_var "eD") (term_var "xu") (term_var "fm")
+    ∗ secLeakvar "c" ∗ secLeakvar "k"
+    ∗ asn.formula (formula_relop bop.neq (term_var "c") (term_val ty_xlenbits bv.zero))
+    ∗ mm_bounds (term_var "c") (term_var "k") (term_var "L4")
+    ∗ unroll_cong 4 (term_var "c") (term_val ty_xlenbits bv.zero)
     ∗ secLeakvar "eY" ∗ secLeakvar "eM" ∗ secLeakvar "eD"
-    ∗ secLeakvar "L4"
-    ∗ asn.formula (formula_relop bop.bvult (term_var "R") (term_val ty_xlenbits (bv.of_N 4)))
-    ∗ asn.formula (formula_propeq (term_var "T")
-        (term_binop bop.bvadd (term_var "L4") (term_var "R")))
-    ∗ secLeakvar "R"
     ∗ mmq_scratch )%asn.
 
-(* at the exit: the tail loop's share is left, c = R (so k = L4) *)
+(* at the exit: y and m's shares unchanged; d's share done (c0 = 0, all L4
+   done, the window on the share's end); t5 = L4 *)
 Definition mmq_post : Assertion (mmqCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
-    (asn.exist "yr" (clemv_ty 4) (asn.exist "yd" (clemv_ty 4)
-    (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
-    (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
-      ( mmq_state (term_var "c") (term_var "k") (term_var "eY") (term_var "eM") (term_var "eD")
-          (term_var "yE") (term_var "mE") (term_var "dS")
-          (term_var "xu") (term_var "fm") (term_var "VY") (term_var "VM")
-          (term_var "L4")
-          (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
-          (term_var "dd") (term_var "dw") (term_var "dr")
-        ∗ mm_bounds (term_var "c") (term_var "k") (term_var "T")
-        ∗ asn.formula (formula_propeq (term_var "c") (term_var "R")) )))))))))
+  ( mm_ym "yq" "mq" (term_var "c") (term_var "eY") (term_var "eM") (term_var "yr") (term_var "mr")
+    ∗ asn.exist "c0" ty_xlenbits
+      (asn.exist "dd0" (clemv_ty 4) (asn.exist "dw0" (clemv_ty 4) (asn.exist "dr0" (clemv_ty 4)
+      ( mm_d "dq" (term_var "c0") (term_var "L4") (term_var "eD") (term_var "dS")
+          (term_var "dd0") (term_var "dw0") (term_var "dr0")
+        ∗ mmq_regs (term_var "c0") (term_var "L4") (term_var "L4") (term_var "eY")
+            (term_var "eM") (term_var "eD") (term_var "xu") (term_var "fm")
+        ∗ asn.formula (formula_propeq (term_var "c0") (term_val ty_xlenbits bv.zero)) ))))
     ∗ mmq_scratch )%asn.
 
-Definition mmqRec : @CFGVerifierContract mmqCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mmq_instrs 384 104 [] mmq_inv mmq_post.
-Definition mmqBlk : BlkAnnot := selfBlk (Σ := mmqCtx) (mmqRec).
+Definition mmqSpec : SegSpec mmqF mmqE :=
+  MkSegSpec "q" (ExitOff 384) mmq_instrs 104 [] mmq_pre mmq_post.
+Definition mmqRec : @CFGVerifierContract mmqCtx := ss_contract mmqSpec.
+Definition mmqBlk : BlkAnnot := ss_blk mmqSpec.
 
-(* the four steps of a trip: y loads 0 20 43 67, m loads 1 25 48 72,
-   d loads 2 23 46 70 (rest -> window), stores 19 42 66 91 (window -> done) *)
+(* y and m: no ghosts (auto-open/close).  d's loads 2 23 46 70: from the
+   share into the window; stores 19 42 66 91: the window's first cell, then
+   onto done *)
 Definition mmq_annot : list AnnotInstr :=
   let isin i l := existsb (Nat.eqb i) l in
   List.map (fun '(i, ins) =>
               {| ai_ghost_before :=
-                   if isin i [0;20;43;67] then [ cl (clem_arrv_take_first 4 4 "yv") ]
-                   else if isin i [1;25;48;72] then [ cl (clem_arrv_take_first 4 4 "mv") ]
-                   else if isin i [2;23;46;70] then [ cl (clem_arrv_take_first 4 4 "dr") ]
+                   if isin i [2;23;46;70] then [ cl (clem_arrv_take_first 4 4 "dq") ]
                    else if isin i [19;42;66;91] then [ cl (clem_arrv_take_first 4 4 "dw") ]
                    else nil
                ; ai_instr := ins
                ; ai_ghost_after :=
-                   if isin i [0;20;43;67] then [ cl (clem_arrv_add_first 4 (-4) "yd") ]
-                   else if isin i [1;25;48;72] then [ cl (clem_arrv_add_first 4 (-4) "md") ]
-                   else if isin i [2;23;46;70] then [ cl (clem_arrv_add_last 4 4 "dw") ]
+                   if isin i [2;23;46;70] then [ cl (clem_arrv_add_last 4 4 "dw") ]
                    else if isin i [19;42;66;91] then [ cl (clem_arrv_add_last 4 4 "dd") ]
                    else nil
                ; ai_block := None |})
     (List.combine (List.seq 0 (length mmq_instrs)) mmq_instrs).
 
-(* every unknown of both loops' invariants and posts can be found by matching *)
-Example mm_lint :
-  (unbare_exists mmt_inv, unbare_exists mmt_post,
-   unbare_exists mmq_inv, unbare_exists mmq_post) = ([], [], [], []) := eq_refl.
+Example mmq_lint : unbare_exists mmq_post = [] := eq_refl.
 
-Lemma valid_mmq_loop : cfg_vc_loop (selfBlk mmqRec) mmq_annot.
+Lemma valid_mmq_loop : cfg_vc_loop mmqBlk mmq_annot.
 Proof. Time solve_mb_vc. Qed.

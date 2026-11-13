@@ -41,8 +41,9 @@ variable: a callee would bind that angelically and the ambiguity would return.
 - A top-level `DArr`/`DBytes` array's tag is its value name (`gen_data_at`).
 - A template takes its arrays' tags as Coq parameters (`LoopN`'s
   `ln_tm ln_tx`, RSA's `sub_mem ta tb`).
-- Every lemma names the tag of EACH array it matches: `join w s t1 t2 t`
-  (result `t`), `lockstep w s t1 t2`, all others one `t`, which is kept
+- Every lemma names the tag of EACH array it matches or makes: `join w s t1 t2 t`
+  (result `t`), `split w s t t1 t2 r` (results `t1`, `t2`), `lockstep w s t1 t2`,
+  all others one `t`, which is kept
   (`flip` included). A seeded array therefore keeps its tag until a `join`
   gives the result another (`join 4 4 th t t`, RsaCcopyGate's header).
 - A tag mismatch is a FAILED match, not an ambiguity: the ghost or block
@@ -53,7 +54,7 @@ variable: a callee would bind that angelically and the ambiguity would return.
 No publicness flag. A public array is `arrv … vs ∗ secLeak vs`. A take hands
 publicness to the parts: `vs = x :: r` is a `formula_propeq` (Leibniz on
 RelVal), and a lifted op is SyncVal iff its arguments are, so there are no
-`_pub` lemma variants. The solver does the hand-off (`ResimpSecLeak`,
+`_pub` lemma variants. The solver does the hand-off (`Resimp`,
 **core-solver**): when unification substitutes `vs := x :: r`, `secLeak vs` is
 re-split into `secLeak x`, `secLeak r`. The solver also decomposes
 `x' :: r' = x :: r` on the pair, so a syntactic cons keeps its head's identity.
@@ -74,7 +75,7 @@ re-split into `secLeak x`, `secLeak r`. The solver also decomposes
 | `drop` | `arrv a n e vs ⊢ True` |
 | `flip` | `arrv s a n e vs ⊢ arrv (−s) (e−s) n (a−s) (rev vs)`; `peval_rev` normalises to snoc form |
 | `join` | `arrv a n e v1 ∗ arrv e n2 e2 v2 ⊢ arrv a (n+n2) e2 (v1 ++ v2)`; no overflow premise (the count is the length mod 2^32) |
-| `split r` | cut at the count REGISTER `r` holds: `arrv a n e vs ∗ r ↦ᵣ k ∗ secLeak k ∗ k ≤u n ⊢ r ↦ᵣ k ∗ arrv a k (a+s·k) v1 ∗ arrv (a+s·k) (n−k) e v2`, `vs = v1 ++ v2` (an unrolled loop + its remainder loop, montymul) |
+| `split t t1 t2 r` | cut at the count REGISTER `r` holds: `arrv t a n e vs ∗ r ↦ᵣ k ∗ secLeak k ∗ k ≤u n ⊢ r ↦ᵣ k ∗ arrv t1 a k (a+s·k) v1 ∗ arrv t2 (a+s·k) (n−k) e v2`, `vs = v1 ++ v2` (an unrolled loop + its remainder loop, montymul). Two result tags (join's mirror): with one tag the halves are same-shape arrays and every later match on them branches |
 | `to_bytes` | `arrv 4 4 a n e ws ⊢ arrv 1 1 a (4 *ᵇ n) e (regroup ws)` |
 | `of_bytes` | PATTERN form: `arrv 1 1 a (4 *ᵇ k) e (regroup v) ∗ k <u 2^30 ⊢ arrv 4 4 a k e v`. The bound is needed: ·4 is not injective mod 2^32 |
 | `regroup_cons t` | `regroup (x :: r)` ⊢ `x₀ :: x₁ :: x₂ :: x₃ :: regroup r` (slices `clem_word_bytes`, exactly `le_bytes`' take/drop), so a callee taking named header bytes matches |

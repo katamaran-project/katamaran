@@ -19,8 +19,9 @@
 (*           exit .LBB0_11 = one past the end (offset 616).                 *)
 (*                                                                           *)
 (* d is WHOLE at the body's entry (D7): the body splits it into the inner   *)
-(* loops' start shape (done empty, window d[0], rest d[1..n]) and the latch *)
-(* merges their end shape back (ZZMmD.v's two CLem sequences).              *)
+(* loops' start shape (done empty, window d[0], rest d[1..n], the rest cut  *)
+(* at L4 into "dq"/"dt") and the latch merges their end shape back.  y and  *)
+(* m are cut at L4 the same way ("yq"/"yt", "mq"/"mt"); the latch joins.    *)
 (*                                                                           *)
 (* Names: x, y, m, d the pointer arguments (x[0], y[0], m[0], d[0] are      *)
 (* headers; limbs from +4), n = len (s6), L4 = len & -4 (a1), R = len - L4, *)
@@ -281,34 +282,50 @@ Definition mmb_pre : Assertion (mmbCtx ▻ "a"∷ty_xlenbits) :=
     ∗ mmb_facts
     ∗ mmb_scratch )%asn.
 
-(* the latch's entry: x one limb further, y, m, d in the inner loops' END
-   shape (mm_arrays at c = 0, k = n; the ends of the flipped done arrays
-   are y and m, d's start is d) *)
+(* the latch's entry: x one limb further; y and m in the two pieces the
+   split at 9 made ("yq" the first L4 limbs, "yt" the last R; Emiel 2026-11-13
+   "Latch joins": the latch joins them back, together with d's merge, so no
+   path inside the body rejoins and re-splits); d in the inner loops' END
+   shape: done d[0..n-1] at d ("dd"), the window d[n] ("dw"), and the two
+   emptied rest pieces "dq" (at d[L4+1]) and "dt" (at the end) *)
 Definition mmb_post : Assertion (mmbCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   ( asn.exist "u" ty_xlenbits (asn.exist "cx" ty_xlenbits
     (asn.exist "xr" (clemv_ty 4) (asn.exist "xd" (clemv_ty 4)
       ( x_state (term_var "x") (term_var "n") (term_var "VX")
           (term_var "u") (term_var "cx") (term_var "xr") (term_var "xd")
         ∗ secLeakvar "u" ∗ secLeakvar "cx" ))))
-    ∗ asn.exist "c" ty_xlenbits
-      (asn.exist "yr" (clemv_ty 4) (asn.exist "yd" (clemv_ty 4)
-      (asn.exist "mr" (clemv_ty 4) (asn.exist "md" (clemv_ty 4)
-      (asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4) (asn.exist "dr" (clemv_ty 4)
-        ( mm_arrays (term_var "c") (term_var "n")
-            (t_off (term_var "y") (term_var "n") 4) (t_off (term_var "m") (term_var "n") 4)
-            (t_off (term_var "d") (term_var "n") 4)
-            (term_var "y") (term_var "m") (term_var "d")
-            (term_var "yr") (term_var "yd") (term_var "mr") (term_var "md")
-            (term_var "dd") (term_var "dw") (term_var "dr")
-          ∗ asn.formula (formula_propeq (term_var "VY") (t_val2 (term_var "yd") (term_var "yr")))
-          ∗ asn.formula (formula_propeq (term_var "VM") (t_val2 (term_var "md") (term_var "mr")))
-          ∗ asn.formula (formula_propeq (term_var "c") (term_val ty_xlenbits bv.zero)) ))))))))
+    ∗ asn.exist "y1" (clemv_ty 4) (asn.exist "y2" (clemv_ty 4)
+      ( clem_arrv_angelic 4 4 "yq" (t_add (term_var "y") 4) (term_var "L4")
+          (t_off (term_var "y") (term_var "L4") 4) (term_var "y1")
+        ∗ clem_arrv_angelic 4 4 "yt" (t_off (term_var "y") (term_var "L4") 4) (term_var "R")
+          (t_off (term_var "y") (term_var "n") 4) (term_var "y2")
+        ∗ asn.formula (formula_propeq (term_var "VY")
+            (term_binop bop.append (term_var "y1") (term_var "y2"))) ))
+    ∗ asn.exist "m1" (clemv_ty 4) (asn.exist "m2" (clemv_ty 4)
+      ( clem_arrv_angelic 4 4 "mq" (t_add (term_var "m") 4) (term_var "L4")
+          (t_off (term_var "m") (term_var "L4") 4) (term_var "m1")
+        ∗ clem_arrv_angelic 4 4 "mt" (t_off (term_var "m") (term_var "L4") 4) (term_var "R")
+          (t_off (term_var "m") (term_var "n") 4) (term_var "m2")
+        ∗ asn.formula (formula_propeq (term_var "VM")
+            (term_binop bop.append (term_var "m1") (term_var "m2"))) ))
+    ∗ asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4)
+      (asn.exist "dq" (clemv_ty 4) (asn.exist "dt" (clemv_ty 4)
+      ( clem_arrv_angelic 4 4 "dd" (term_var "d") (term_var "n")
+          (t_off (term_var "d") (term_var "n") 0) (term_var "dd")
+        ∗ clem_arrv_angelic 4 4 "dw" (t_off (term_var "d") (term_var "n") 0) (tv 1)
+          (t_off (term_var "d") (term_var "n") 4) (term_var "dw")
+        ∗ clem_arrv_angelic 4 4 "dq" (t_off (term_var "d") (term_var "L4") 4) (tv 0)
+          (t_off (term_var "d") (term_var "L4") 4) (term_var "dq")
+        ∗ clem_arrv_angelic 4 4 "dt" (t_off (term_var "d") (term_var "n") 4) (tv 0)
+          (t_off (term_var "d") (term_var "n") 4) (term_var "dt") ))))
     ∗ mmb_regs (term_var "x") (term_var "y") (term_var "m") (term_var "d")
         (term_var "n") (term_var "L4") (term_var "sp") (term_var "m0i")
     ∗ mmb_scratch )%asn.
 
-Definition mmbRec : @CFGVerifierContract mmbCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mmb_instrs 4294967276 40 [] mmb_pre mmb_post.
+Definition mmbSpec : SegSpec mmbCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 4294967276) mmb_instrs 40 [] mmb_pre mmb_post.
+Definition mmbRec : @CFGVerifierContract mmbCtx := ss_contract mmbSpec.
+Definition mmbBlk : BlkAnnot := ss_blk mmbSpec.
 
 (* d's split (ZZMmD.v): d[0] off the front into the window, the rest
    retagged "dr", an empty done array at d *)
@@ -321,9 +338,11 @@ Definition d_split : list Annot :=
   ; cl (clem_arrv_empty_at 4 4 "dw" "dd") ].
 
 (* 3 lw x[u+1]: from x's rest onto its flipped done array; 4 lw y[1], 5 lw
-   d[1]: read in place (d split first); 9: the flipped done arrays of y and m
-   seeded empty at y and m (an empty forward array at y[1], flipped); 16 the
-   4-unrolled loop, 122 the tail loop: BLOCKS *)
+   d[1]: read in place (d split first; written takes, so auto-open leaves
+   them alone); 9, before the beqz on L4 that every path passes: y, m and
+   d's rest cut at a1 = L4 into the 4-unrolled loop's share ("yq", "mq",
+   "dq") and the tail loop's ("yt", "mt", "dt"); 16 the 4-unrolled loop, 122
+   the tail loop: BLOCKS *)
 Definition mmb_annot : list AnnotInstr :=
   List.map (fun '(i, ins) =>
               {| ai_ghost_before :=
@@ -337,8 +356,9 @@ Definition mmb_annot : list AnnotInstr :=
                    else if Nat.eqb i 4 then [ cl (clem_arrv_add_first 4 4 "yv") ]
                    else if Nat.eqb i 5 then [ cl (clem_arrv_add_first 4 4 "dr") ]
                    else if Nat.eqb i 9 then
-                     [ cl (clem_arrv_empty_at 4 4 "yv" "yd"); cl (clem_arrv_flip 4 4 "yd")
-                     ; cl (clem_arrv_empty_at 4 4 "mv" "md"); cl (clem_arrv_flip 4 4 "md") ]
+                     [ cl (clem_arrv_split 4 4 "yv" "yq" "yt" A1)
+                     ; cl (clem_arrv_split 4 4 "mv" "mq" "mt" A1)
+                     ; cl (clem_arrv_split 4 4 "dr" "dq" "dt" A1) ]
                    else nil
                ; ai_block := if Nat.eqb i 16 then Some mmqBlk
                              else if Nat.eqb i 122 then Some mmtBlk else None |})
@@ -346,40 +366,5 @@ Definition mmb_annot : list AnnotInstr :=
 
 Example mmb_lint : (unbare_exists mmb_pre, unbare_exists mmb_post) = ([], []) := eq_refl.
 
-(* STOPGAP closer (Emiel 2026-11-05; fold into MuladdParamClose.rv_leaf at
-   the next rebuild of its users, then drop mb_search_ch): a leaf that holds
-   by TRANSITIVITY over two value equations with compound sides.  y's take
-   at 4 eliminates the parameter, VY := cons x r; the 4-unrolled block's
-   post gives `cons x r = rev yd ++ yr`, the tail block's post
-   `rev yd ++ yr = rev yd' ++ yr'`, and mmb_post wants
-   `cons x r = rev yd' ++ yr'`.  rv_leaf splits RelVal equations into
-   projections and closes leaves one equation at a time; this closer reduces
-   the hypotheses and chains them at the RelVal level.  The root cause is
-   the done/rest split of a READ-ONLY array; the cursor array of TODOS.txt
-   "arrv ghost-lemma bloat" (B) keeps VY bare and removes the chain. *)
-Ltac rv_chain := cbn -[Erasure.inst_symprop] in *; congruence.
-
-(* MuladdParamClose.mb_search with rv_chain as a second leaf closer *)
-Ltac mb_search_ch :=
-  lazymatch goal with
-  | |- exists _, _ =>
-      (repeat eexists; repeat split;
-       try (lazymatch goal with
-            | |- Erasure.inst_eformula' _ _ => cbn -[Erasure.inst_symprop ty.SyncVal]
-            | |- Erasure.inst_eq _ _ => cbn -[Erasure.inst_symprop ty.SyncVal] end);
-       try mb_eq_evar); mb_search_ch
-  | |- _ /\ _ => split; mb_search_ch
-  | |- True => exact I
-  | |- forall _, _ => intro; mb_search_ch
-  | |- _ \/ _ => first [ left; mb_search_ch | right; mb_search_ch ]
-  | |- _ => first [ solve [ rv_leaf ] | solve [ rv_chain ] ]
-  end.
-
-Lemma valid_mmb : cfg_vc_loop (selfBlk mmbRec) mmb_annot.
-Proof.
-  Time (intros; vm_compute; solve_vc;
-        try solve_symbase_fetch;
-        cbn [Erasure.inst_symprop];
-        cbn -[Erasure.inst_symprop] in * |- ;
-        mb_search_ch).
-Qed.
+Lemma valid_mmb : cfg_vc_loop mmbBlk mmb_annot.
+Proof. Time solve_mb_vc. Qed.

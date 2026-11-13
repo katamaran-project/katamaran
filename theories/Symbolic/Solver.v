@@ -2587,7 +2587,7 @@ Module Type GenericSolverOn
          condition, and kept as is otherwise.  The split comes FIRST: right
          after a substitution [vs := x :: r] the path condition holds the
          exact term [secLeak (x :: r)], so [secLeakT] would answer "known" and
-         ResimpSecLeak would get [formula_true] instead of the parts. *)
+         Resimp would get [formula_true] instead of the parts. *)
       Definition simplify_secLeak_core [σ] (t : Term w σ) : DList w :=
         match t with
         | term_var x          => dlist_secLeak t
@@ -2702,106 +2702,6 @@ Module Type GenericSolverOn
         - eapply bv.add_cancel_l; exact H.
       Qed.
     End SimplifySecLeakSpec.
-
-    (* RE-SPLITTING a public variable after the unifier substitutes it
-       (PLAN-arrv Phase D, 2026-10-25).  `wsubst` rewrites the OLD path
-       condition by plain substitution, so `secLeak vs` becomes
-       `secLeak (x :: r)` once `vs := x :: r`, and nothing simplifies it: a
-       later `secLeak r` is not found (assumption_formula is syntactic).
-       solver_generic therefore appends, after a non-trivial unification, the
-       split of every `secLeak (term_var x)` of the old path condition whose x
-       the substitution replaced by a non-variable.  Each appended formula is
-       implied by the new path condition, so SolverSpec is unchanged.  Only
-       secLeak, by decision: publicness must pass to the parts by framing. *)
-    Section ResimpSecLeak.
-
-      Definition resimp_secLeak1 {w : World} {σ} (t : Term w σ) : PathCondition w :=
-        match run (simplify_secLeak (w := w) (peval t)) with
-        | Some D => D
-        | None => ctx.nil
-        end.
-
-      Definition resimp_secLeak_term {w : World} {σ} (R : PathCondition w)
-        (u : Term w σ) : PathCondition w :=
-        match u with
-        | term_var _ => R
-        | _ => ctx.cat R (resimp_secLeak1 u)
-        end.
-
-      Fixpoint resimp_secLeak {Σ0} {w1 : World} (ζ : Sub Σ0 w1)
-        (C : PathCondition Σ0) : PathCondition w1 :=
-        match C with
-        | ctx.nil => ctx.nil
-        | ctx.snoc C F =>
-            let R := resimp_secLeak ζ C in
-            match F with
-            | formula_secLeak (term_var _ as t) => resimp_secLeak_term R (subst t ζ)
-            | _ => R
-            end
-        end.
-
-      Definition tri_is_id {w0 w1 : World} (ν : Tri w0 w1) : bool :=
-        match ν with tri_id => true | _ => false end.
-
-      Definition resimp_secLeak_tri {w0 w1 : World} (ν : Tri w0 w1) : PathCondition w1 :=
-        if tri_is_id ν then ctx.nil else resimp_secLeak (sub_triangular ν) (wco w0).
-
-      Lemma resimp_secLeak1_sound {w : World} {σ} (t : Term w σ) :
-        instpred (formula_secLeak t) ⊢ instpred (resimp_secLeak1 t).
-      Proof.
-        unfold resimp_secLeak1.
-        pose proof (instpred_run (simplify_secLeak (w := w) (peval t))) as Hrun.
-        rewrite simplify_secLeak_spec in Hrun.
-        assert (Hp : instpred (formula_secLeak (peval t)) ⊣⊢ instpred (w := w) (formula_secLeak t)).
-        { constructor; intros ι Hwco; cbn; unfold instpred_formula_secLeak.
-          now rewrite peval_sound. }
-        rewrite Hp in Hrun.
-        destruct run as [D|]; cbn in *.
-        - apply (bi.equiv_entails_1_2 _ _ Hrun).
-        - rewrite -Hrun. iIntros "[]".
-      Qed.
-
-      (* for a VARIABLE t: with a constructor, unification reduces
-         resimp_secLeak1 and times out *)
-      Lemma resimp_secLeak_cat {w : World} {τ} (t : Term w τ) (R : PathCondition w)
-        (P : Pred w) :
-        (P ⊢ instpred R) ->
-        P ∗ instpred (formula_secLeak t) ⊢ instpred (ctx.cat R (resimp_secLeak1 t)).
-      Proof.
-        intros HR. rewrite instpred_cat.
-        apply bi.sep_mono; [exact HR | apply resimp_secLeak1_sound].
-      Qed.
-
-      Lemma resimp_secLeak_term_sound {w : World} {τ} (u : Term w τ)
-        (R : PathCondition w) (P : Pred w) :
-        (P ⊢ instpred R) ->
-        P ∗ instpred (formula_secLeak u) ⊢ instpred (resimp_secLeak_term R u).
-      Proof.
-        intros HR. destruct u; unfold resimp_secLeak_term;
-          [iIntros "[H _]"; by iApply HR|..];
-          exact (@resimp_secLeak_cat _ _ _ R P HR).
-      Qed.
-
-      Lemma resimp_secLeak_sound {Σ0} {w1 : World} (ζ : Sub Σ0 w1) (C : PathCondition Σ0) :
-        instpred (w := w1) (subst C ζ) ⊢ instpred (resimp_secLeak ζ C).
-      Proof.
-        induction C as [|C IH F]; cbn -[resimp_secLeak_term].
-        - iIntros "_"; done.
-        - destruct F; cbn -[resimp_secLeak_term]; try (iIntros "[H _]"; by iApply IH).
-          destruct t; cbn -[resimp_secLeak_term]; try (iIntros "[H _]"; by iApply IH).
-          now apply resimp_secLeak_term_sound.
-      Qed.
-
-      Lemma resimp_secLeak_tri_valid {w0 w1 : World} (ν : Tri w0 w1) :
-        ⊢ instpred (resimp_secLeak_tri ν).
-      Proof.
-        unfold resimp_secLeak_tri. destruct tri_is_id; [cbn; done|].
-        rewrite -resimp_secLeak_sound -sub_acc_triangular.
-        constructor. intros ι Hwco _. apply instpred_prop.
-        now apply (ent_acc_sub (acc_triangular ν)).
-      Qed.
-
-    End ResimpSecLeak.
 
 
     Definition simplify_relopb {Σ σ} (op : RelOp σ)
@@ -5349,14 +5249,136 @@ End Iso.
           now iFrame.
     Qed.
 
+    (* RE-SIMPLIFYING the old path condition after the unifier substitutes
+       (PLAN-arrv Phase D 2026-10-25 for secLeak; every formula kind since
+       PLAN-arrv-auto, 2026-11-13).  `wsubst` rewrites the OLD path condition
+       by plain substitution and never simplifies it, so after `vs := x :: r`
+       the fact `secLeak vs` stays `secLeak (x :: r)`, and after `y1 := []`
+       the fact `x :: r = y1 ++ y2` stays `x :: r = [] ++ y2`.  A later assert
+       arrives simplified (`secLeak r`, `x :: r = y2`), and
+       assumption_formula is syntactic, so it is not found (RsaMontymulOuter
+       valid_mmb's L4 = 0 path).  solver_generic therefore appends, after a
+       non-trivial unification, `simplify_formula` of every old fact the
+       substitution touched (`resimp_touches`: one of the eliminated
+       variables occurs in it); a refuted fact appends `formula_false`, which
+       the solver's next pass turns into an inconsistent branch.  Skipped:
+       a part equal to the plainly substituted fact, and duplicates (old
+       copies of one fact re-simplify to the same parts; without this the
+       copies double on every later substitution).  Each appended formula is
+       implied by the new path condition, so SolverSpec is unchanged.
+       COST (2026-11-13): re-simplifying at the new world w1 consults its wco
+       (rng_table, fetch bounds, secLeakT) and cost LoopI 1.59x, RsaCcopy
+       1.65x, RsaMontymul 2.4x.  So a fact is re-simplified against an EMPTY
+       path condition (`wlctx`): still every formula kind and every
+       structural split (`[] ++ y`, cons, secLeak), but no wco scan; and a
+       part already in `wco w1` is skipped too (Emiel's choice). *)
+    Section Resimp.
+
+      Fixpoint resimp_touches {w0 w1 : World} (ν : Tri w0 w1) : Formula w0 -> bool :=
+        match ν with
+        | tri_id => fun _ => false
+        | @tri_cons _ _ x σ xIn t ν' => fun F =>
+            match occurs_check xIn F with
+            | None => true
+            | Some F' => resimp_touches ν' F'
+            end
+        end.
+
+      Fixpoint resimp_mem {Σ} (F : Formula Σ) (C : PathCondition Σ) : bool :=
+        match C with
+        | [ctx] => false
+        | C ▻ G => orb (formula_eqb G F) (resimp_mem F C)
+        end.
+
+      (* simplified against an EMPTY path condition (wlctx): no wco scans *)
+      Definition resimp1 {Σ} (F : Formula Σ) : PathCondition Σ :=
+        match run (simplify_formula (w := wlctx Σ) F) with
+        | Some D => D
+        | None => [ctx] ▻ formula_false
+        end.
+
+      (* append the parts D to R, skipping G itself, what R holds, and what
+         the new path condition W already holds *)
+      Fixpoint resimp_add {Σ} (W : PathCondition Σ) (G : Formula Σ)
+        (R D : PathCondition Σ) : PathCondition Σ :=
+        match D with
+        | [ctx] => R
+        | D ▻ F => let R' := resimp_add W G R D in
+                   if orb (formula_eqb F G) (orb (resimp_mem F R') (resimp_mem F W))
+                   then R' else R' ▻ F
+        end.
+
+      Fixpoint resimp {w0 w1 : World} (ν : Tri w0 w1) (ζ : Sub w0 w1)
+        (C : PathCondition w0) : PathCondition w1 :=
+        match C with
+        | [ctx] => [ctx]
+        | C ▻ F =>
+            let R := resimp ν ζ C in
+            if resimp_touches ν F
+            then let G := subst F ζ in resimp_add (wco w1) G R (resimp1 G)
+            else R
+        end.
+
+      Definition resimp_tri {w0 w1 : World} (ν : Tri w0 w1) : PathCondition w1 :=
+        match ν with
+        | tri_id => [ctx]
+        | _ => resimp ν (sub_triangular ν) (wco w0)
+        end.
+
+      Lemma resimp_add_prop {Σ} (W : PathCondition Σ) (G : Formula Σ)
+        (R D : PathCondition Σ) (ι : Valuation Σ) :
+        instprop R ι -> instprop D ι -> instprop (resimp_add W G R D) ι.
+      Proof.
+        induction D as [|D IH F]; cbn; [easy|].
+        intros HR [HD HF]. specialize (IH HR HD).
+        destruct (orb _ _); cbn; tauto.
+      Qed.
+
+      Lemma resimp1_sound {Σ} (F : Formula Σ) (ι : Valuation Σ) :
+        instprop F ι -> instprop (resimp1 F) ι.
+      Proof.
+        unfold resimp1.
+        pose proof (instpred_run (simplify_formula (w := wlctx Σ) F)) as Hrun.
+        rewrite (simplify_formula_spec (w := wlctx Σ) ctx.nil F) in Hrun.
+        destruct Hrun as [Hrun]. specialize (Hrun ι I).
+        rewrite !(instpred_prop (w := wlctx Σ)) in Hrun.
+        destruct run as [D|]; cbn in *; intros HF; [now apply Hrun|].
+        apply Hrun in HF. destruct HF.
+      Qed.
+
+      Lemma resimp_sound {w0 w1 : World} (ν : Tri w0 w1) (ζ : Sub w0 w1)
+        (C : PathCondition w0) :
+        instpred (w := w1) (subst C ζ) ⊢ instpred (resimp ν ζ C).
+      Proof.
+        induction C as [|C IH F]; cbn -[resimp_add resimp1].
+        - iIntros "_"; done.
+        - destruct resimp_touches; [|iIntros "[H _]"; by iApply IH].
+          constructor. intros ι Hwco [HC HF].
+          apply instpred_prop.
+          apply resimp_add_prop.
+          + apply instpred_prop. now apply IH.
+          + apply resimp1_sound. now apply (instpred_prop (w := w1)) in HF.
+      Qed.
+
+      Lemma resimp_tri_valid {w0 w1 : World} (ν : Tri w0 w1) :
+        ⊢ instpred (resimp_tri ν).
+      Proof.
+        unfold resimp_tri. destruct ν as [|w' x σ xIn t ν']; [cbn; done|].
+        rewrite -resimp_sound -sub_acc_triangular.
+        constructor. intros ι Hwco _. apply instpred_prop.
+        now apply (ent_acc_sub (acc_triangular (tri_cons x t ν'))).
+      Qed.
+
+    End Resimp.
+
     Definition solver_generic : Solver :=
       fun w0 C0 =>
         match DList.run (simplify_pathcondition C0) with
         | Some C1 =>
             let '(existT w1 (ν, C2)) :=
               unify_pathcondition (assumption_pathcondition (wco w0) C1 ctx.nil) in
-            (* the split of each substituted public variable (ResimpSecLeak) *)
-            Some (existT w1 (ν, ctx.cat C2 (resimp_secLeak_tri ν)))
+            (* the old facts the substitution touched, re-simplified (Resimp) *)
+            Some (existT w1 (ν, ctx.cat C2 (resimp_tri ν)))
         | None => None
         end
     .
@@ -5369,8 +5391,8 @@ End Iso.
       - pose proof (unify_pathcondition_spec (assumption_pathcondition (wco w) C0' ctx.nil)) as Hunify.
         destruct (unify_pathcondition (assumption_pathcondition (wco w) C0' ctx.nil)) as (w1 & ν01 & C1).
         constructor.
-        assert (Hcat : instpred (ctx.cat C1 (resimp_secLeak_tri ν01)) ⊣⊢ instpred C1).
-        { rewrite instpred_cat. pose proof (@resimp_secLeak_tri_valid _ _ ν01) as HE.
+        assert (Hcat : instpred (ctx.cat C1 (resimp_tri ν01)) ⊣⊢ instpred C1).
+        { rewrite instpred_cat. pose proof (@resimp_tri_valid _ _ ν01) as HE.
           iSplit; [iIntros "[$ _]" | iIntros "$"; iApply HE]. }
         rewrite Hcat.
         rewrite <-Hunify.

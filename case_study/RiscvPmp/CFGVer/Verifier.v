@@ -154,8 +154,12 @@ Inductive CLem : Set :=
      array at a computed bound (montymul's a1 = len & -4), which no literal
      names.  r ↦ᵣ k binds k (a register chunk is precise); secLeak k is
      REQUIRED (arrv is False at a NonSyncVal count, and neither the register
-     nor k ≤u n makes the two runs' k agree). *)
-  | clem_arrv_split (w : nat) (s : Z) (t : string) (r : RegIdx)
+     nor k ≤u n makes the two runs' k agree).  The source is tag t, the
+     prefix gets t1 and the suffix t2 (join's mirror; Emiel "Split names
+     two tags"): with ONE tag the two halves are same-shape arrays, and
+     every later match on them -- a block's consume, the closing join --
+     branches per candidate (on a k = 0 path they even share a base). *)
+  | clem_arrv_split (w : nat) (s : Z) (t t1 t2 : string) (r : RegIdx)
   (* PLAN-arrv Phase B: the word ⇄ byte view of a VALUE (D3/D6/D7/D8).
      arrv 4 4 a n e ws ⊢ arrv 1 1 a (4·n) e (regroup ws) -- no overflow
      premise: both counts are lengths mod 2^32 *)
@@ -335,7 +339,7 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
            (clem_arrv w s t2 (term_var "e") (term_var "n2") (term_var "e2") (term_var "v2")))
         (clem_arrv w s t (term_var "a") (term_binop bop.bvadd (term_var "n") (term_var "n2"))
            (term_var "e2") (term_binop bop.append (term_var "v1") (term_var "v2")))
-  | clem_arrv_split w s t r =>
+  | clem_arrv_split w s t t1 t2 r =>
       MkLemma [ctx] (clemv_ctx w ▻ "k"∷ty_xlenbits) [env]
         (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (asn.sep (RiscvPmpCFGVerifSpec.asn_reg_ptsto (term_val ty_regno r) (term_var "k"))
@@ -343,8 +347,8 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
                  (asn.formula (formula_relop bop.bvule (term_var "k") (term_var "n"))))))
         (asn.sep (RiscvPmpCFGVerifSpec.asn_reg_ptsto (term_val ty_regno r) (term_var "k"))
            (asn.exist "v1" (clemv_ty w) (asn.exist "v2" (clemv_ty w)
-              (asn.sep (clem_arrv w s t (term_var "a") (term_var "k") (clem_split_at s (term_var "a") (term_var "k")) (term_var "v1"))
-                 (asn.sep (clem_arrv w s t (clem_split_at s (term_var "a") (term_var "k")) (clem_split_rest (term_var "n") (term_var "k")) (term_var "e") (term_var "v2"))
+              (asn.sep (clem_arrv w s t1 (term_var "a") (term_var "k") (clem_split_at s (term_var "a") (term_var "k")) (term_var "v1"))
+                 (asn.sep (clem_arrv w s t2 (clem_split_at s (term_var "a") (term_var "k")) (clem_split_rest (term_var "n") (term_var "k")) (term_var "e") (term_var "v2"))
                     (asn.formula (formula_propeq (term_var "vs")
                        (term_binop bop.append (term_var "v1") (term_var "v2")))))))))
   | clem_arrv_to_bytes t =>

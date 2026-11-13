@@ -171,6 +171,18 @@ negation precheck plus a shared-variable relevance filter). Designed, not
 built; Emiel (2026-11-09): if the symptom recurs, do S4 rather than another
 workaround.
 
+**An `eexists`/`hnf`/`cbn` over the opened residual tree costs seconds to
+tens of seconds → the ERASURE LAYER is being reduced simpl-style.** Every
+`inst_eq` atom (from an `eassert_vareq`) walks the valuation and
+type-checks each variable occurrence (`inst_eterm`, `nth_error`,
+`list_remove`, `Ty_eq_dec`), with no sharing. A closer that opens the tree
+with `cbn [Erasure.inst_symprop]` must next run `Contracts.erasure_norm`
+(a whitelist `lazy`) and then ONE whole-goal `cbn`, as `solve_mb_vc` and
+RsaCcopy's `solve_cc_vc` do. On montymul's mmq goal 7 this took eexists
+from 45 s to 0.27 s. A whole-goal `cbn` alone cost 79.5 s, against 4.8 s for
+both. Never drop the `cbn`: without it `mb_search` went OOM. Never replace
+the whitelist with a blacklist `lazy -[…]`: that OOMed at 7.6 GB.
+
 ## When `vm_compute` itself hangs
 
 A symbolic (non-literal) argument reaching `bv.of_N` at width 32 does not reduce

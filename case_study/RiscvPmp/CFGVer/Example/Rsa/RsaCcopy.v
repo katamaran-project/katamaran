@@ -144,6 +144,7 @@ Ltac solve_cc_vc :=
   try solve_symbase_fetch;
   cbn [Erasure.inst_symprop];
   cbn -[Erasure.inst_symprop] in * |- ;
+  erasure_norm; cbn -[Erasure.inst_symprop];   (* Contracts.erasure_norm *)
   mb_search_cc.
 
 (* the whole discharge: an angelic step leaves `∃ (_ : P), Q`, and eexists
@@ -154,6 +155,7 @@ Ltac solve_cc_vc :=
 Ltac solve_cc_all :=
   solve [ unshelve solve_cc_vc;
           try (cbn [Erasure.inst_symprop]; cbn -[Erasure.inst_symprop] in * |- ;
+               erasure_norm; cbn -[Erasure.inst_symprop];
                unshelve mb_search_cc) ].
 
 Definition ccf_instrs : list AST :=

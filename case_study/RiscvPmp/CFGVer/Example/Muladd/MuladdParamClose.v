@@ -149,8 +149,13 @@ Ltac bv_lin :=
       let H' := fresh "Hne" in
       pose proof (fun E => H (bv.unsigned_inj a b E)) as H'; clear H; revert H'
   end; intros;
-  bv_lin_rw;
-  repeat match goal with H : _ |- _ => progress (bv_lin_rw_in H) end;
+  (* ONE rewrite pass: revert every hypothesis the rewrites can touch,
+     normalise the goal, reintroduce. A per-hypothesis loop
+     (`repeat match goal with H => progress (bv_lin_rw_in H)`) restarts
+     after each hit, quadratic in the context: valid_mmq_loop's 29 leaves
+     made 231k rewrite calls (closer 337 s -> 186 s, 2026-11-13) *)
+  repeat match goal with H : context [bv.unsigned _] |- _ => revert H end;
+  bv_lin_rw; intros;
   unfold bv.truncz, bv.ult, bv.ule in *;
   repeat match goal with x : bv _ |- _ =>
     lazymatch goal with _ : (0 <= bv.unsigned x < _)%Z |- _ => fail
@@ -320,4 +325,7 @@ Ltac solve_mb_vc :=
      `cbn in *` otherwise redoes them at every leaf (~5 s each on the
      parametric muladd tail: 49.5 -> 21 s once; 2026-10-01) *)
   cbn -[Erasure.inst_symprop] in * |- ;
+  (* the goal's erasure layer, normalised ONCE (Contracts.erasure_norm:
+     montymul mmq goal 7, eexists 45 s -> 0.27 s) *)
+  erasure_norm; cbn -[Erasure.inst_symprop ty.SyncVal];
   mb_search.
