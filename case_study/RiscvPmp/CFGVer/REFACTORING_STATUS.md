@@ -6,11 +6,12 @@ Updated 2026-11-12 after completing VerifierRel split.
 
 ## ✅ Completed Refactors
 
-### 1. GenSegment.v — Register Conversion Lemmas (DONE 2026-11-12)
-- **Change:** Consolidated 24 trivial `rc_*` lemmas into single `simp only [...]` tactic
-- **Impact:** Centralizes register-conversion proofs; cleaner, maintainable form
-- **Lines saved:** ~8 lines of repetitive rewrites → 1 line simp directive
-- **Commit:** aea980c4 — "GenSegment.v cleanup -- centralize rc_* lemmas"
+### 1. GenSegment.v — Register Conversion Lemmas (REVERTED 2026-11-13)
+- **Attempt:** aea980c4 replaced `reg_reduce`'s `rewrite ?rc_*` chain with `simp only [...]`.
+- **It never compiled:** Equations' `simp` does not accept `only`
+  ("The reference only was not found", GenSegment.v:401); `dsimp only` and a
+  parenthesised form fail too. aea980c4 was committed without a build.
+- **Reverted** to the rewrite chain in 926a6756. Net change: none.
 
 ### 2. VerifierRel.v — Table Machinery Extraction (DONE 2026-11-12)
 - **Change:** Moved table definitions & lemmas to TablesRel.v
@@ -23,7 +24,8 @@ Updated 2026-11-12 after completing VerifierRel split.
 - **What stayed in VerifierRel:**
   - Refinement-specific block lemmas (`blk_code_in_*_sound`) that depend on concrete concepts
 - **Impact:** Consolidates table layer; resolves explicit TODOs at lines 618 & 669
-- **Compilation:** ✅ Both files compile with full proofs
+- **Compilation:** both files compile; but fec87fb9 left `Adequacy.v` without the
+  `TablesRel` import (`itable_rel` not found, line 1941). Fixed in ad6bef62.
 - **Commit:** fec87fb9 — "VerifierRel.v refactor -- consolidate table relations to TablesRel.v"
 
 ---
@@ -33,7 +35,7 @@ Updated 2026-11-12 after completing VerifierRel split.
 ### QUICK WINS (< 1 day each)
 
 #### GenCompose.v — Block-Validity Lemma Unification (~2-3 hours)
-**Status:** Ready to start
+**Status:** `hex_of_offset_exit` extracted (ad6bef62); the full unification is `plans/PLAN-segspec.md` (proposal)
 **Problem:** Six related block-validity lemmas accumulate 80% duplicated proofs:
 - `blkValid_of_loop_blk` — base case
 - `blkValid_of_loop_contract` — contract variant
@@ -111,10 +113,10 @@ Once the above refactors are done, consider these deeper optimizations:
 
 | Task | Status | Commit | Date | Duration |
 |------|--------|--------|------|----------|
-| GenSegment rc_* consolidation | ✅ DONE | aea980c4 | 2026-11-12 | < 1 hour |
-| VerifierRel table split | ✅ DONE | fec87fb9 | 2026-11-12 | 2-3 hours |
-| GenCompose block-validity unify | ✅ DONE | ad6bef62 | 2026-11-13 | ~1.5 hours |
-| Block-Validity Corollary Dedup (survey) | 🔄 IN PROGRESS | — | 2026-11-13 | survey ~0.5hr |
+| GenSegment rc_* consolidation | ❌ REVERTED (never compiled) | aea980c4 → 926a6756 | 2026-11-13 | — |
+| VerifierRel table split | ✅ DONE (Adequacy import fixed later) | fec87fb9, ad6bef62 | 2026-11-12 | 2-3 hours |
+| GenCompose `hex_of_offset_exit` extraction | ✅ DONE | ad6bef62 | 2026-11-13 | ~1.5 hours |
+| Block-validity dedup | 📋 PROPOSAL under review | plans/PLAN-segspec.md | 2026-11-13 | — |
 | Verifier annotation extraction | 📋 READY | — | — | ~2-3 days |
 
 ---
@@ -134,4 +136,5 @@ Once the above refactors are done, consider these deeper optimizations:
 2. **Table layer is now consolidated:** All table machinery in one place (TablesRel.v), making future refactors safer.
 3. **peval_eqb_inst TODO:** Moved with table defs; consider moving to PartialEvaluation.v in Phase 2 if it becomes a bottleneck.
 4. **Lemma variants:** Watch for accumulation of similar lemmas (like block-validity). Use GenCompose unification as a template for similar patterns elsewhere.
-5. **Block-validity dedup investigation (2026-11-13):** Result files do follow a consistent pattern in their `blkValid_of_seg` calls (28 Result files, 20+ calls). Pattern: `blkValid_of_seg (term_var "q") (term_var "q") <code> <target> <fuel> [] <inv> <post> <annots> (fun v iota => eq_refl) <hfix> <vc_proof>`. Creating standardized wrappers is feasible but requires either (a) simple currying helpers (low impact), or (b) higher-level abstraction like a record-based spec (more design work). Deferred to next session after EndToEnd.vo cascade settles. See "QUICK WINS" section 3 for details.
+5. **Block-validity dedup (2026-11-13):** the first survey here ("28 Result files, 20+ calls to `blkValid_of_seg`") was WRONG: there is no `blkValid_of_seg`, and it counted untracked ZZ probes. Tracked call sites: 7 `blkValid_of_loop_seg`, 5 `_loop_seg_blk`, 4 `_seg_at`, in 7 files; 52 light `gen_seg_contract(_at) (term_var "q") (term_var "q")` constructions in 21 files. Design proposal: `plans/PLAN-segspec.md`.
+6. **Build state (2026-11-13):** NOT settled. `EndToEnd.vo` missing (only `.vos`), `GenSegment.vo` older than its source, `CountdownRecResult.vo` deleted, the other Result `.vo`s predate `GenCompose.vo`.
