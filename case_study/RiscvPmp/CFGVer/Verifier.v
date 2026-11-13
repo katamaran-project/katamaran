@@ -147,9 +147,15 @@ Inductive CLem : Set :=
   (* arrv a n e v1 ∗ arrv e n2 e2 v2 ⊢ arrv a (n+n2) e2 (v1 ++ v2) -- no
      overflow premise: the count is the length mod 2^32 and wraps with it *)
   | clem_arrv_join (w : nat) (s : Z) (t1 t2 t : string)
-  (* arrv a n e vs ∗ k ≤u n ⊢ ∃ v1 v2, arrv a k (a+s·k) v1 ∗
-     arrv (a+s·k) (n-k) e v2 ∗ ⌜vs = v1 ++ v2⌝ *)
-  | clem_arrv_split (w : nat) (s : Z) (t : string) (k : N)
+  (* arrv a n e vs ∗ r ↦ᵣ k ∗ secLeak k ∗ k ≤u n ⊢ r ↦ᵣ k ∗ ∃ v1 v2, arrv a k (a+s·k) v1 ∗
+     arrv (a+s·k) (n-k) e v2 ∗ ⌜vs = v1 ++ v2⌝ -- the count k is the one
+     REGISTER r holds (PLAN-arrv-auto, montymul P3; Emiel "Generalise
+     clem_arrv_split"): an unrolled loop and its remainder loop split one
+     array at a computed bound (montymul's a1 = len & -4), which no literal
+     names.  r ↦ᵣ k binds k (a register chunk is precise); secLeak k is
+     REQUIRED (arrv is False at a NonSyncVal count, and neither the register
+     nor k ≤u n makes the two runs' k agree). *)
+  | clem_arrv_split (w : nat) (s : Z) (t : string) (r : RegIdx)
   (* PLAN-arrv Phase B: the word ⇄ byte view of a VALUE (D3/D6/D7/D8).
      arrv 4 4 a n e ws ⊢ arrv 1 1 a (4·n) e (regroup ws) -- no overflow
      premise: both counts are lengths mod 2^32 *)
@@ -224,6 +230,12 @@ Definition clem_word_bytes {Σ} (x : Term Σ (clem_cell_ty 4)) (tl : Term Σ (cl
     (term_binop bop.cons (term_unop (uop.bvtake 8 (n := 16)) d1)
        (term_binop bop.cons (term_unop (uop.bvtake 8 (n := 8)) d2)
           (term_binop bop.cons (term_unop (uop.bvtake 8 (n := 0)) d3) tl))).
+
+(* clem_arrv_split's cut point a + s·k and rest count n + (-1)·k *)
+Definition clem_split_at {Σ} (s : Z) (a k : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
+  term_binop bop.bvadd a (term_binop bop.bvmul (term_val ty_xlenbits (bv.of_Z s)) k).
+Definition clem_split_rest {Σ} (n k : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
+  term_binop bop.bvadd n (term_binop bop.bvmul (term_val ty_xlenbits (bv.of_Z (-1))) k).
 
 Definition clem_lemma (k : CLem) : Lemma [ctx] :=
   match k with
@@ -323,17 +335,18 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
            (clem_arrv w s t2 (term_var "e") (term_var "n2") (term_var "e2") (term_var "v2")))
         (clem_arrv w s t (term_var "a") (term_binop bop.bvadd (term_var "n") (term_var "n2"))
            (term_var "e2") (term_binop bop.append (term_var "v1") (term_var "v2")))
-  | clem_arrv_split w s t k =>
-      MkLemma [ctx] (clemv_ctx w) [env]
+  | clem_arrv_split w s t r =>
+      MkLemma [ctx] (clemv_ctx w ▻ "k"∷ty_xlenbits) [env]
         (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
-           (asn.formula (formula_relop bop.bvule (term_val ty_xlenbits (bv.of_N k)) (term_var "n"))))
-        (asn.exist "v1" (clemv_ty w) (asn.exist "v2" (clemv_ty w)
-           (asn.sep (clem_arrv w s t (term_var "a") (term_val ty_xlenbits (bv.of_N k))
-                       (clem_off (term_var "a") (s * Z.of_N k)) (term_var "v1"))
-              (asn.sep (clem_arrv w s t (clem_off (term_var "a") (s * Z.of_N k))
-                          (clem_off (term_var "n") (- Z.of_N k)) (term_var "e") (term_var "v2"))
-                 (asn.formula (formula_propeq (term_var "vs")
-                    (term_binop bop.append (term_var "v1") (term_var "v2"))))))))
+           (asn.sep (RiscvPmpCFGVerifSpec.asn_reg_ptsto (term_val ty_regno r) (term_var "k"))
+              (asn.sep (asn.formula (formula_secLeak (term_var "k")))
+                 (asn.formula (formula_relop bop.bvule (term_var "k") (term_var "n"))))))
+        (asn.sep (RiscvPmpCFGVerifSpec.asn_reg_ptsto (term_val ty_regno r) (term_var "k"))
+           (asn.exist "v1" (clemv_ty w) (asn.exist "v2" (clemv_ty w)
+              (asn.sep (clem_arrv w s t (term_var "a") (term_var "k") (clem_split_at s (term_var "a") (term_var "k")) (term_var "v1"))
+                 (asn.sep (clem_arrv w s t (clem_split_at s (term_var "a") (term_var "k")) (clem_split_rest (term_var "n") (term_var "k")) (term_var "e") (term_var "v2"))
+                    (asn.formula (formula_propeq (term_var "vs")
+                       (term_binop bop.append (term_var "v1") (term_var "v2")))))))))
   | clem_arrv_to_bytes t =>
       MkLemma [ctx] (clemv_ctx 4) [env]
         (clem_arrv_angelic 4 4 t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))

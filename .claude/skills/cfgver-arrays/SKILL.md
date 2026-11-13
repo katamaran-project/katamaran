@@ -74,7 +74,7 @@ re-split into `secLeak x`, `secLeak r`. The solver also decomposes
 | `drop` | `arrv a n e vs ⊢ True` |
 | `flip` | `arrv s a n e vs ⊢ arrv (−s) (e−s) n (a−s) (rev vs)`; `peval_rev` normalises to snoc form |
 | `join` | `arrv a n e v1 ∗ arrv e n2 e2 v2 ⊢ arrv a (n+n2) e2 (v1 ++ v2)`; no overflow premise (the count is the length mod 2^32) |
-| `split k` | `vs = v1 ++ v2` |
+| `split r` | cut at the count REGISTER `r` holds: `arrv a n e vs ∗ r ↦ᵣ k ∗ secLeak k ∗ k ≤u n ⊢ r ↦ᵣ k ∗ arrv a k (a+s·k) v1 ∗ arrv (a+s·k) (n−k) e v2`, `vs = v1 ++ v2` (an unrolled loop + its remainder loop, montymul) |
 | `to_bytes` | `arrv 4 4 a n e ws ⊢ arrv 1 1 a (4 *ᵇ n) e (regroup ws)` |
 | `of_bytes` | PATTERN form: `arrv 1 1 a (4 *ᵇ k) e (regroup v) ∗ k <u 2^30 ⊢ arrv 4 4 a k e v`. The bound is needed: ·4 is not injective mod 2^32 |
 | `regroup_cons t` | `regroup (x :: r)` ⊢ `x₀ :: x₁ :: x₂ :: x₃ :: regroup r` (slices `clem_word_bytes`, exactly `le_bytes`' take/drop), so a callee taking named header bytes matches |

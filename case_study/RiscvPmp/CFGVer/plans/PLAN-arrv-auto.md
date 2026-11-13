@@ -92,6 +92,33 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
     RsaSpikeArrv, RsaSpikeSb.
   - NEXT STEP: montymul P3 (mixed contract, P3 census), with Emiel's
     go-ahead. Read the P3 census and "LoopN: DONE" entries first.
+- **UPDATE (2026-11-13, later): montymul P3 started; `clem_arrv_split` is
+  now REGISTER-COUNTED** (Emiel: "fix it in a lasting way", "Generalise
+  clem_arrv_split"). The problem: montymul's unrolled loop mmq takes the
+  first L4 = n & -4 cells of y/m and the remainder loop mmt the last R. In
+  the suffix form each block owns only ITS cells, so the caller must cut
+  the array at the symbolic count L4, which no literal-`k` lemma could.
+  Every unroll+remainder loop over one array hits this (to confirm
+  read-only in i31_modpow2 / decred / rsa_i31_priv).
+  - New form: `clem_arrv_split w s t (r : RegIdx)`: `arrv a n e vs ∗
+    r ↦ᵣ k ∗ secLeak k ∗ k ≤u n ⊢ r ↦ᵣ k ∗ ∃ v1 v2, arrv a k (a + s·k) v1 ∗
+    arrv (a + s·k) (n + (−1)·k) e v2 ∗ vs = v1 ++ v2`. The register chunk
+    binds k (precise), the CLem stays closed data (cauto_ghosts unaffected).
+    `secLeak k` is needed: neither the register nor `k ≤u n` (interpreted
+    per run) makes the two runs' k agree, and arrv is False at a
+    NonSyncVal count.
+    Helpers `clem_split_at`/`clem_split_rest` (Verifier.v). The literal
+    form had no users outside the untracked `ZZArrvCatalogue.v`.
+  - Soundness: `SpecIris.interp_arrv_split_bv` (bv count, from the N one),
+    `clem_arrv_split_sound` reworked. Verifier.vo 19 s / 4.7 GB, SpecIris.vo
+    112 s / 8.06 GB, GREEN. Heavy chain (VerifierRel ...) not rebuilt: it
+    uses CLem only generically.
+  - Montymul design: in mmb, after the x/d set-up (a point both the L4 = 0
+    and L4 > 0 paths pass), split y and m at A1 (= L4); mmq owns the L4
+    prefix, mmt the R suffix; after mmt `join` gives `v1 ++ v2` and the
+    split's equation closes mmb_post, so `rv_chain`/`mb_search_ch` go. d
+    keeps its window ghosts; its counts/values become ENTRY parameters
+    (dd included). All three blocks as SegSpecs.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.

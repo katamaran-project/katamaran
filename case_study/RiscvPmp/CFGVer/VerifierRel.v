@@ -313,7 +313,7 @@ Section CFGVerificationDerived.
        scan of the symbolic heap; the concrete side has no such heap, so it
        chooses the ghost list ANGELICALLY.  The refinement (rauto_open,
        rauto_close) instantiates `gs` with the symbolic choice, which is a
-       closed `list Annot` (a CLem carries only nat/Z/string).  A local `∃`,
+       closed `list Annot` (a CLem carries only nat/Z/string/RegIdx).  A local `∃`,
        not CHeapSpec.angelic: that ranges over RelVal only. *)
     Definition cauto_ghosts : CHeapSpec unit :=
       fun Φ h => exists gs, cexec_ghosts gs Φ h.
