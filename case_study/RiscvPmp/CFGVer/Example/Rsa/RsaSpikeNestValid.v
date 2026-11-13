@@ -7,7 +7,7 @@
 (*  2. the OUTER loop is a valid block, from its loop VC, with the inner     *)
 (*     loop's validity (1) carried in its annotation list LV -- the question *)
 (*     of the spike: a loop block inside a loop body is sound by the same    *)
-(*     blkValid_of_loop_seg_blk as any split loop block;                     *)
+(*     blkValid_of_spec as any split loop block;                             *)
 (*  3. the function is a valid block, the outer loop (2) inside, its exit    *)
 (*     the return address r, public by its precondition.                    *)
 (* Kept out of RsaSpikeNest.v because GenCompose is heavy (Iris) and the    *)
@@ -75,11 +75,9 @@ Definition withBlkV (j : nat) (vb : BlkAnnotV blkValid) (l : list AnnotInstr)
 
 Lemma in_loop_valid : blkValid inBlk.
 Proof.
-  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
-           inner_instrs 28 12 [] in_pre in_post
-           (List.map liftV in_annot)); [ | | reflexivity | exact valid_in_loop].
-  - intros v iota. env.destroy iota. reflexivity.
-  - intros fx e1 e2. unfold inF, inE in *. env.destroy e1. env.destroy e2. reflexivity.
+  exact (blkValid_of_spec inSpec
+           (List.map liftV in_annot) _
+           eq_refl eq_refl valid_in_loop).
 Qed.
 
 (* ---- 2. THE OUTER LOOP, THE INNER ONE INSIDE, IS A VALID BLOCK ----------- *)
@@ -95,12 +93,8 @@ Proof. reflexivity. Qed.
 
 Lemma out_loop_valid : blkValid outBlk.
 Proof.
-  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
-           outer_instrs 56 20 [] out_pre out_post out_annotV);
-    [ | | exact out_code
-    | exact (eq_ind_r (fun l => cfg_vc_loop outBlk l) valid_out_loop out_erase)].
-  - intros v iota. env.destroy iota. reflexivity.
-  - intros fx e1 e2. unfold outF, outE in *. env.destroy e1. env.destroy e2. reflexivity.
+  exact (blkValid_of_spec outSpec out_annotV _
+           out_code out_erase valid_out_loop).
 Qed.
 
 (* ---- 3. THE FUNCTION, THE OUTER LOOP INSIDE, IS A VALID BLOCK ------------ *)
@@ -117,11 +111,6 @@ Proof. reflexivity. Qed.
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma fn_valid : blkValid fnBlk.
 Proof.
-  exact (blkValid_of_seg_at (term_var "q") (term_var "q") (term_var "r") nest_instrs 10 fn_regs
-           _ fn_post fn_annotV (fun v iota => eq_refl)
-           (fun Σ GS v iota =>
-              seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
-                nest_instrs 10 fn_regs fn_pre fn_post iota v eq_refl)
-           fn_code
-           (eq_ind_r (fun l => cfg_vc_loop (selfBlk fnRec) l) valid_fn fn_erase)).
+  exact (blkValid_of_spec fnSpec fn_annotV _
+           fn_code fn_erase valid_fn).
 Qed.

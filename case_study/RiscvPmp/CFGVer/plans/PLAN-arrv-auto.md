@@ -72,6 +72,22 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   suffix form, zero loop ghosts; heavy Results (MuladdParamResult,
   RsaSpikeSub(2)Result, RsaSpikeNestValid) and MuladdParamVC built GREEN.
   NEXT (needs Emiel's go-ahead): montymul (mixed) -> rv_chain -> P4.
+- **UPDATE (2026-11-13): side trip PLAN-segspec DONE, GREEN, UNCOMMITTED**
+  (`plans/PLAN-segspec.md` §12). Every generated block except montymul's is
+  now stated as a `GenSegment.SegSpec` (`MkSegSpec "q" (ExitOff t | ExitRet
+  "r") code fuel regs pre post`, `ss_contract`/`ss_blk`). Each heavy site is
+  one `blkValid_of_spec s LV _ Hcode Herase Hv`; `blkValid_of_seg_at`,
+  `blkValid_of_loop_seg` and `_loop_seg_blk` are deleted. On resuming:
+  - montymul's P3 also converts `mmtRec`/`mmqRec`/`mmbRec` (RsaMontymul.v,
+    RsaMontymulOuter.v) to SegSpecs (Emiel: "skip them" in PLAN-segspec,
+    left to this step). Pattern: any Phase 3 file of PLAN-segspec §12,
+    e.g. `RsaMemcpy.v` `mlSpec`.
+  - About 35 CFGVer `.vo`s are STALE (Results.v, BearSSL*, Aes,
+    CheckScalarPtr, the basic examples + Results), from the SegSpec Phase 1
+    `GenSegment.v` edit. Emiel: "leave it for now". Not a blocker for
+    montymul; the full rebuild needs Emiel's go-ahead.
+  - The SegSpec work (and this branch's skill edits) should be committed
+    first; ask Emiel.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.

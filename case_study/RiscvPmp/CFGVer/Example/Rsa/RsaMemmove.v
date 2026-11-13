@@ -91,10 +91,10 @@ Definition mvl_post (ts td : string) : Assertion (mvlCtx ▻ "a"∷ty_xlenbits �
     ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
     ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5") )%asn.
 
-Definition mvlRec (ts td : string) : @CFGVerifierContract mvlCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mvl_instrs 24 16 [] (mvl_pre ts td) (mvl_post ts td).
-Definition mvlBlk (ts td : string) : BlkAnnot :=
-  {| blk_fixed := mvlF; blk_entry := mvlE; blk_contract := mvlRec ts td |}.
+Definition mvlSpec (ts td : string) : SegSpec mvlF mvlE :=
+  MkSegSpec "q" (ExitOff 24) mvl_instrs 16 [] (mvl_pre ts td) (mvl_post ts td).
+Definition mvlRec (ts td : string) : @CFGVerifierContract mvlCtx := ss_contract (mvlSpec ts td).
+Definition mvlBlk (ts td : string) : BlkAnnot := ss_blk (mvlSpec ts td).
 
 Definition mvl_annot : list AnnotInstr := List.map AST_AnnotInstr mvl_instrs.
 
@@ -150,10 +150,10 @@ Definition mvf_post (ts td : string) : Assertion (mvfCtx ▻ "a"∷ty_xlenbits �
 
 Definition mvf_regs : list reg_spec_rel := [ (A3, Secret); (A4, Secret); (A5, Secret) ].
 
-Definition mvfRec (ts td : string) : @CFGVerifierContract mvfCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    memmove_instrs 14 mvf_regs (secLeakvar "r" ∗ mvf_pre ts td)%asn (mvf_post ts td).
-Definition mvfBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mvfCtx) (mvfRec ts td).
+Definition mvfSpec (ts td : string) : SegSpec mvfCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") memmove_instrs 14 mvf_regs (mvf_pre ts td) (mvf_post ts td).
+Definition mvfRec (ts td : string) : @CFGVerifierContract mvfCtx := ss_contract (mvfSpec ts td).
+Definition mvfBlk (ts td : string) : BlkAnnot := ss_blk (mvfSpec ts td).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
@@ -298,9 +298,10 @@ Definition mwl_post (ts tg td : string) : Assertion (mwlCtx ▻ "a"∷ty_xlenbit
          (term_var "vl") (term_var "vm") (term_var "vt"))))))
     ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5") )%asn.
 
-Definition mwlRec (ts tg td : string) : @CFGVerifierContract mwlCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mvl_instrs 24 16 [] (mwl_inv ts tg td) (mwl_post ts tg td).
-Definition mwlBlk (ts tg td : string) : BlkAnnot := selfBlk (Σ := mwlCtx) (mwlRec ts tg td).
+Definition mwlSpec (ts tg td : string) : SegSpec mwlCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 24) mvl_instrs 16 [] (mwl_inv ts tg td) (mwl_post ts tg td).
+Definition mwlRec (ts tg td : string) : @CFGVerifierContract mwlCtx := ss_contract (mwlSpec ts tg td).
+Definition mwlBlk (ts tg td : string) : BlkAnnot := ss_blk (mwlSpec ts tg td).
 
 Lemma valid_mwl_loop : cfg_vc_loop (selfBlk (mwlRec "vs" "vg" "vd")) (mwl_annot "vs" "vg" "vd").
 Proof. Time solve_mb_vc. Qed.
@@ -337,10 +338,10 @@ Definition mwf_post (tg td : string) : Assertion (mwfCtx ▻ "a"∷ty_xlenbits �
     ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
     ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5") )%asn.
 
-Definition mwfRec (ts tg td : string) : @CFGVerifierContract mwfCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    memmove_instrs 14 mvf_regs (secLeakvar "r" ∗ mwf_pre ts tg)%asn (mwf_post tg td).
-Definition mwfBlk (ts tg td : string) : BlkAnnot := selfBlk (Σ := mwfCtx) (mwfRec ts tg td).
+Definition mwfSpec (ts tg td : string) : SegSpec mwfCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") memmove_instrs 14 mvf_regs (mwf_pre ts tg) (mwf_post tg td).
+Definition mwfRec (ts tg td : string) : @CFGVerifierContract mwfCtx := ss_contract (mwfSpec ts tg td).
+Definition mwfBlk (ts tg td : string) : BlkAnnot := ss_blk (mwfSpec ts tg td).
 
 (* Entry, BEFORE the beqz (both paths): flip the window, seed T at its top
    byte.  Exit, before the ret: L is empty; flip the window and T back. *)

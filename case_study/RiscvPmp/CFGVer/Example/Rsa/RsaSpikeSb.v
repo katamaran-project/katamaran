@@ -61,9 +61,9 @@ Definition sb_post (pub : bool) : Assertion (sbCtx ▻ "a"∷ty_xlenbits ▻ "an
        ∗ pub_val pub (term_var "ws"))
     ∗ A0 ↦ᵣ t_inc (term_var "p") ∗ A1 ↦ᵣ term_var "v" )%asn.
 
-Definition sbRec (pub vpub : bool) : @CFGVerifierContract sbCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") sb_instrs 8 6 []
-    (sb_pre pub vpub) (sb_post pub).
+Definition sbSpec (pub vpub : bool) : SegSpec sbCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 8) sb_instrs 6 [] (sb_pre pub vpub) (sb_post pub).
+Definition sbRec (pub vpub : bool) : @CFGVerifierContract sbCtx := ss_contract (sbSpec pub vpub).
 
 Lemma valid_sb_sec : cfg_vc_loop (selfBlk (sbRec false false)) sb_annot.
 Proof. Time solve_mb_vc. Qed.
@@ -126,9 +126,9 @@ Definition cpy_post : Assertion (cpyCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
     ∗ A1 ↦ᵣ term_var "s" ∗ A3 ↦ᵣ term_var "d"
     ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4") )%asn.
 
-Definition cpyRec (spub : bool) : @CFGVerifierContract cpyCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") cpy_instrs 8 6 []
-    (cpy_pre spub) cpy_post.
+Definition cpySpec (spub : bool) : SegSpec cpyCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 8) cpy_instrs 6 [] (cpy_pre spub) cpy_post.
+Definition cpyRec (spub : bool) : @CFGVerifierContract cpyCtx := ss_contract (cpySpec spub).
 
 Lemma valid_cpy : cfg_vc_loop (selfBlk (cpyRec true)) cpy_annot.
 Proof. Time solve_mb_vc. Qed.

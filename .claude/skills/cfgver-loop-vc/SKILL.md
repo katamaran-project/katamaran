@@ -6,7 +6,7 @@ description: >
   executor's self-call at the loop head (SelfCall, self_of_blk, is_head,
   CSelf, selfSound), the loop rule blockSound_of_loop_vc (Löb), blocks
   (ai_block, sexec_block_chk / blk_code_in, BlkAnnot, blk_exit) and the typed
-  V-lists (AnnotInstrV, blkValid, blkValid_of_loop_seg). Name-only; gated by
+  V-lists (AnnotInstrV, blkValid, blkValid_of_spec). Name-only; gated by
   content in the skill-path guard.
 ---
 
@@ -108,12 +108,13 @@ table.
     `inst (sub_cat_left (blk_entry b)) ι` (= `env.drop`).
   - Wrappers: `GenCompose.blockSound_of_loop_contract` (also takes `Hfix`),
     `blkValid_of_loop_blk` (any split block, takes `Hfix`), its `selfBlk`
-    corollaries `blkValid_of_loop_contract`/`blkValid_of_loop_seg`, and for a
-    generated SPLIT block `blkValid_of_seg_at_blk`/`blkValid_of_loop_seg_blk`.
-    When the placement is a fixed variable, `Hfix` is `intros fx e1 e2.
-    env.destroy e1. env.destroy e2. reflexivity.`
-    (`Example/Rsa/RsaCcopyGateResult.ccl_loop_valid`). `seg_vc_loop b` takes
-    the BlkAnnot.
+    corollary `blkValid_of_loop_contract`, and for a generated block
+    `blkValid_of_seg_at_blk`. **Call sites use `blkValid_of_spec s LV _
+    Hcode Herase Hv`** for a `GenSegment.SegSpec` `s` (`MkSegSpec "q"
+    (ExitOff t | ExitRet "r") code fuel regs pre post`, block `ss_blk s`,
+    contract `ss_contract s`; PLAN-segspec). It discharges `Hex` by the
+    exit kind and `Hfix` itself; `Hcode`/`Herase` are `eq_refl` for a
+    block-free body. `seg_vc_loop b` takes the BlkAnnot.
 - The top-level triple lemma `sound_cexec_triple_addr_myWP2` is specialised
   to `self := None` (its only caller is the top-level VC); `_w` stays
   generic and takes `▷ selfSound … (cself_of self ι.[a↦_])`.
@@ -154,7 +155,7 @@ table.
   negative controls) and `cdLink`, an outer program that STARTS at the loop
   block.
 - `Example/CountdownRecResult.v` has:
-  - `cdRecBlk_valid := blkValid_of_loop_seg …`;
+  - `cdRecBlk_valid := blkValid_of_spec cdSpec …`;
   - `cd_link_annotV`;
   - `cdLink_valid`;
   - `countdown_rec_noninterferent_param`.
@@ -163,7 +164,7 @@ Migration of the loops to the self-call form: PLAN-arrv-auto P3. A split
 SUFFIX-form block: `Example/Muladd/MuladdParamLoopN.v` (`lnBlk`, fixed
 `[q; eM; eX]`, entry `[n; rM; rX]`), its heavy side
 `MuladdParamResult.in_valid` / `RsaSpikeNestValid.in_loop_valid` (the
-`blkValid_of_loop_seg_blk` pattern above).
+`blkValid_of_spec lnSpec …`).
 
 ## DON'Ts
 

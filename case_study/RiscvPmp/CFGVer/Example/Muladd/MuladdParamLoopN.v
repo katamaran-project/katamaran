@@ -104,11 +104,11 @@ Section Template.
       ∗ ln_rlatch L ↦ᵣ ln_latch_end (term_var "eM") (term_var "eX")
       ∗ scratch _ )%asn.
 
-  Definition lnRec : @CFGVerifierContract lnCtx :=
-    gen_seg_contract (term_var "q") (term_var "q") (ln_instrs L) (ln_exit L) (ln_fuel L) []
-      ln_pre ln_post.
-  Definition lnBlk : BlkAnnot :=
-    {| blk_fixed := lnF; blk_entry := lnE; blk_contract := lnRec |}.
+  Definition lnSpec : SegSpec lnF lnE :=
+    MkSegSpec "q" (ExitOff (ln_exit L)) (ln_instrs L) (ln_fuel L) [] ln_pre ln_post.
+
+  Definition lnRec : @CFGVerifierContract lnCtx := ss_contract lnSpec.
+  Definition lnBlk : BlkAnnot := ss_blk lnSpec.
 
   Definition ln_annot : list AnnotInstr := List.map AST_AnnotInstr (ln_instrs L).
 

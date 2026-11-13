@@ -80,11 +80,14 @@ is the ONE block generator — loops, straight segments and FUNCTIONS alike.
 A function is `gen_seg_contract_at … (term_var "r") … (secLeakvar "r" ∗ pre) …`
 with `X1 ↦ᵣ term_var "r"` in pre: the block is entered from every call site
 with whatever X1 holds and resumes at `subst cfg_exit`. Validity:
-`GenCompose.blkValid_of_seg_at`, whose ONLY exit-specific premise `Hex` is
-"the precondition makes the exit a SyncVal" (`etable_rel`), discharged by
-`seg_exit_sync_off` (offset exit, from the placement) or `seg_exit_sync_pub`
-(a leading `secLeak ex_a` in extra_pre). `blkValid_of_loop_seg` is the offset
-corollary. Worked case: `Example/Rsa/RsaSpikeSub.v` (`br_i31_sub`). The
+state the block as a `GenSegment.SegSpec` (`MkSegSpec "q" (ExitOff t |
+ExitRet "r") code fuel regs pre post`; `ss_contract`/`ss_blk`; for `ExitRet`
+the `secLeakvar "r" ∗` is added by `ss_contract`, so `pre` omits it) and
+prove it with `GenCompose.blkValid_of_spec`. Inside, `blkValid_of_seg_at_blk`'s
+ONLY exit-specific premise `Hex` is "the precondition makes the exit a
+SyncVal" (`etable_rel`), discharged by `hex_of_offset_exit` (via
+`seg_exit_sync_off`, from the placement) or `seg_exit_sync_pub` (the leading
+`secLeak r`). Worked case: `Example/Rsa/RsaSpikeSub.v` (`br_i31_sub`). The
 model's JALR is `pc := rs1 + imm` (no `& ~1`), and `is_exit` is syntactic, so
 a function's VC needs no "return address outside the code" premise.
 

@@ -74,14 +74,9 @@ Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal
 
 Lemma sub_loop_valid : blkValid (lnBlk lnSub (@sub_scratch)).
 Proof.
-  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
-           (ln_instrs lnSub) (ln_exit lnSub) (ln_fuel lnSub) []
-           (ln_pre lnSub (@sub_scratch)) (ln_post lnSub (@sub_scratch))
-           (List.map liftV (ln_annot lnSub))); [ | | reflexivity | exact valid_sub_loop].
-  (* over the split context `lnF ▻▻ lnE` the two `term_var "q"` agree only
-     on a destroyed valuation (RsaCcopyGateResult.ccl_loop_valid) *)
-  - intros v iota. env.destroy iota. reflexivity.
-  - intros fx e1 e2. unfold lnF, lnE in *. env.destroy e1. env.destroy e2. reflexivity.
+  exact (blkValid_of_spec (lnSpec lnSub (@sub_scratch))
+           (List.map liftV (ln_annot lnSub)) _
+           eq_refl eq_refl valid_sub_loop).
 Qed.
 
 (* ---- 2. br_i31_SUB IS A VALID BLOCK -------------------------------------- *)
@@ -111,13 +106,8 @@ Qed.
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma sub_valid : blkValid subBlk.
 Proof.
-  exact (blkValid_of_seg_at (term_var "q") (term_var "q") (term_var "r") sub_instrs 30 sub_regs
-           _ sub_post sub_annotV (fun v iota => eq_refl)
-           (fun Σ GS v iota =>
-              seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
-                sub_instrs 30 sub_regs sub_pre sub_post iota v eq_refl)
-           sub_code
-           (eq_ind_r (fun l => cfg_vc_loop (selfBlk subRec) l) valid_sub sub_erase)).
+  exact (blkValid_of_spec subSpec sub_annotV _
+           sub_code sub_erase valid_sub).
 Qed.
 
 (* ---- 3. THE WHOLE PROGRAM'S CONTRACT IS VALID ---------------------------- *)

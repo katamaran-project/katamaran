@@ -159,7 +159,8 @@ Definition tail_annot : list AnnotInstr :=
                ; ai_block := tail_block i |})
     (List.combine (List.seq 0 (length tail_instrs)) tail_instrs).
 
-Definition tailRec : @CFGVerifierContract tailCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") tail_instrs 636 250 tail_regs
-    tail_pre tail_post.
-Definition tailBlk : BlkAnnot := selfBlk (Σ := tailCtx) (tailRec).
+Definition tailSpec : SegSpec tailCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 636) tail_instrs 250 tail_regs tail_pre tail_post.
+
+Definition tailRec : @CFGVerifierContract tailCtx := ss_contract tailSpec.
+Definition tailBlk : BlkAnnot := ss_blk tailSpec.

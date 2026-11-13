@@ -77,12 +77,12 @@ Definition cd_rec_post
    loop), fuel 4.  The code bound (8 bytes) is derived by gen_seg_contract.
    The code base is the variable q, so the VCs hold at every load address at
    once, with no vm_compute on it. *)
-Definition cdRec : @CFGVerifierContract cdRecCtx :=
-  gen_seg_contract (term_var "q") (term_var "q")
-    cd_instrs 8 4 [] cd_rec_inv cd_rec_post.
+Definition cdSpec : SegSpec cdRecCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 8) cd_instrs 4 [] cd_rec_inv cd_rec_post.
 
-Definition cdRecBlk : BlkAnnot :=
-  selfBlk (Σ := cdRecCtx) (cdRec).
+Definition cdRec : @CFGVerifierContract cdRecCtx := ss_contract cdSpec.
+
+Definition cdRecBlk : BlkAnnot := ss_blk cdSpec.
 
 Lemma valid_cd_rec : cfg_vc_loop (selfBlk cdRec) (list_AST_AnnotInstr cd_instrs).
 Proof. solve_param_vc. Qed.

@@ -45,7 +45,7 @@ Definition cp_post_ex : Assertion (cpCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xle
         (clem_arrv 1 1 "dst" (term_var "d") (term_var "n") (term_var "f") (term_var "ws2")) )%asn.
 
 Definition cpBlk (post : Assertion (cpCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : BlkAnnot :=
-  selfBlk (Σ := cpCtx) (gen_seg_contract (term_var "q") (term_var "q") [NOP] 4 4 [] cp_pre post).
+  ss_blk (MkSegSpec (F := cpCtx) (E := [ctx]) "q" (ExitOff 4) [NOP] 4 [] cp_pre post).
 
 (* ------------------------------------------------------------------------ *)
 (* the caller                                                               *)
@@ -86,8 +86,9 @@ Definition cl_post : Assertion (clCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
         (clem_ptsto 1 (term_var "d") (term_var "v") ∗ asn.formula (formula_secLeak (term_var "v")))
     ∗ clem_arrv 1 1 "dst" (t_inc (term_var "d")) (term_var "n") (term_var "f") (term_var "ls") )%asn.
 
-Definition clRec (hpub : bool) : @CFGVerifierContract clCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") cl_instrs 12 8 [] (cl_pre hpub) cl_post.
+Definition clSpec (hpub : bool) : SegSpec clCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 12) cl_instrs 8 [] (cl_pre hpub) cl_post.
+Definition clRec (hpub : bool) : @CFGVerifierContract clCtx := ss_contract (clSpec hpub).
 
 Lemma valid_cl : cfg_vc_loop (selfBlk (clRec true)) (cl_annot cp_post).
 Proof. Time solve_mb_vc. Qed.
@@ -170,8 +171,9 @@ Definition mc_post : Assertion (mcCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
             (term_binop bop.append (term_var "done") (term_var "rest")))))))))
     ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4") )%asn.
 
-Definition mcRec : @CFGVerifierContract mcCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mc_instrs 24 16 [] mc_inv mc_post.
+Definition mcSpec : SegSpec mcCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 24) mc_instrs 16 [] mc_inv mc_post.
+Definition mcRec : @CFGVerifierContract mcCtx := ss_contract mcSpec.
 
 Lemma valid_mc_loop : cfg_vc_loop (selfBlk mcRec) mc_annot.
 Proof. Time solve_mb_vc. Qed.

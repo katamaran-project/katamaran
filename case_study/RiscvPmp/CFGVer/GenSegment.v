@@ -353,6 +353,74 @@ Definition gen_seg_contract {Σ : LCtx}
   gen_seg_contract_at base base_a (exit_of_off base target) code fl regs
     extra_pre post.
 
+(* ---- SEGMENT SPECS: one record per generated block (PLAN-segspec) ---------
+   Every generated block used to be built by restating `base` twice -- as a
+   term over Σ and again over Σ ▻ "a" -- and the heavy side re-proved, per
+   site, that the two agree (Hba), that the base is FIXED (Hfix), and, for a
+   function, that the return address is a SyncVal (Hex).  The record names the
+   base ONCE, as a variable of the FIXED context with its membership proof
+   (LoopSpec C4's move), and derives both terms from that one proof, so all
+   three facts are structural: GenCompose.blkValid_of_spec proves them once.
+
+   THE exit of a segment: an offset into its own code, or a variable (a
+   function's return address) the precondition makes public.  `ss_contract`
+   adds that `secLeak r` conjunct itself; the author does not write it. *)
+Inductive SegExit (F E : LCtx) : Type :=
+| ExitOff (target : N)
+| ExitRet (r : string) (r_in : ctx.In (r∷ty_xlenbits) (F ▻▻ E)).
+Arguments ExitOff {F E} target.
+Arguments ExitRet {F E} r {r_in}.
+
+(* A block with fixed parameters F and entry parameters E (a `selfBlk` is
+   E := [ctx]).  `ss_base_in` lives in F BY TYPE: the placement may depend only
+   on the fixed half. *)
+Record SegSpec (F E : LCtx) : Type := MkSegSpec
+  { ss_base_var : string
+  ; ss_base_in  : ctx.In (ss_base_var∷ty_xlenbits) F
+  ; ss_exit     : SegExit F E
+  ; ss_code     : list AST
+  ; ss_fuel     : nat
+  ; ss_regs     : list reg_spec_rel
+  ; ss_pre      : Assertion (F ▻▻ E ▻ "a"∷ty_xlenbits)
+  ; ss_post     : Assertion (F ▻▻ E ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) }.
+(* `&`: unify with the expected type BEFORE the arguments, or a `selfBlk`
+   literal fails to unify `?F ▻▻ ?E ▻ "a"` with `R ▻ "a"` in `ss_pre`. *)
+Arguments MkSegSpec {F E} & ss_base_var {ss_base_in} ss_exit ss_code ss_fuel
+  ss_regs ss_pre ss_post.
+Arguments ss_base_var {F E} s.
+Arguments ss_base_in {F E} s.
+Arguments ss_exit {F E} s.
+Arguments ss_code {F E} s.
+Arguments ss_fuel {F E} s.
+Arguments ss_regs {F E} s.
+Arguments ss_pre {F E} s.
+Arguments ss_post {F E} s.
+
+(* The base over the block context, and the SAME variable one binder further
+   out: the two `term_var`s the generator takes, from one membership proof. *)
+Definition ss_base {F E} (s : SegSpec F E) : Term (F ▻▻ E) ty_xlenbits :=
+  @term_var _ (ss_base_var s) ty_xlenbits (ctx.in_cat_left E (ss_base_in s)).
+Definition ss_base_a {F E} (s : SegSpec F E)
+    : Term (F ▻▻ E ▻ "a"∷ty_xlenbits) ty_xlenbits :=
+  @term_var _ (ss_base_var s) ty_xlenbits
+    (ctx.in_succ (ctx.in_cat_left E (ss_base_in s))).
+
+Definition ss_contract {F E} (s : SegSpec F E) : @CFGVerifierContract (F ▻▻ E) :=
+  match ss_exit s with
+  | ExitOff t => gen_seg_contract (ss_base s) (ss_base_a s) (ss_code s) t
+                   (ss_fuel s) (ss_regs s) (ss_pre s) (ss_post s)
+  | @ExitRet _ _ r rin =>
+      gen_seg_contract_at (ss_base s) (ss_base_a s) (@term_var _ r ty_xlenbits rin)
+        (ss_code s) (ss_fuel s) (ss_regs s)
+        (asn.sep (asn.formula (formula_secLeak
+                                 (@term_var _ r ty_xlenbits (ctx.in_succ rin))))
+           (ss_pre s))
+        (ss_post s)
+  end.
+
+Definition ss_blk {F E} (s : SegSpec F E) : BlkAnnot :=
+  {| blk_fixed := F; blk_entry := E; blk_contract := ss_contract s |}.
+
 (* `solve_param_vc` lived here and is GONE: it was character-for-character the
    standard parametric-base discharge, which ~150 other sites wrote out.  One
    spelling now, `solve_param_vc`, defined in Contracts.v beside the tactics

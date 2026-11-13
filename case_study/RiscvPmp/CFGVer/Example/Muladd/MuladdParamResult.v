@@ -75,68 +75,42 @@ Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
 
 Lemma dAng_valid : blkValid MuladdParamLoopDAng.dAngBlk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q") MuladdParamLoopD.d_instrs 24 10 []
-           MuladdParamLoopDAng.d_inv_ang MuladdParamLoopDAng.d_post_ang
-           (List.map liftV MuladdParamLoopDAng.d_ang_annot)
-           (fun v iota => eq_refl) eq_refl MuladdParamLoopDAng.valid_d_ang_rec).
+  exact (blkValid_of_spec MuladdParamLoopDAng.dAngSpec
+           (List.map liftV MuladdParamLoopDAng.d_ang_annot) _
+           eq_refl eq_refl MuladdParamLoopDAng.valid_d_ang_rec).
 Qed.
 
 Lemma d0_valid : blkValid MuladdParamLoopD0.d0Blk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q") MuladdParamLoopD0.d0_instrs 20 10 []
-           MuladdParamLoopD0.d0_inv MuladdParamLoopD0.d0_post
-           (List.map liftV MuladdParamLoopD0.d0_annot)
-           (fun v iota => eq_refl) eq_refl MuladdParamLoopD0.valid_d0_rec).
+  exact (blkValid_of_spec MuladdParamLoopD0.d0Spec (List.map liftV MuladdParamLoopD0.d0_annot) _
+           eq_refl eq_refl MuladdParamLoopD0.valid_d0_rec).
 Qed.
 
 Lemma g_valid : blkValid MuladdParamLoopG.gRecBlk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q") MuladdParamLoopG.g_instrs 108 35 []
-           MuladdParamLoopG.g_inv MuladdParamLoopG.g_post
-           (List.map liftV MuladdParamLoopG.g_annot)
-           (fun v iota => eq_refl) eq_refl MuladdParamLoopG.valid_g_rec).
+  exact (blkValid_of_spec MuladdParamLoopG.gSpec (List.map liftV MuladdParamLoopG.g_annot) _
+           eq_refl eq_refl MuladdParamLoopG.valid_g_rec).
 Qed.
 
 Lemma in_valid : blkValid (MuladdParamLoopN.lnBlk MuladdParamLoopI.lnIN (@MuladdParamLoopI.k_scratch)).
 Proof.
-  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
-           (MuladdParamLoopN.ln_instrs MuladdParamLoopI.lnIN) (MuladdParamLoopN.ln_exit MuladdParamLoopI.lnIN)
-           (MuladdParamLoopN.ln_fuel MuladdParamLoopI.lnIN) []
-           (MuladdParamLoopN.ln_pre MuladdParamLoopI.lnIN (@MuladdParamLoopI.k_scratch))
-           (MuladdParamLoopN.ln_post MuladdParamLoopI.lnIN (@MuladdParamLoopI.k_scratch))
-           (List.map liftV (MuladdParamLoopN.ln_annot MuladdParamLoopI.lnIN)));
-    [ | | reflexivity | exact MuladdParamLoopI.valid_in].
-  - intros v iota. env.destroy iota. reflexivity.
-  - intros fx e1 e2. unfold MuladdParamLoopN.lnF, MuladdParamLoopN.lnE in *.
-    env.destroy e1. env.destroy e2. reflexivity.
+  exact (blkValid_of_spec (MuladdParamLoopN.lnSpec MuladdParamLoopI.lnIN (@MuladdParamLoopI.k_scratch))
+           (List.map liftV (MuladdParamLoopN.ln_annot MuladdParamLoopI.lnIN)) _
+           eq_refl eq_refl MuladdParamLoopI.valid_in).
 Qed.
 
 Lemma kn_valid : blkValid (MuladdParamLoopN.lnBlk MuladdParamLoopK.lnKN (@MuladdParamLoopK.k_scratch)).
 Proof.
-  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
-           (MuladdParamLoopN.ln_instrs MuladdParamLoopK.lnKN) (MuladdParamLoopN.ln_exit MuladdParamLoopK.lnKN)
-           (MuladdParamLoopN.ln_fuel MuladdParamLoopK.lnKN) []
-           (MuladdParamLoopN.ln_pre MuladdParamLoopK.lnKN (@MuladdParamLoopK.k_scratch))
-           (MuladdParamLoopN.ln_post MuladdParamLoopK.lnKN (@MuladdParamLoopK.k_scratch))
-           (List.map liftV (MuladdParamLoopN.ln_annot MuladdParamLoopK.lnKN)));
-    [ | | reflexivity | exact MuladdParamLoopK.valid_kn].
-  - intros v iota. env.destroy iota. reflexivity.
-  - intros fx e1 e2. unfold MuladdParamLoopN.lnF, MuladdParamLoopN.lnE in *.
-    env.destroy e1. env.destroy e2. reflexivity.
+  exact (blkValid_of_spec (MuladdParamLoopN.lnSpec MuladdParamLoopK.lnKN (@MuladdParamLoopK.k_scratch))
+           (List.map liftV (MuladdParamLoopN.ln_annot MuladdParamLoopK.lnKN)) _
+           eq_refl eq_refl MuladdParamLoopK.valid_kn).
 Qed.
 
 Lemma mt_valid : blkValid (MuladdParamLoopN.lnBlk MuladdParamLoopM.lnMT (@MuladdParamLoopM.k_scratch)).
 Proof.
-  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
-           (MuladdParamLoopN.ln_instrs MuladdParamLoopM.lnMT) (MuladdParamLoopN.ln_exit MuladdParamLoopM.lnMT)
-           (MuladdParamLoopN.ln_fuel MuladdParamLoopM.lnMT) []
-           (MuladdParamLoopN.ln_pre MuladdParamLoopM.lnMT (@MuladdParamLoopM.k_scratch))
-           (MuladdParamLoopN.ln_post MuladdParamLoopM.lnMT (@MuladdParamLoopM.k_scratch))
-           (List.map liftV (MuladdParamLoopN.ln_annot MuladdParamLoopM.lnMT)));
-    [ | | reflexivity | exact MuladdParamLoopM.valid_mt].
-  - intros v iota. env.destroy iota. reflexivity.
-  - intros fx e1 e2. unfold MuladdParamLoopN.lnF, MuladdParamLoopN.lnE in *.
-    env.destroy e1. env.destroy e2. reflexivity.
+  exact (blkValid_of_spec (MuladdParamLoopN.lnSpec MuladdParamLoopM.lnMT (@MuladdParamLoopM.k_scratch))
+           (List.map liftV (MuladdParamLoopN.ln_annot MuladdParamLoopM.lnMT)) _
+           eq_refl eq_refl MuladdParamLoopM.valid_mt).
 Qed.
 
 (* ---- 2. THE TAIL BLOCK (G, IN, KN, MT inside) IS VALID -------------------- *)
@@ -174,10 +148,8 @@ Qed.
 
 Lemma tail_valid : blkValid MuladdParamTail.tailBlk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q") MuladdParamTail.tail_instrs 636 250
-           MuladdParamTail.tail_regs MuladdParamTail.tail_pre MuladdParamTail.tail_post tail_annotV
-           (fun v iota => eq_refl) tail_code
-           (eq_ind_r (fun l => cfg_vc_loop (selfBlk MuladdParamTail.tailRec) l) MuladdParamTailVC.valid_tail tail_erase)).
+  exact (blkValid_of_spec MuladdParamTail.tailSpec tail_annotV _
+           tail_code tail_erase MuladdParamTailVC.valid_tail).
 Qed.
 
 (* ---- 3. THE WHOLE FUNCTION: TYPED ANNOTATIONS AND THE SEAL --------------- *)

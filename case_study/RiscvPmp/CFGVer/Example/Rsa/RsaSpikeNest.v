@@ -107,10 +107,11 @@ Definition in_post : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
     ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
     ∗ in_scratch )%asn.
 
-Definition inRec : @CFGVerifierContract inCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") inner_instrs 28 12 [] in_pre in_post.
-Definition inBlk : BlkAnnot :=
-  {| blk_fixed := inF; blk_entry := inE; blk_contract := inRec |}.
+Definition inSpec : SegSpec inF inE :=
+  MkSegSpec "q" (ExitOff 28) inner_instrs 12 [] in_pre in_post.
+
+Definition inRec : @CFGVerifierContract inCtx := ss_contract inSpec.
+Definition inBlk : BlkAnnot := ss_blk inSpec.
 
 (* for negative controls: the inner loop over other code / pre / post *)
 Definition in_blk_with (l : list AST) (pre : Assertion (inCtx ▻ "a"∷ty_xlenbits))
@@ -164,10 +165,11 @@ Definition out_post : Assertion (outCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
     ∗ asn.exist "w8" ty_xlenbits (A1 ↦ᵣ term_var "w8")
     ∗ out_scratch )%asn.
 
-Definition outRec : @CFGVerifierContract outCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") outer_instrs 56 20 [] out_pre out_post.
-Definition outBlk : BlkAnnot :=
-  {| blk_fixed := outF; blk_entry := outE; blk_contract := outRec |}.
+Definition outSpec : SegSpec outF outE :=
+  MkSegSpec "q" (ExitOff 56) outer_instrs 20 [] out_pre out_post.
+
+Definition outRec : @CFGVerifierContract outCtx := ss_contract outSpec.
+Definition outBlk : BlkAnnot := ss_blk outSpec.
 
 (* 4 (inner): the inner loop, a BLOCK -- the run resumes at its exit, 11 *)
 Definition out_annot_with (ib : option BlkAnnot) : list AnnotInstr :=
@@ -214,10 +216,11 @@ Definition fn_post : Assertion (fnCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
 Definition fn_regs : list reg_spec_rel :=
   [ (T0, Secret); (T1, Secret); (A3, Secret); (A4, Secret); (A5, Secret) ].
 
-Definition fnRec : @CFGVerifierContract fnCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    nest_instrs 10 fn_regs (secLeakvar "r" ∗ fn_pre)%asn fn_post.
-Definition fnBlk : BlkAnnot := selfBlk (Σ := fnCtx) (fnRec).
+Definition fnSpec : SegSpec fnCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") nest_instrs 10 fn_regs fn_pre fn_post.
+
+Definition fnRec : @CFGVerifierContract fnCtx := ss_contract fnSpec.
+Definition fnBlk : BlkAnnot := ss_blk fnSpec.
 
 (* 1 (outer): the outer loop, a BLOCK; no ghosts -- it takes both arrays
    whole and hands x back with its own value *)

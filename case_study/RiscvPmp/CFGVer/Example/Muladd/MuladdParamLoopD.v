@@ -106,10 +106,12 @@ Definition d_post
         ∗ asn.exist "v1" ty_xlenbits (S1 ↦ᵣ term_var "v1")
         ∗ asn.exist "v2" ty_xlenbits (S2 ↦ᵣ term_var "v2") ) )%asn.
 
-Definition dRec : @CFGVerifierContract dCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") d_instrs 24 10 [] d_inv d_post.
+Definition dSpec : SegSpec dCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 24) d_instrs 10 [] d_inv d_post.
 
-Definition dRecBlk : BlkAnnot := selfBlk (Σ := dCtx) (dRec).
+Definition dRec : @CFGVerifierContract dCtx := ss_contract dSpec.
+
+Definition dRecBlk : BlkAnnot := ss_blk dSpec.
 
 Definition d_annot : list AnnotInstr :=
   [ {| ai_ghost_before := [AnnotCLemma (clem_arrv_take_first 4 (-4) "vx")]

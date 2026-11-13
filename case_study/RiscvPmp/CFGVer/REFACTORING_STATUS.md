@@ -28,29 +28,23 @@ Updated 2026-11-12 after completing VerifierRel split.
   `TablesRel` import (`itable_rel` not found, line 1941). Fixed in ad6bef62.
 - **Commit:** fec87fb9 — "VerifierRel.v refactor -- consolidate table relations to TablesRel.v"
 
+### 3. GenCompose.v — Block-Validity Lemma Unification (DONE 2026-11-13, uncommitted)
+- **Done as** `plans/PLAN-segspec.md`, not as the `Local Lemma` factoring
+  proposed here: a block is stated once as a `GenSegment.SegSpec` record, and
+  every call site uses ONE lemma, `GenCompose.blkValid_of_spec`.
+- **Deleted:** `blkValid_of_seg_at`, `blkValid_of_loop_seg`,
+  `blkValid_of_loop_seg_blk`. **Kept:** `blkValid_of_loop_blk`,
+  `blkValid_of_loop_contract`, `blkValid_of_seg_at_blk` (used by
+  `blkValid_of_spec`), `hex_of_offset_exit` (ad6bef62).
+- Results and build table: PLAN-segspec §11–§12.
+
 ---
 
 ## 🔄 Next Opportunities (Priority Order)
 
 ### QUICK WINS (< 1 day each)
 
-#### GenCompose.v — Block-Validity Lemma Unification (~2-3 hours)
-**Status:** `hex_of_offset_exit` extracted (ad6bef62); the full unification is `plans/PLAN-segspec.md` (proposal)
-**Problem:** Six related block-validity lemmas accumulate 80% duplicated proofs:
-- `blkValid_of_loop_blk` — base case
-- `blkValid_of_loop_contract` — contract variant
-- `blkValid_of_seg_at` — with explicit exit
-- `blkValid_of_loop_seg` — segment-specific
-- `blkValid_of_seg_at_blk` — split block + segment
-- `blkValid_of_loop_seg_blk` — split block + segment + exit
-
-**Proposal:** Factor common proof spine into `Local Lemma` helpers, or define a generic `blkValid_of_loop_generic` with parameter variants as corollaries.
-
-**Cost:** 2-3 hours. Safe refactoring (lemmas proved once, reused across Example/*Result.v files).
-
-**Why:** Reduces code duplication, improves readability, sets precedent for other lemma families.
-
----
+(none open)
 
 ### POSSIBLE LONGER REFACTORS (2-3 days)
 

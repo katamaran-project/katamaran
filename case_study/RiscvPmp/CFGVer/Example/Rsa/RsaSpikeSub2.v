@@ -144,10 +144,11 @@ Definition sub2_post : Assertion (sub2Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xl
     ∗ asn.exist "w6" ty_xlenbits (A6 ↦ᵣ term_var "w6")
     ∗ asn.exist "w7" ty_xlenbits (A7 ↦ᵣ term_var "w7") )%asn.
 
-Definition sub2Rec : @CFGVerifierContract sub2Ctx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    sub2_instrs 40 sub2_regs (secLeakvar "r" ∗ sub2_pre)%asn sub2_post.
-Definition sub2Blk : BlkAnnot := selfBlk (Σ := sub2Ctx) (sub2Rec).
+Definition sub2Spec : SegSpec sub2Ctx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") sub2_instrs 40 sub2_regs sub2_pre sub2_post.
+
+Definition sub2Rec : @CFGVerifierContract sub2Ctx := ss_contract sub2Spec.
+Definition sub2Blk : BlkAnnot := ss_blk sub2Spec.
 
 (* br_i31_sub is a block on ITS first instruction, index 20 *)
 Definition sub2_annot : list AnnotInstr :=

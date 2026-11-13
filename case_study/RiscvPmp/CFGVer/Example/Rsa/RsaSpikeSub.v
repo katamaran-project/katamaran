@@ -167,10 +167,11 @@ Definition sub_post : Assertion (subCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
    term `r`, not an offset.  `secLeak r` comes first in the precondition --
    the return address is control flow, and it is what makes the exit a
    SyncVal (GenCompose.seg_exit_sync_pub). *)
-Definition subRec : @CFGVerifierContract subCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    sub_instrs 30 sub_regs (secLeakvar "r" ∗ sub_pre)%asn sub_post.
-Definition subBlk : BlkAnnot := selfBlk (Σ := subCtx) (subRec).
+Definition subSpec : SegSpec subCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") sub_instrs 30 sub_regs sub_pre sub_post.
+
+Definition subRec : @CFGVerifierContract subCtx := ss_contract subSpec.
+Definition subBlk : BlkAnnot := ss_blk subSpec.
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 

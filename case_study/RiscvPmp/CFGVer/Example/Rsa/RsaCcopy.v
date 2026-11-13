@@ -287,10 +287,11 @@ Definition ccl_post (ts td : string) : Assertion cclP :=
     (asn.exist "dd" (clemv_ty 1)
        (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "dd"))).
 
-Definition cclRec (ts td : string) : @CFGVerifierContract cclCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") ccl_instrs 40 14 [] (ccl_pre ts td) (ccl_post ts td).
-Definition cclBlk (ts td : string) : BlkAnnot :=
-  {| blk_fixed := cclF; blk_entry := cclE; blk_contract := cclRec ts td |}.
+Definition cclSpec (ts td : string) : SegSpec cclF cclE :=
+  MkSegSpec "q" (ExitOff 40) ccl_instrs 14 [] (ccl_pre ts td) (ccl_post ts td).
+
+Definition cclRec (ts td : string) : @CFGVerifierContract cclCtx := ss_contract (cclSpec ts td).
+Definition cclBlk (ts td : string) : BlkAnnot := ss_blk (cclSpec ts td).
 
 Definition ccl_annot : list AnnotInstr := List.map AST_AnnotInstr ccl_instrs.
 
@@ -371,11 +372,13 @@ Definition ccf_post (ts td : string) : Assertion (ccfCtx ▻ "a"∷ty_xlenbits �
 
 Definition ccf_regs : list reg_spec_rel := [ (A4, Secret); (A5, Secret); (A6, Secret) ].
 
+Definition ccfSpec_g (swap : bool) (ts td : string) : SegSpec ccfCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") ccopy_instrs 12 ccf_regs (ccf_pre_g swap ts td) (ccf_post ts td).
+
 Definition ccfRec_g (swap : bool) (ts td : string) : @CFGVerifierContract ccfCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    ccopy_instrs 12 ccf_regs (secLeakvar "r" ∗ ccf_pre_g swap ts td)%asn (ccf_post ts td).
+  ss_contract (ccfSpec_g swap ts td).
 Definition ccfRec := ccfRec_g false.
-Definition ccfBlk (ts td : string) : BlkAnnot := selfBlk (Σ := ccfCtx) (ccfRec ts td).
+Definition ccfBlk (ts td : string) : BlkAnnot := ss_blk (ccfSpec_g false ts td).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 

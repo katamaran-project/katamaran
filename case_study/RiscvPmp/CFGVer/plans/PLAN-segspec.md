@@ -1,24 +1,38 @@
 # PLAN-segspec: a `SegSpec` record for generated segment blocks
 
-Status: PROPOSAL, for review. Nothing implemented. Branch `issue/arrv-auto`.
-Written 2026-11-13. The Coq below is a SKETCH and has not been checked.
+Status: REVIEWED 2026-11-13 (§7): GO with amendments. Phase 0 DONE (§8).
+Phase 1 DONE (§9). Pilot DONE (§10). Phase 2 DONE, GREEN (§11).
+Cleanup, doc sweep, Phase 3 DONE; restore GREEN (§12).
+Branch `issue/arrv-auto`. Written 2026-11-13. The Coq below is a SKETCH and
+has not been checked. Where §1–§4 and §7 disagree, §7 wins.
 
-> **HANDOFF (2026-11-13, commit 24bba86f).**
-> - Landed: this proposal, plus the corrected `REFACTORING_STATUS.md`.
-> - No code was changed for SegSpec.
-> - Decision waiting on Emiel: he is having a separate Opus session review
->   this file. Do NOT start Phase 0 until he reports back. §6 holds the
->   questions for that review.
-> - BUILD STATE IS NOT GREEN, from the earlier refactor in this session:
->   - `EndToEnd.vo` is missing (only `.vos`).
->   - `GenSegment.vo` (Nov 12) is older than its source.
+> **HANDOFF (2026-11-13, after review).**
+> - The review is in §7: GO with amendments. Emiel asked to start Phase 0.
+> - BUILD STATE IS NOT GREEN, from the earlier refactor:
+>   - `EndToEnd.vo` is missing.
+>   - `GenSegment.vo` and `GenCompose.vo` are older than their sources.
 >   - `Example/CountdownRecResult.vo` was deleted.
->   - The other six Result `.vo`s predate `GenCompose.vo` (11-13 10:27).
 >
->   Emiel approved rebuilding `EndToEnd.vo` plus the 7 Result files listed
->   in §1 (sequentially, `-j1`, with the 1.5× watchdog). Either restore that
->   first, or fold it into Phase 1/2's rebuild.
-> - Next step after the review: Phase 0, the convertibility probes (§3).
+>   Per §7 R1, do NOT restore it separately: the restore (`-j1`, 1.5×
+>   watchdog, approved) is folded into the end of Phase 2.
+> - Phase 0 DONE, all green (§8).
+> - §7 Q1 settled by Emiel: `ExitRet`'s `r_in` is over `F ▻▻ E`.
+> - Phase 1 DONE (§9): the record and `blkValid_of_spec` are in the files,
+>   and `GenSegment.vo` + `GenCompose.vo` are rebuilt. Nothing uses them yet.
+>   Uncommitted, per Emiel.
+> - Pilot DONE (§10). `EndToEnd.vo` is rebuilt, and no VC script needed an
+>   edit, so Phase 3 is allowed.
+> - Phase 2 DONE, GREEN (§11). Haiku did the edits; the main session
+>   reviewed them, converted DAng itself, and built every group. Still owed:
+>   - deleting the 3 dead lemmas (§2c). They now have no `.v` callers.
+>   - the doc sweep (§2c list).
+>   - Phase 3. LoopD is already converted.
+>   - the remaining restore. Run it ONCE, AFTER the deletion: editing
+>     `GenCompose.v` re-stales every heavy Result file again.
+> - §12: steps 1–3 DONE (deletion, doc sweep, Phase 3 minus Montymul,
+>   which Emiel chose to skip). The restore is GREEN (§12). About 35
+>   CFGVer files outside this plan are still stale (§12, end).
+>   Uncommitted, per Emiel.
 
 ## 1. Problem
 
@@ -60,8 +74,8 @@ exact (blkValid_of_seg_at (term_var "q") (term_var "q") (term_var "r") sub_instr
 |---|---|
 | light constructions `gen_seg_contract(_at) (term_var "q") (term_var "q")` | 52, in 21 files |
 | ... where `base_a` is NOT the same variable as `base` | **0** |
-| heavy call sites: `blkValid_of_loop_seg` / `_loop_seg_blk` / `_seg_at` | 7 / 5 / 4, in 7 files |
-| sites proving `Hba` by `env.destroy` (split context) | 5 |
+| heavy call sites: `blkValid_of_loop_seg` / `_loop_seg_blk` / `_seg_at` | 7 / 7 / 4 = 18, in 7 files (review-corrected; was 7/5/4) |
+| sites proving `Hba` by `env.destroy` (split context) | 7 (review-corrected; was 5) |
 | sites proving `Hfix` by `unfold F E; env.destroy …` | 5 |
 | sites writing the 4-line `seg_exit_sync_pub` `Hex` lambda | 4 (all of `_seg_at`) |
 | sites with an `eq_ind_r (fun l => cfg_vc_loop … l)` motive for `Hv` | 6 |
@@ -293,3 +307,266 @@ profile is similar. Propose separately if wanted.
    minimal premise-only change: an `Herase` split plus a
    `blkValid_of_fn_seg` corollary for `Hex`, with no light edits, saving
    about 35 lines.
+
+## 7. Review (Opus, 2026-11-13): GO, with amendments
+
+Read against the code at 7f0a21eb. Each finding names its evidence.
+
+**R1. The rebuild is already owed, which settles Q4.** `GenSegment.v`
+(11-13 10:57) is newer than every light `.vo`: `CountdownRec.vo` is from
+11-11, `RsaSpikeNest.vo` and `MuladdParamLoopD.vo` from 11-12. So every file
+downstream of `GenSegment` recompiles, and re-runs its `vm_compute` VCs,
+whether or not SegSpec lands.
+- Migrating BEFORE that rebuild costs almost no extra compile time.
+- Restoring the build first and migrating afterwards pays the cascade twice.
+- The premise-only alternative of Q4 saved compile time only by leaving the
+  light files alone, so it saves nothing now.
+
+Decision: do NOT restore the build first. The approved restore (`-j1`, 1.5×
+watchdog) runs at the end of Phase 2.
+
+**R2. Phase 0's stop rule is wrong.** A failure of probe 1 or 2 does NOT
+mean re-proving every VC lemma. Those lemmas are stated against `xBlk`/`xRec`
+and closed by `vm_compute` in files that recompile anyway. A non-convertible
+`ss_contract xSpec` just means the VC is computed on the new term. The real
+risk is a VC script that matches a literal shape (a `change`/`unfold` naming
+`term_var "q"`). That is found by a PILOT, not a probe: migrate one light/heavy
+pair end to end, with a full compile, before the other sites.
+
+**R3. `Hba` holds by construction, for abstract `F E`.**
+- `in_succ X` is `MkIn (S (in_at X)) (in_valid X)` (`theories/Context.v:203`).
+- `lookup_at (snoc ι v) (S n) p` reduces to `lookup_at ι n p`
+  (`theories/Environment.v:174`).
+- So `eq_refl` closes it without unfolding `in_cat_left E`.
+
+This is the strongest argument for the record. Today the 7 split sites need
+`env.destroy` because `base` and `base_a` take their `In` proofs from two
+separate instance searches. Derived from one `ss_base_in`, they cannot differ.
+Probe 3 confirms it mechanically.
+
+**R4. The `cbn`-list risk in §4 is nil.** Of the 8 sites:
+- `GenCompose.v:2484/2498` are `solve_step_pre`/`solve_step_post`. They are the
+  only two that `unfold c` and so would get stuck on `match ss_exit xSpec`.
+  They have ZERO users in tracked files: dead code, removable separately.
+- `GenCompose.v:342/386/430` act on `gen_seg_contract_at` directly.
+  `blkValid_of_spec` exposes that by destructing `s` first.
+- `GenCompose.v:821` is LoopSpec-internal (`gen_loop_contract`).
+- The two `GenProg.v` sites (139, 162) act on `gen_prog_contract`, which this
+  plan does not touch.
+
+**R5. Count corrections (§1, already applied).** `_loop_seg_blk` has 7 call
+sites, not 5: Muladd ×3, RsaCcopyGate, RsaSpikeNestValid ×2, RsaSpikeSub. That
+makes 18 heavy sites. 7 sites prove `Hba` by `env.destroy`.
+
+**Answers to §6.**
+1. The closed set is right. Optional: type `r_in` over `F ▻▻ E` rather than
+   `F`. Nothing requires the exit to be fixed: `blkValid_of_loop_blk` has no
+   exit premise, and `Hfix` constrains only the placement. It also drops the
+   `in_cat_left`. Either choice is sound.
+2. A variable (C4). That is what makes R3 hold, and `Hfix` a rewrite by
+   `env.lookup_cat_left` on both sides. A term form supports no current block.
+3. Keep `xRec`/`xBlk` named: heavy files, `MkBlkAnnotV xBlk …` and the
+   negative controls name them.
+4. Yes, the full migration (R1).
+
+**Revised phases (they replace §3's order).**
+- **Phase 0:** probe 3 only (`ZZSegSpecProbe.v`, Katamaran core only). Probes
+  1 and 2 are informational, not a gate (R2).
+- **Phase 1:** the record and the lemma, unchanged.
+- **Pilot:** `CountdownRec` + `CountdownRecResult` (the smallest pair; its
+  Result `.vo` is missing anyway), compiled in full.
+- **Phase 2:** the other 17 heavy sites.
+- **Phase 3:** the 9 light-only files, in the same pass, ONLY if the pilot
+  needed no VC-script edits.
+- **Restore:** the build restore runs at the end of Phase 2 (R1).
+
+## 8. Phase 0 results (2026-11-13, preamble mode, no files edited)
+
+All checks passed in under 100 ms, on the 11-12 `.vo`s (stale against their
+sources, but consistent with each other).
+
+- **Probe 3 (the gate): PASS, for abstract `F E` and `x ∈ F`.**
+  - `Hba`, i.e. `inst (term_var x (in_succ (in_cat_left E xin))) ι.["a"↦v]
+    = inst (term_var x (in_cat_left E xin)) ι`, closes by `reflexivity` and
+    as `fun v iota => eq_refl`.
+  - `Hfix` closes by `eq_trans (env.lookup_cat_left xin fx e1)
+    (eq_sym (env.lookup_cat_left xin fx e2))`.
+  - `ExitRet`'s `Hea` has the same shape as `Hba`.
+- **Probe 1 (informational): PASS.** With `qF : "q" ∈ outF := _`, the
+  following holds by `eq_refl`:
+  `outRec = gen_seg_contract (term_var "q" (in_cat_left outE qF))
+  (term_var "q" (in_succ (in_cat_left outE qF))) outer_instrs 56 20 [] out_pre out_post`.
+- **Probe 2 (informational): PASS.** `subRec` is `eq_refl`-equal to
+  `gen_seg_contract_at` over derived `q`/`r` terms, with the precondition
+  `asn.sep (asn.formula (formula_secLeak (term_var "r" (in_succ …)))) sub_pre`.
+  So `secLeakvar "r"` is exactly the conjunct `ss_contract` would add, and
+  `seg_exit_sync_pub` applies to it unchanged.
+
+Consequence: the derived contracts are convertible with today's, so the VC
+lemmas re-check by conversion. The remaining risk is only what the pilot
+tests: a VC script matching a literal shape.
+
+Not covered: these probes used the derived TERMS directly, not a `SegSpec`
+literal through `ss_contract`'s `match`. On a closed record literal that
+match reduces by ι-reduction; Phase 1's first check confirms it.
+
+## 9. Phase 1 results (2026-11-13)
+
+- **Added to `GenSegment.v`** (after `gen_seg_contract`):
+  - `SegExit F E`, with constructors `ExitOff target` and
+    `ExitRet r {r_in : r ∈ F ▻▻ E}`.
+  - `SegSpec F E`, with fields `ss_base_var`, `ss_base_in : x ∈ F`,
+    `ss_exit`, `ss_code`, `ss_fuel`, `ss_regs`, `ss_pre` and `ss_post`.
+  - The derived `ss_base`, `ss_base_a`, `ss_contract` and `ss_blk`.
+- **Added to `GenCompose.v`** (after `blkValid_of_loop_seg_blk`):
+  `blkValid_of_spec s LV L Hcode Herase Hv : blkValid (ss_blk s)`.
+  - Its premises are the same three as `blkValid_of_seg_at_blk`'s
+    non-structural ones.
+  - It discharges `Hba`/`Hfix`/`Hex` internally:
+    - `Hba` by reflexivity.
+    - `Hfix` by `env.lookup_cat_left`.
+    - `Hex` by `hex_of_offset_exit` (`ExitOff`) or by `seg_exit_sync_pub`
+      (`ExitRet`).
+- **`MkSegSpec` needs the `&` bidirectionality hint** (`Arguments MkSegSpec
+  {F E} & …`). Without it, a literal ascribed `: SegSpec subCtx [ctx]`
+  fails to unify `Assertion (subCtx ▻ "a")` against
+  `Assertion (?F ▻▻ ?E ▻ "a")`, because `▻▻` does not invert.
+- **Checked interactively, all by `eq_refl`**, on literals rebuilt from
+  `RsaSpikeNest` and `RsaSpikeSub`:
+  - `ss_contract outSpec = outRec` and `ss_blk outSpec = outBlk`.
+  - `ss_contract subSpec = subRec` and `ss_blk subSpec = subBlk`.
+
+  This also confirms that §8's ι-reduction of the `match` goes through.
+- **Build:**
+
+  | file | user (s) | baseline (s) | max RSS (GB) |
+  |---|---|---|---|
+  | `GenSegment.vo` | 11.9 | 10.2 | 4.7 |
+  | `GenCompose.vo` | 27.6 | 25.0 | 7.4 |
+
+## 10. Pilot results (2026-11-13)
+
+- **Light side:** `CountdownRec.v` gained `cdSpec : SegSpec cdRecCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 8) cd_instrs 4 [] cd_rec_inv cd_rec_post`, with
+  `cdRec := ss_contract cdSpec` and `cdRecBlk := ss_blk cdSpec`.
+  - The VC lemma and the negative controls are unchanged.
+  - `solve_param_vc` goes through `ss_contract`'s `match` as is.
+- **Heavy side:** `cdRecBlk_valid` is `exact (blkValid_of_spec cdSpec
+  (List.map AST_AnnotInstrV cd_instrs) _ (map_aiv_instr_AST _) eq_refl
+  valid_cd_rec)`. It was checked interactively first (9 ms).
+- **Builds, user CPU:**
+
+  | `.vo` | user (s) | baseline (s) |
+  |---|---|---|
+  | `CountdownComposed` + `CountdownRec` | 15.4 | 17.4 |
+  | `EndToEnd` | 42.8 | 40.8 |
+  | `CountdownRecResult` | 22.2 | 19.0 |
+
+- **Watchdog for the rest:** a per-file watchdog limits each `coqc` to
+  `max(1.5×b, b+10)` user seconds, with `b` taken from
+  `per-file.tsv` / `rsa-final-per-file.tsv`.
+  - `RsaSpikeNest` and `RsaSpikeNestValid` have no baseline in either table,
+    so they get 120 s.
+
+## 11. Phase 2 results (2026-11-13)
+
+**Who did what.**
+- A Haiku subagent did the edits: 17 files, 106 tool calls, 8 min.
+- The main session then:
+  - reviewed the whole diff;
+  - converted the one site the brief had mislabelled (`dAng_valid`, light
+    side `MuladdParamLoopDAng.v` → `dAngSpec`), plus a comment in
+    `RsaSpikeNestValid.v`;
+  - ran every build itself. Haiku ran none.
+
+**The brief named the wrong file.** It listed `MuladdParamLoopD` where
+§3 says DAng. Haiku therefore converted LoopD, which is a Phase 3 file and
+harmless here. It also flagged that line 78 is `dAng_valid` and skipped it.
+
+**The edits.**
+- Light side: each block is now `xSpec := MkSegSpec "q" (ExitOff t | ExitRet
+  "r") code fuel regs pre post`, with `xRec := ss_contract xSpec` and
+  `xBlk := ss_blk xSpec`.
+  - Split blocks: `lnSpec`, `inSpec`/`outSpec` and `cclSpec` are
+    `SegSpec F E`.
+  - ExitRet blocks (`subSpec`, `sub2Spec`, `fnSpec`, `ccfSpec_g`) dropped
+    `secLeakvar "r" ∗` from their pre.
+  - The negative controls and VC lemmas are unchanged. They still call the
+    raw generator, or `g_contract_of`.
+- Heavy side: every site is `exact (blkValid_of_spec xSpec LV _ Hcode Herase
+  Hv)`. The `Hba`, `Hfix` and `Hex` premises are gone, and so are the
+  `env.destroy` bullets.
+  - `Herase` is `eq_refl` for `liftV`/`AST_AnnotInstrV` lists, and the
+    file's `x_erase` lemma otherwise. The old `eq_ind_r` wrapping is gone.
+
+**Builds.** All `make -j1`, under the per-file watchdog. There were no
+kills, and every `.vo` is newer than its `.v`.
+
+| group | files | user total (s) |
+|---|---|---|
+| CheckScalar | Loop1, Loop2, Param, GenProg, VC, Result | 91.6 |
+| Muladd | D, DAng, D0, G, N, I, K, M, Tail, Param, TailVC, VC, Result | 570.1 |
+| RSA | Sub(+Result), Sub2(+Result), Nest(+Valid), Ccopy, CcopyGate(+Result) | 222.7 |
+
+**What remains.** A `git grep` finds no `.v` caller of
+`blkValid_of_seg_at`, `blkValid_of_loop_seg` or `blkValid_of_loop_seg_blk`
+outside `GenCompose.v`. `blkValid_of_spec` itself uses
+`blkValid_of_seg_at_blk`, so that one stays.
+
+Docs that still name the three:
+- the `cfgver-loop-vc` skill (l.9, 111–112, 157, 166);
+- the `cfgver-gen-contract-internals` skill (l.83–86);
+- `CFGVer/CLAUDE.md`, the GenCompose row;
+- `REFACTORING_STATUS.md` l.42–45.
+
+The older plans (PLAN-rsa, PLAN-arrv-auto) are history and stay as they are.
+
+## 12. Cleanup, Phase 3, restore (2026-11-13)
+
+**Step 1, §2c deletion.** `blkValid_of_seg_at`, `blkValid_of_loop_seg`
+and `blkValid_of_loop_seg_blk` are gone from `GenCompose.v`.
+`blkValid_of_seg_at_blk` stays: `blkValid_of_spec` uses it. GenCompose.vo
+GREEN, 27.09 s.
+
+**Step 2, doc sweep.** Updated:
+- the `cfgver-loop-vc` skill (description, the wrappers bullet, the worked
+  example, the LoopN line). It is name-only, so no routing eval was needed;
+- the `cfgver-gen-contract-internals` skill (the Validity paragraph);
+- `CFGVer/CLAUDE.md` (GenSegment row: `SegSpec`; GenCompose row:
+  `blkValid_of_spec`);
+- `REFACTORING_STATUS.md` (a new Completed §3; the old Next item removed).
+
+**Step 3, Phase 3.** Converted, each one checked `eq_refl` against its old
+raw form (except `cpyRec`, which is left to the compile because the
+`Fail` Goals in the file made pet run out of memory):
+
+| file | specs |
+|---|---|
+| RsaMemcpy | `mlSpec` (Off 24, fuel 16), `mfSpec` (Ret) |
+| RsaMemset | `mslSpec` (Off 16, fuel 12), `mfsSpec` (Ret) |
+| RsaMemmove | `mvlSpec` (split), `mvfSpec` (Ret), `mwlSpec`, `mwfSpec` (Ret) |
+| RsaSpikeArrv | `cpBlk` (inline `MkSegSpec`), `clSpec`, `mcSpec` |
+| RsaSpikeSb | `sbSpec`, `cpySpec` |
+
+Left raw, by decision:
+- `RsaMontymul` and `RsaMontymulOuter`. Emiel: skip them, and leave them
+  to montymul's own P3 migration. `RsaMontymul.vo` has been stale since
+  ccae0b54, and `RsaMontymulOuter` is not in `_CoqProject`.
+- `PaddedLoop`. `plLink` is a `cfg_vc` link, not a block.
+- The negative controls (`*_blk_with`, `*_contract_of`, `Fail` Goals) and
+  the top-level links (`cdLink`, `dLink`, `plLink`).
+
+**Step 4, the restore.** `make -j1` under the per-file watchdog. The
+targets are GenProg, the 7 heavy Results/Valid files (CheckScalarParam,
+CountdownRec, MuladdParam, RsaCcopyGate, RsaSpikeNestValid, RsaSpikeSub,
+RsaSpikeSub2) and the 5 Phase 3 files. RESULT: GREEN. All 13 compiled,
+there were no watchdog kills, and every `.vo` is newer than its `.v`. Total:
+user 226.8 s, wall 296.5 s, peak RSS 7.4 GB. `cpyRec`'s VC passes in the
+compile.
+
+**Stale but outside this plan.** A `make -n` over every CFGVer `.vo` also
+lists about 35 files this plan never touched, staled by the Phase 1
+`GenSegment.v` edit through `Prelude`/`GenProg`: Results.v, the BearSSL,
+Aes and CheckScalarPtr examples, and the basic examples with their Results.
+The restore did NOT rebuild them; that is near-full-build scope, which
+needs Emiel's go-ahead.

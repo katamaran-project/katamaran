@@ -72,13 +72,8 @@ Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal
 
 Lemma ccl_loop_valid : blkValid (cclBlk "vs" "dv").
 Proof.
-  apply (blkValid_of_loop_seg_blk (term_var "q") (term_var "q")
-           ccl_instrs 40 14 [] (ccl_pre "vs" "dv") (ccl_post "vs" "dv")
-           (List.map AST_AnnotInstrV ccl_instrs)); [ | | exact (map_aiv_instr_AST _) | exact valid_ccl_loop].
-  (* over the split context `cclF ▻▻ cclE` the two `term_var "q"` no longer
-     agree by `eq_refl` on an abstract valuation: destroy it first *)
-  - intros v iota. env.destroy iota. reflexivity.
-  - intros fx e1 e2. unfold cclF, cclE in *. env.destroy e1. env.destroy e2. reflexivity.
+  exact (blkValid_of_spec (cclSpec "vs" "dv") (List.map AST_AnnotInstrV ccl_instrs) _
+           (map_aiv_instr_AST _) eq_refl valid_ccl_loop).
 Qed.
 
 (* ---- 2. br_ccopy IS A VALID BLOCK ---------------------------------------- *)
@@ -107,13 +102,8 @@ Qed.
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma ccf_valid : blkValid (ccfBlk "vs" "dv").
 Proof.
-  exact (blkValid_of_seg_at (term_var "q") (term_var "q") (term_var "r") ccopy_instrs 12 ccf_regs
-           _ (ccf_post "vs" "dv") ccf_annotV (fun v iota => eq_refl)
-           (fun Σ GS v iota =>
-              seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
-                ccopy_instrs 12 ccf_regs (ccf_pre "vs" "dv") (ccf_post "vs" "dv") iota v eq_refl)
-           ccf_code
-           (eq_ind_r (fun l => cfg_vc_loop (selfBlk (ccfRec "vs" "dv")) l) valid_ccf ccf_erase)).
+  exact (blkValid_of_spec (ccfSpec_g false "vs" "dv") ccf_annotV _
+           ccf_code ccf_erase valid_ccf).
 Qed.
 
 (* ---- 3. THE HARNESS'S CONTRACT IS VALID ----------------------------------- *)

@@ -70,14 +70,14 @@ Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
 
 Lemma l1_valid : blkValid l1Blk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q") l1_instrs 16 12 [] l1_inv l1_post
-           (List.map liftV l1_annot) (fun v iota => eq_refl) eq_refl valid_l1).
+  exact (blkValid_of_spec l1Spec (List.map liftV l1_annot) _
+           eq_refl eq_refl valid_l1).
 Qed.
 
 Lemma l2_valid : blkValid l2Blk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q") l2_instrs 52 30 [] l2_inv l2_post
-           (List.map liftV l2_annot) (fun v iota => eq_refl) eq_refl valid_l2).
+  exact (blkValid_of_spec l2Spec (List.map liftV l2_annot) _
+           eq_refl eq_refl valid_l2).
 Qed.
 
 (* ---- 2. THE WHOLE FUNCTION: TYPED ANNOTATIONS AND THE SEAL --------------- *)

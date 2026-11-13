@@ -78,9 +78,11 @@ Definition l1_post : Assertion (l1Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
         ∗ asn.formula (formula_propeq (term_var "c") (term_val ty_xlenbits bv.zero))
         ∗ l1_scratch ))))%asn.
 
-Definition l1Rec : @CFGVerifierContract l1Ctx :=
-  gen_seg_contract (term_var "q") (term_var "q") l1_instrs 16 12 [] l1_inv l1_post.
-Definition l1Blk : BlkAnnot := selfBlk (Σ := l1Ctx) (l1Rec).
+Definition l1Spec : SegSpec l1Ctx [ctx] :=
+  MkSegSpec "q" (ExitOff 16) l1_instrs 12 [] l1_inv l1_post.
+
+Definition l1Rec : @CFGVerifierContract l1Ctx := ss_contract l1Spec.
+Definition l1Blk : BlkAnnot := ss_blk l1Spec.
 
 Definition l1_annot : list AnnotInstr :=
   [ {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 "vK") ]

@@ -69,9 +69,11 @@ Definition l2_post : Assertion (l2Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
         ∗ asn.formula (formula_propeq (term_var "r") (term_val ty_xlenbits bv.zero))
         ∗ l2_scratch ))))%asn.
 
-Definition l2Rec : @CFGVerifierContract l2Ctx :=
-  gen_seg_contract (term_var "q") (term_var "q") l2_instrs 52 30 [] l2_inv l2_post.
-Definition l2Blk : BlkAnnot := selfBlk (Σ := l2Ctx) (l2Rec).
+Definition l2Spec : SegSpec l2Ctx [ctx] :=
+  MkSegSpec "q" (ExitOff 52) l2_instrs 30 [] l2_inv l2_post.
+
+Definition l2Rec : @CFGVerifierContract l2Ctx := ss_contract l2Spec.
+Definition l2Blk : BlkAnnot := ss_blk l2Spec.
 
 Definition l2_annot : list AnnotInstr :=
   match l2_instrs with

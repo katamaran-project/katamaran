@@ -80,10 +80,10 @@ Definition ml_post (ts td : string) : Assertion (mlCtx ▻ "a"∷ty_xlenbits ▻
     ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
     ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4") )%asn.
 
-Definition mlRec (ts td : string) : @CFGVerifierContract mlCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mcl_instrs 24 16 [] (ml_pre ts td) (ml_post ts td).
-Definition mlBlk (ts td : string) : BlkAnnot :=
-  {| blk_fixed := mlF; blk_entry := mlE; blk_contract := mlRec ts td |}.
+Definition mlSpec (ts td : string) : SegSpec mlF mlE :=
+  MkSegSpec "q" (ExitOff 24) mcl_instrs 16 [] (ml_pre ts td) (ml_post ts td).
+Definition mlRec (ts td : string) : @CFGVerifierContract mlCtx := ss_contract (mlSpec ts td).
+Definition mlBlk (ts td : string) : BlkAnnot := ss_blk (mlSpec ts td).
 
 Definition ml_annot : list AnnotInstr := List.map AST_AnnotInstr mcl_instrs.
 
@@ -154,10 +154,10 @@ Definition mf_post (ts td : string) : Assertion (mfCtx ▻ "a"∷ty_xlenbits ▻
 
 Definition mf_regs : list reg_spec_rel := [ (A3, Secret); (A4, Secret) ].
 
-Definition mfRec (ts td : string) : @CFGVerifierContract mfCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    memcpy_instrs 12 mf_regs (secLeakvar "r" ∗ mf_pre ts td)%asn (mf_post ts td).
-Definition mfBlk (ts td : string) : BlkAnnot := selfBlk (Σ := mfCtx) (mfRec ts td).
+Definition mfSpec (ts td : string) : SegSpec mfCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") memcpy_instrs 12 mf_regs (mf_pre ts td) (mf_post ts td).
+Definition mfRec (ts td : string) : @CFGVerifierContract mfCtx := ss_contract (mfSpec ts td).
+Definition mfBlk (ts td : string) : BlkAnnot := ss_blk (mfSpec ts td).
 
 (* No ghosts: the loop block on instruction 2 takes the whole arrays as its
    suffixes and returns them.  On the n = 0 path (beqz taken) auto-close's

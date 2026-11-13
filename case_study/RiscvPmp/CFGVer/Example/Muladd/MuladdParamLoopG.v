@@ -78,8 +78,11 @@ Definition g_post := g_post_with (bv.of_N 1).
 Definition g_contract_of inv post : @CFGVerifierContract gCtx :=
   gen_seg_contract (term_var "q") (term_var "q") g_instrs 108 35 [] inv post.
 
-Definition gRec : @CFGVerifierContract gCtx := g_contract_of g_inv g_post.
-Definition gRecBlk : BlkAnnot := selfBlk (Σ := gCtx) (gRec).
+Definition gSpec : SegSpec gCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 108) g_instrs 35 [] g_inv g_post.
+
+Definition gRec : @CFGVerifierContract gCtx := ss_contract gSpec.
+Definition gRecBlk : BlkAnnot := ss_blk gSpec.
 
 Definition g_annot : list AnnotInstr :=
   [ {| ai_ghost_before := []
