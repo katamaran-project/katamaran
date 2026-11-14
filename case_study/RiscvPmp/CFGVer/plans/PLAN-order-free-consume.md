@@ -1,6 +1,6 @@
 # PLAN-order-free-consume: `∗` order must not decide whether a consume succeeds
 
-Status: Phase 1 (T1) DONE GREEN 2026-11-14 (§8). Phase 2 awaits Emiel's OK.
+Status: Phase 1 (T1) DONE GREEN 2026-11-14 (§8). Phase 2 (T2) implemented, with secLeak FIRST (§9); rebuild in progress.
 Branch: `issue/arrv-auto`, as a side trip like PLAN-segspec. It blocks mmoRec (PLAN-arrv-auto, montymul outer loop).
 The Coq below is a SKETCH and has not been checked.
 
@@ -75,11 +75,11 @@ Change one arm, in `theories/Symbolic/Monads.v` `SHeapSpec.consume`:
 
 `GenSegment.v` gets a computable `asn_canon : Assertion Σ -> Assertion Σ`. `gen_seg_contract_at` applies it to its WHOLE built pre (`asn_pc_eq ∗ gen_base_bound ∗ extra_pre ∗ gen_regs_at`) and to its post (`post ∗ minimal_pre`). It must be the whole pre: today the register chunks always come after `extra_pre`, so canonicalising `ss_pre` alone would not give a global order.
 
-Canonical order:
+Canonical order (as first drafted; SUPERSEDED: §7 Q1 moved equations first, §9 moved secLeak to the very front. As built: ∃ prenex → secLeak → bare-var equations → chunks/`or`/`pattern_match` → other pure):
 1. **∃ prenex.** `(∃x. P) ∗ Q ↦ ∃x. P ∗ Q⟨wk1⟩`, binders kept in written order. This hoists only through `∗`, never out of an `asn.or` disjunct.
 2. **Spatial atoms**, in written order: chunks, plus each `asn.or` as one atom, canonicalised inside each disjunct (`RsaCcopy.v` 252/278 uses `or` in a segment pre/post).
 3. **Pure formulas** except `secLeak`, in written order.
-4. **`secLeak` formulas**, in written order. This makes the `mmq_inv` rule automatic.
+4. **`secLeak` formulas**, in written order. ~~This makes the `mmq_inv` rule automatic.~~ Wrong: it broke three loop VCs, see §9.
 
 Scope limits:
 - `asn.pattern_match`: no segment contract has one today (the only users are `Spec.v`/`SpecIris.v` function contracts, e.g. `checked_mem_read`'s `secLeakvar "inv"` + `match_bool`, which must NOT be reordered). `asn_canon` is the identity on any assertion containing one. That is documented, and a lint example checks it.
@@ -132,7 +132,7 @@ T1 first, measured alone. It is the root-cause fix and the only change to `theor
 - **R1 Cost on failing paths.** A precise miss now searches the heap. Same-predicate candidates each leave an equality assert. S1/S3 decide most address equalities (constant difference). A residual angelic disjunction is the bad case. It is confined to paths that previously errored, but those include pruned `or` branches.
 - **R2 Negative controls** (Phase 1.3). This was decided up front: a newly passing control is never "progress" until it has been read.
 - **R3 T2 changes the heap order of every produced segment pre.** Same-tag arrays are already disambiguated by tag (cfgver-arrays "Tags"), so it is mostly harmless. Measured in Phase 2.3.
-- **R4 Formula order inside class 3.** "Written order" leaves the equation-vs-relop order to the author. It is only a residual or cost question, since replay re-offers it.
+- **R4 Formula order inside the last class (other pure).** "Written order" leaves the equation-vs-relop order to the author. It is only a residual or cost question, since replay re-offers it.
 - **R5 Build cost.** Phase 1 costs one full rebuild. Phase 2 costs every loop file again. The merge gate later costs another.
 
 ## 6. Open questions for Emiel
@@ -158,3 +158,66 @@ T1 first, measured alone. It is the root-cause fix and the only change to `theor
 - **`RsaMontymulOuter.v` is NOT in `_CoqProject`** (tracked, but outside the build), so it was built by hand: green. Add it to `_CoqProject` when mmoRec lands there.
 - **Order check** (probe `ZZMmo.v`, PRECISE arrays): X·Y·D·R, R·Y·D·X, D·Y·R·X all pass (`zz_haserr = false`). Before T1, R·X·D and R·D errored.
 - `MuladdParamClose.v`: `bv_lin_rw_in`/`rw_land_ones_in` deletion (Q3) checked by the same rebuild.
+
+## 9. Phase 2 (2026-11-14): T2 with secLeak FIRST
+
+**What was built.**
+- `GenSegment.v` §2b: `asn_canon` (flatten to a telescope, hoist ∃ through `∗`, stable insertion sort by class; the identity on an assertion containing a `pattern_match`), applied by `gen_seg_contract_at` to the whole pre and the whole post.
+- `asn_canon_interp : interpret (asn_canon a) ι ⊣⊢ interpret a ι` and `asn_canon_interp_ext` (under `extend_to_minimal_pre`), both in `GenSegment.v`.
+- Readers rewritten with it. Besides the four of §3 (`seg_pre_placement`, `seg_pre_bound`, `seg_exit_sync_pub`, `blkValid_of_spec`), three more read the shape: `GenCompose.loop_one_trip`, `GenCompose.loop_counter_transfer`, `GenProg.gen_prog_noninterferent`, plus the ImplPre of `Example/CountdownRecResult.v`. The reader pattern is `cbn -[… asn_canon]. rewrite asn_canon_interp. cbn …`.
+
+**First attempt, order of §7 (equations → chunks → pure → secLeak): three loop VCs FAILED**: `D0`, `RsaCcopy`, `RsaMontymul`'s `valid_mmt_loop`. Cause: S2's `pick_pref` (core-solver) decides which variable an equation eliminates FROM THE FACTS KNOWN WHEN THE EQUATION IS ASSUMED. With secLeak last, an invariant's `T = k + c` was assumed before `secLeak k`/`secLeak c`, so S2 eliminated `k` (the innermost unknown-public candidate), and `rv_leaf` could no longer close (it destructs only variables with a secLeak fact). The hand-written contracts had always put `secLeakvar c ∗ secLeakvar k` BEFORE the equation, which is exactly what the canonicaliser undid.
+
+**Option (b), considered and dropped: make `pick_pref` order-independent.** Assume and assert share `combined_solver` (`Monads.v` `assert_pathcondition`/`assume_pathcondition`). When an equation runs, a later `secLeak` is not visible yet. In an ASSUME the right choice is "eliminate the variable that will NOT be stated public"; in an ASSERT (an angelic consume), it is the angelic evar. A rule that is right regardless of order would need the solver to know the polarity (assume vs assert) or to look ahead into the rest of the assertion. Neither fits inside `pick_pref` alone. Emiel: "Back to (a)".
+
+**Option (a), built: secLeak first.** The class order is now
+0 `secLeak` → 1 equation with a bare-variable side (propeq, relop eq) → 2 chunks, `or`, `pattern_match` → 3 other pure.
+It is still a fixed canonical rule, not a per-contract authoring rule: every generated contract states its publicness facts before its equations, which reproduces the convention the hand-written mmt/mmq/D0 contracts followed. Its possible cost: in a consume, a `secLeak` of a not-yet-pinned evar is asserted before the chunk that pins it. That is a residual which replay re-offers, not a failure. Measured below.
+
+**Rebuild (watchdog 1.5× of the post-T1 numbers):**
+
+| file | post-T1 | Phase 2 |
+|---|---|---|
+| D0 (tactic) | 14.4 | 17.8 |
+| RsaCcopy (file, user s) | 48.9 | 59.9 |
+| RsaMontymul `valid_mmt_loop` (tactic) | 20.8 | 23.0 |
+| RsaMontymul `valid_mmq_loop` (tactic) | 352 | 304.7 |
+| RsaMontymul (file, user s; peak) | 563.7; 9.5 GB | 575.4; 10.4 GB (in this file's run-to-run range); its 3 `Fail` controls still fail |
+
+(The first RsaMontymul run was killed by the watchdog against a STALE pre-T1 baseline of 392 s; the post-T1 file total is 563.7 s.)
+
+**Rebuild of every SegSpec user (31 files in `_CoqProject`, plus D0/RsaCcopy/RsaMontymul above): GREEN**, no watchdog kill, every `Fail` control still fails. The apparent 1.3–1.6× slowdowns in that run came from machine contention (load average 3.7). Re-timed on a quiet machine, they were back at their baselines.
+
+**The one regression: `RsaMontymulOuter.valid_mmb`** (outside `_CoqProject`, the base for mmoRec). No error node in the VC. Two leaves fail in `mb_search`: `cons v26 v27 = v27` and `v12 = cons v26 v12`. Probe `Example/Rsa/ZZMmbP2.v`: with mmb's OWN post left in written order (pre and inner blocks still canonical), the VC closes. Cause: `mmb_post` has `∃ y1 y2. arrv "yq" … y1 ∗ arrv "yt" … y2 ∗ VY = y1 ++ y2` (and the same for `VM`). `VY` is a FIXED context variable, so the equation has a bare-variable side and counted as class 1. That put it BEFORE the two chunks, the only things that pin the existentials `y1`/`y2`. The consume at mmb's stop then asserts it about two unpinned evars: exactly the consume-order risk noted under "Equations first".
+
+**Phase 2b (Emiel 2026-11-14, "General binding rule"): the class depends on whether a conjunct mentions an ∃ binder.** `rebuild_k k` counts the binders hoisted so far. `Canon.fm_bound k F` asks, syntactically, whether `F` mentions one of the k innermost variables (`ctx.in_at < k`). A tuple, a record, a user predicate or `formula_prop` counts as mentioning one, which errs toward placing it later. Classes:
+
+| class | atoms |
+|---|---|
+| 0 | `secLeak` over free variables only |
+| 1 | equation with a bare-variable side, over free variables only |
+| 2 | chunks, `or`, `pattern_match` |
+| 3 | `secLeak` mentioning an ∃-bound variable |
+| 4 | equation with a bare-variable side, mentioning an ∃-bound variable |
+| 5 | other pure, debug |
+
+So a conjunct over an existential is never asserted before the chunks that can pin it. This is the old authoring rule "pure conjuncts last" (cfgver-contracts), made automatic. Within each group `secLeak` still precedes the equations, so `pick_pref` keeps seeing the publicness facts first (the reason for option (a)). Soundness is unchanged: `isort k` is a permutation for every `k` (`isort_perm`, `rebuild_k_sound`).
+
+**Phase 2b rebuild (quiet machine, user s):** green at ≈1.00× of the post-T1 baselines for every SegSpec user (MuladdParamVC 280.9, RsaCcopy 51.0, PaddedLoop 21.2, the Rsa spikes and mem* files within noise). `RsaMontymulOuter.valid_mmb` is green again (53.8 s). **Except `RsaMontymul.v`: killed by SIGKILL (Error 137), twice**, the second time on a quiet machine, at ≈258 s user and ≈11.5 GB, inside `valid_mmq_loop` (`valid_mmt_loop` had finished in 21.2 s). The killer is NOT identified: the kernel OOM killer (`oom_kill 0` in `/proc/vmstat`, empty kernel log), cgroup `memory.max`/`memory.events`, systemd-oomd, the watchdog (it sends SIGTERM and logs) and ulimits are all ruled out. The green Phase 2 run peaked at 11.26 GB, so the kill is something at ≈11.5 GB.
+Cause of the growth: both `mmt_post` and `mmq_post` hold `∃ c0 … (mm_d td c0 … ∗ regs c0 … ∗ c0 = 0)`. `c0 = 0` mentions the binder `c0`, so 2b moved it to class 4, AFTER the chunks. But it is the only thing that PINS `c0`; the chunks before it (the `ln_back eD c0 …` arrv's, matched angelically) are then searched with `c0` unknown.
+
+**Phase 2c (Emiel 2026-11-14, "Do the static pin rule now"): pins go early.** A PIN is `x = t` (either side) with `x` a BARE ∃-bound variable and `t` mentioning no bound variable (`Canon.is_pin`). In a consume it instantiates the evar `x` by unification, so it is class 1, ahead of the chunks it helps match. `VY = y1 ++ y2` is not a pin (its bare side is free, the binders are on the other side) and stays in class 4.
+The principle, in one line: **in a consume, run an atom once the evars it needs are pinned, and run every pin as early as possible.** The static classes approximate it from the syntax of one conjunct.
+
+**This is still a static approximation, not order-freedom.** The order in which a contract is WRITTEN no longer matters for a generated segment contract (asn_canon fixes it), but the order the ENGINE runs atoms in still does, and the class table is our guess at a good one. The real fix is a **scheduler inside core `consume`** (`theories/Symbolic/Monads.v`): postpone a pure atom while it mentions an unpinned evar, and apply a pin as soon as its other side is known. That makes the outcome independent of the order for EVERY consume (hand-written contracts, lemma calls), not just generated ones. Cost: a re-proof of `refine_consume` and a rebuild of every case study. Recorded as the follow-up for Phase 3 / a later PLAN; NOT started.
+
+**Phase 2c result (2026-11-14, quiet machine, user s; peak):**
+
+| file | post-T1 | Phase 2 | Phase 2b | Phase 2c |
+|---|---|---|---|---|
+| RsaMontymul `valid_mmt_loop` (tactic) | 20.8 | 23.0 | 21.2 | 21.3 |
+| RsaMontymul `valid_mmq_loop` (tactic) | 352 | 304.7 | killed ≈258 s, 11.5 GB | 287.4 |
+| RsaMontymul (file) | 563.7; 9.5 GB | 575.4; 10.4 GB | SIGKILL | **540.0; 9.85 GB**, 3 `Fail` controls still fail |
+| RsaMontymulOuter (file, coqc; `valid_mmb`) | 77.5 | red | 76 | 83.0; 6.0 GB (`solve_mb_vc` 46.6 + Qed 25.6), green |
+
+**Rebuild of every SegSpec user under 2c (`make -j1 -k`, 40 files incl. the VC/Result deps): GREEN**, no watchdog kill, every `Fail` control still fails, all at their quiet baselines (MuladdParamVC 279.7, MuladdParamTailVC 127.5, MuladdParamLoopI 38.4, RsaCcopy 50.6, RsaSpikeSub2 28.6, PaddedLoop 21.2). Phase 2 + 2b + 2c committed together.

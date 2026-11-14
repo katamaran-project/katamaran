@@ -267,6 +267,294 @@ Ltac bv_bound := pose proof exp2_xlenbits; lia.
    call site never has to think about which spelling it is holding. *)
 
 (* ========================================================================== *)
+(* 2b. CANONICAL ASSERTION ORDER (PLAN-order-free-consume, T2)                 *)
+(* ========================================================================== *)
+
+(* `asn_canon a` is `a` with its ∗-conjuncts in ONE fixed order, so that how a
+   contract author happened to order them cannot change what the executor does
+   with it.  The executor's consume and produce walk ∗ left to right, which
+   makes order matter: a pure conjunct asserted before the chunk that pins its
+   variable meets an unknown evar.  Every generated segment contract states its
+   pre and post through this function (gen_seg_contract_at below).
+
+   How it works: `flat` turns the assertion into a telescope (`Tele`): leading
+   ∃ binders, then a flat list of atoms.  ∃ is hoisted out of ∗ only, never out
+   of an `or`.  An `or` is a single atom whose two branches are canonicalised
+   on their own.  `isort` then sorts the atoms STABLY by class, and `rebuild`
+   puts back the ∃s and a right-nested ∗ chain.
+
+   The class of a pure atom depends on whether it mentions an ∃ binder of
+   the assertion (`fm_bound`; `rebuild_k` counts the binders).  An atom over
+   an existential goes AFTER the chunks: in a CONSUME the existential is an
+   angelic evar that only a chunk match (or a bare equation) pins, and a
+   formula asserted before that is asserted about an unknown
+   (`VY = y1 ++ y2` ahead of the arrays holding y1, y2: RsaMontymulOuter
+   valid_mmb, PLAN-order-free-consume §9).  The classes:
+     0  secLeak over free variables only;
+     1  an equation with a bare variable on one side (propeq, or relop eq),
+        over free variables only; or a PIN `x = t` with x a bare ∃-bound
+        variable and t free of bound variables (`is_pin`): in a consume it
+        instantiates the evar x, so the chunk matches after it see x's value
+        (`c0 = 0` in RsaMontymul's mmt/mmq posts);
+     2  chunks, `or`, pattern matches;
+     3  secLeak mentioning an ∃-bound variable;
+     4  a bare-variable equation mentioning an ∃-bound variable, other than
+        a pin;
+     5  other pure formulas, and debug.
+   Within each group secLeak precedes the equations, so that when an
+   equation is assumed the variables stated public are already known
+   public: the solver's S2 (pick_pref, core-solver) decides at that moment
+   which variable to eliminate, and must eliminate the one NOT stated public
+   (a total `T = k + c` loses T, not k).
+   Stable: atoms of the same class keep the author's order.
+
+   An assertion containing a `pattern_match` is returned unchanged (`has_pm`).
+   Moving a conjunct past a match on its own variable changes what it means
+   (cfgver-contracts, "pattern match exception").
+
+   Soundness: `asn_canon_interp`, `interpret (asn_canon a) ι ⊣⊢ interpret a ι`.
+   The proof only uses that ∗ is a commutative monoid and that ∃ distributes
+   over ∗ (bi.sep_exist_l/r), so canonicalising never changes what a contract
+   MEANS.  Readers of a generated contract therefore start with
+   `rewrite asn_canon_interp` and then reason about the order as written. *)
+
+#[local] Existing Instance asn.sub_assertion.
+Module Canon.
+  Local Open Scope list_scope.
+  Inductive Tele (Σ : LCtx) : Type :=
+  | tnil (l : list (Assertion Σ))
+  | tex (x : LVar) (τ : Ty) (t : Tele (Σ ▻ x∷τ)).
+  Arguments tnil {Σ} l.
+  Arguments tex {Σ} x τ t.
+
+  Fixpoint tsubst {Σ1} (t : Tele Σ1) {Σ2} (ζ : Sub Σ1 Σ2) {struct t} : Tele Σ2 :=
+    match t with
+    | tnil l => tnil (List.map (fun a => subst a ζ) l)
+    | tex x τ t => tex x τ (tsubst t (sub_up1 ζ))
+    end.
+
+  Fixpoint tapp_l {Σ} (t : Tele Σ) : list (Assertion Σ) -> Tele Σ :=
+    match t with
+    | tnil l' => fun l => tnil (l ++ l')
+    | tex x τ t => fun l => tex x τ (tapp_l t (List.map (fun a => subst a sub_wk1) l))
+    end.
+
+  Fixpoint tsep {Σ} (t1 : Tele Σ) : Tele Σ -> Tele Σ :=
+    match t1 with
+    | tnil l => fun t2 => tapp_l t2 l
+    | tex x τ t1 => fun t2 => tex x τ (tsep t1 (tsubst t2 sub_wk1))
+    end.
+
+  Definition is_var {Σ σ} (t : Term Σ σ) : bool :=
+    match t with term_var _ => true | _ => false end.
+
+  (* Does a term / formula mention one of the k innermost variables, i.e.
+     one of the ∃ binders hoisted so far?  Syntactic and conservative: a
+     tuple, record, user predicate or `formula_prop` counts as mentioning
+     one (it is then placed later, which is the safe side). *)
+  Fixpoint tm_bound (k : nat) {Σ σ} (t : Term Σ σ) : bool :=
+    match t with
+    | @term_var _ _ _ xIn => Nat.ltb (ctx.in_at xIn) k
+    | term_val _ _ => false
+    | term_relval _ _ => false
+    | term_binop _ t1 t2 => tm_bound k t1 || tm_bound k t2
+    | term_unop _ t1 => tm_bound k t1
+    | term_union _ _ t1 => tm_bound k t1
+    | _ => true
+    end.
+
+  Fixpoint fm_bound (k : nat) {Σ} (F : Formula Σ) : bool :=
+    match F with
+    | formula_bool t => tm_bound k t
+    | formula_secLeak t => tm_bound k t
+    | formula_relop _ t1 t2 => tm_bound k t1 || tm_bound k t2
+    | formula_propeq t1 t2 => tm_bound k t1 || tm_bound k t2
+    | formula_true => false
+    | formula_false => false
+    | formula_and F1 F2 => fm_bound k F1 || fm_bound k F2
+    | formula_or F1 F2 => fm_bound k F1 || fm_bound k F2
+    | _ => true
+    end.
+
+  (* a bare ∃-bound variable *)
+  Definition is_bvar (k : nat) {Σ σ} (t : Term Σ σ) : bool :=
+    match t with
+    | @term_var _ _ _ xIn => Nat.ltb (ctx.in_at xIn) k
+    | _ => false
+    end.
+  (* a PIN: `x = t` or `t = x`, x a bare ∃-bound variable, t mentioning no
+     bound variable.  In a consume it instantiates the evar x by
+     unification, so it goes EARLY (class 1), before the chunks it helps
+     match. *)
+  Definition is_pin (k : nat) {Σ σ} (t1 t2 : Term Σ σ) : bool :=
+    (is_bvar k t1 && negb (tm_bound k t2)) || (is_bvar k t2 && negb (tm_bound k t1)).
+
+  Definition fcls (k : nat) {Σ} (F : Formula Σ) : nat :=
+    let b := fm_bound k F in
+    match F with
+    | formula_propeq t1 t2 =>
+        if is_var t1 || is_var t2 then (if b && negb (is_pin k t1 t2) then 4 else 1) else 5
+    | formula_relop o t1 t2 =>
+        match o with
+        | BinOps.bop.eq =>
+            if is_var t1 || is_var t2 then (if b && negb (is_pin k t1 t2) then 4 else 1) else 5
+        | _ => 5
+        end
+    | formula_secLeak _ => if b then 3 else 0
+    | _ => 5
+    end.
+
+  Definition acls (k : nat) {Σ} (a : Assertion Σ) : nat :=
+    match a with
+    | asn.formula F => fcls k F
+    | asn.chunk _ | asn.chunk_angelic _ | asn.or _ _ | asn.pattern_match _ _ _ => 2
+    | _ => 5
+    end.
+
+  Fixpoint ins (k : nat) {Σ} (a : Assertion Σ) (l : list (Assertion Σ)) : list (Assertion Σ) :=
+    match l with
+    | [] => [a]
+    | b :: l' => if Nat.leb (acls k a) (acls k b) then a :: l else b :: ins k a l'
+    end.
+
+  Fixpoint isort (k : nat) {Σ} (l : list (Assertion Σ)) : list (Assertion Σ) :=
+    match l with
+    | [] => []
+    | a :: l' => ins k a (isort k l')
+    end.
+
+  Fixpoint seps {Σ} (l : list (Assertion Σ)) : Assertion Σ :=
+    match l with
+    | [] => asn.formula formula_true
+    | [a] => a
+    | a :: l' => asn.sep a (seps l')
+    end.
+
+  (* k counts the ∃ binders already passed: the atoms of `tnil l` live in
+     Σ ▻ x1 ▻ … ▻ xk, and the last k variables are the bound ones. *)
+  Fixpoint rebuild_k (k : nat) {Σ} (t : Tele Σ) : Assertion Σ :=
+    match t with
+    | tnil l => seps (isort k l)
+    | tex x τ t => asn.exist x τ (rebuild_k (S k) t)
+    end.
+  Definition rebuild {Σ} (t : Tele Σ) : Assertion Σ := rebuild_k 0 t.
+
+  Fixpoint has_pm {Σ} (a : Assertion Σ) : bool :=
+    match a with
+    | asn.pattern_match _ _ _ => true
+    | asn.sep a1 a2 | asn.or a1 a2 => has_pm a1 || has_pm a2
+    | asn.exist _ _ a => has_pm a
+    | _ => false
+    end.
+
+  Fixpoint flat {Σ} (a : Assertion Σ) : Tele Σ :=
+    match a with
+    | asn.sep a1 a2 => tsep (flat a1) (flat a2)
+    | asn.or a1 a2 => tnil [asn.or (rebuild (flat a1)) (rebuild (flat a2))]
+    | asn.exist x τ a => tex x τ (flat a)
+    | a => tnil [a]
+    end.
+End Canon.
+
+Definition asn_canon {Σ} (a : Assertion Σ) : Assertion Σ :=
+  if Canon.has_pm a then a else Canon.rebuild (Canon.flat a).
+
+Section CanonInterp.
+  Import Canon.
+  Local Open Scope list_scope.
+  Context {PROP : bi} {biA : BiAffine PROP} {PI : PredicateDef PROP}.
+
+  Fixpoint tint {Σ} (t : Tele Σ) (ι : Valuation Σ) : PROP :=
+    match t with
+    | tnil l => [∗ list] a ∈ l, asn.interpret a ι
+    | tex x τ t => bi_exist (fun v : RelVal τ => tint t (env.snoc ι (x∷τ) v))
+    end%I.
+
+  Lemma tint_subst {Σ1} (t : Tele Σ1) {Σ2} (ζ : Sub Σ1 Σ2) (ι : Valuation Σ2) :
+    tint (tsubst t ζ) ι ⊣⊢ tint t (inst ζ ι).
+  Proof.
+    revert Σ2 ζ ι; induction t as [Σ l|Σ x τ t IH]; intros Σ2 ζ ι; cbn.
+    - rewrite big_sepL_fmap. apply big_sepL_proper; intros.
+      apply asn.interpret_subst.
+    - apply bi.exist_proper; intros v. rewrite IH. now rewrite inst_sub_up1.
+  Qed.
+
+  Lemma tint_app_l {Σ} (t : Tele Σ) (l : list (Assertion Σ)) (ι : Valuation Σ) :
+    tint (tapp_l t l) ι ⊣⊢ ([∗ list] a ∈ l, asn.interpret a ι) ∗ tint t ι.
+  Proof.
+    revert l ι; induction t as [Σ l'|Σ x τ t IH]; intros l ι; cbn.
+    - apply big_sepL_app.
+    - setoid_rewrite IH. rewrite bi.sep_exist_l. apply bi.exist_proper; intros v.
+      f_equiv; [|done]. rewrite big_sepL_fmap. apply big_sepL_proper; intros.
+      rewrite asn.interpret_subst. now rewrite inst_sub_wk1.
+  Qed.
+
+  Lemma tint_sep {Σ} (t1 t2 : Tele Σ) (ι : Valuation Σ) :
+    tint (tsep t1 t2) ι ⊣⊢ tint t1 ι ∗ tint t2 ι.
+  Proof.
+    revert t2 ι; induction t1 as [Σ l|Σ x τ t1 IH]; intros t2 ι; cbn.
+    - apply tint_app_l.
+    - setoid_rewrite IH. rewrite bi.sep_exist_r. apply bi.exist_proper; intros v.
+      f_equiv; [done|]. rewrite tint_subst. now rewrite inst_sub_wk1.
+  Qed.
+
+  Lemma seps_sound {Σ} (l : list (Assertion Σ)) (ι : Valuation Σ) :
+    asn.interpret (seps l) ι ⊣⊢ [∗ list] a ∈ l, asn.interpret a ι.
+  Proof.
+    induction l as [|a l IH]; cbn.
+    - apply (anti_symm _); iIntros "H"; [iDestruct "H" as "[_ $]" | iSplit; done].
+    - destruct l as [|b l]; cbn.
+      + now rewrite right_id.
+      + f_equiv. exact IH.
+  Qed.
+
+  Lemma ins_perm k {Σ} (a : Assertion Σ) (l : list (Assertion Σ)) : ins k a l ≡ₚ a :: l.
+  Proof.
+    induction l as [|b l IH]; cbn; [done|].
+    destruct Nat.leb; [done|]. rewrite IH. apply perm_swap.
+  Qed.
+
+  Lemma isort_perm k {Σ} (l : list (Assertion Σ)) : isort k l ≡ₚ l.
+  Proof. induction l as [|a l IH]; cbn; [done|]. now rewrite ins_perm IH. Qed.
+
+  Lemma rebuild_k_sound k {Σ} (t : Tele Σ) (ι : Valuation Σ) :
+    asn.interpret (rebuild_k k t) ι ⊣⊢ tint t ι.
+  Proof.
+    revert k ι; induction t as [Σ l|Σ x τ t IH]; intros k ι; cbn.
+    - rewrite seps_sound. apply big_opL_permutation, isort_perm.
+    - apply bi.exist_proper; intros v. apply IH.
+  Qed.
+
+  Lemma rebuild_sound {Σ} (t : Tele Σ) (ι : Valuation Σ) :
+    asn.interpret (rebuild t) ι ⊣⊢ tint t ι.
+  Proof. apply rebuild_k_sound. Qed.
+
+  Lemma flat_sound {Σ} (a : Assertion Σ) (ι : Valuation Σ) :
+    tint (flat a) ι ⊣⊢ asn.interpret a ι.
+  Proof.
+    revert ι; induction a; intros ι; cbn; try (now rewrite right_id).
+    - rewrite tint_sep. now rewrite IHa1 IHa2.
+    - rewrite right_id !rebuild_sound. now rewrite IHa1 IHa2.
+    - apply bi.exist_proper; intros v. apply IHa.
+  Qed.
+
+  Lemma asn_canon_interp {Σ} (a : Assertion Σ) (ι : Valuation Σ) :
+    asn.interpret (asn_canon a) ι ⊣⊢ asn.interpret a ι.
+  Proof.
+    unfold asn_canon. destruct has_pm; [done|].
+    now rewrite rebuild_sound flat_sound.
+  Qed.
+
+  (* The form a reader of a segment's precondition meets: the executor
+     appends minimal_pre outside the canonical part. *)
+  Lemma asn_canon_interp_ext {Σ} (a : Assertion (Σ ▻ "a"∷ty_xlenbits))
+      (ι : Valuation (Σ ▻ "a"∷ty_xlenbits)) :
+    asn.interpret (extend_to_minimal_pre (asn_canon a)) ι
+    ⊣⊢ asn.interpret (extend_to_minimal_pre a) ι.
+  Proof. unfold extend_to_minimal_pre. cbn [asn.interpret]. now rewrite asn_canon_interp. Qed.
+End CanonInterp.
+
+(* ========================================================================== *)
 (* 3. THE SEGMENT CONTRACT GENERATOR                                           *)
 (* ========================================================================== *)
 
@@ -325,10 +613,11 @@ Definition gen_seg_contract_at {Σ : LCtx}
   @MkCFGVerifierContract Σ
     base
     ex
-    ( asn_pc_eq base_a
-      ∗ gen_base_bound base_a (4 * N.of_nat (length code))
-      ∗ extra_pre
-      ∗ gen_regs_at base_a regs )
+    (asn_canon
+      ( asn_pc_eq base_a
+        ∗ gen_base_bound base_a (4 * N.of_nat (length code))
+        ∗ extra_pre
+        ∗ gen_regs_at base_a regs ))
     code
     fl
     (* minimal_pre is appended HERE rather than left to the caller, so the
@@ -337,7 +626,7 @@ Definition gen_seg_contract_at {Σ : LCtx}
        that forgets to hand cur_privilege / inv_leakage back consumes them on
        every trip, so the loop body can only ever run ONCE -- which is exactly
        what happened to amBody_post, and it fails late and confusingly. *)
-    (post ∗ minimal_pre)%asn.
+    (asn_canon (post ∗ minimal_pre))%asn.
 
 (* The common case: the exit is an offset `target` RELATIVE to the segment. *)
 Definition gen_seg_contract {Σ : LCtx}

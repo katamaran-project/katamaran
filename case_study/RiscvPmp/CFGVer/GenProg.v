@@ -161,6 +161,7 @@ Proof.
     iPoseProof (Hfacts Σ' GS') as "Hf".
     unfold gen_prog_contract, gen_seg_contract, gen_seg_contract_at, extend_to_minimal_pre.
     cbn [cfg_precondition asn.interpret].
+    rewrite asn_canon_interp. cbn [asn.interpret].
     rewrite !asn.interpret_subst Hup.
     iFrame "Hpriv Hinv Hdata Hregs Hf".
     assert (Hpa : inst (T := fun Σ => Term Σ ty_xlenbits) (subst (@term_var R pb _ pIn) (gen_prog_ζ V)) ιa

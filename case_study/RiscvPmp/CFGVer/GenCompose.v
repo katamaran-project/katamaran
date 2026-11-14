@@ -339,7 +339,8 @@ Section SegCompose.
              extra_pre post)) iota
         = ty.SyncVal v ⌝.
   Proof.
-    cbn [gen_seg_contract_at cfg_precondition cfg_placement extend_to_minimal_pre].
+    cbn [gen_seg_contract_at cfg_precondition cfg_placement].
+    rewrite asn_canon_interp_ext. cbn [extend_to_minimal_pre].
     iIntros "((Hpc & _) & _)".
     unfold asn_pc_eq in *.
     iDestruct "Hpc" as "[%Hpc _]".
@@ -383,7 +384,8 @@ Section SegCompose.
       (iota.["a"∷ty_xlenbits ↦ ty.SyncVal v])
     ⊢ ⌜ (bv.bin v + 4 * N.of_nat (length code) <= lenAddr)%N ⌝.
   Proof.
-    cbn [gen_seg_contract_at cfg_precondition extend_to_minimal_pre].
+    cbn [gen_seg_contract_at cfg_precondition].
+    rewrite asn_canon_interp_ext. cbn [extend_to_minimal_pre].
     iIntros "((_ & Hb & _) & _)".
     unfold gen_base_bound.
     iDestruct "Hb" as "[%Hb _]".
@@ -427,7 +429,8 @@ Section SegCompose.
       (iota.["a"∷ty_xlenbits ↦ ty.SyncVal v])
     ⊢ ⌜ exists x, inst (T := fun Σ => Term Σ ty_xlenbits) ex iota = ty.SyncVal x ⌝.
   Proof.
-    cbn [gen_seg_contract_at cfg_precondition extend_to_minimal_pre].
+    cbn [gen_seg_contract_at cfg_precondition].
+    rewrite asn_canon_interp_ext. cbn [extend_to_minimal_pre].
     iIntros "((_ & _ & (Hs & _) & _) & _)".
     iDestruct "Hs" as "[%Hs _]".
     iPureIntro.
@@ -820,6 +823,8 @@ Section SegCompose.
       iSplitR "Hpc Hnpc Hinstrs"; [| iFrame].
       cbn [cfg_precondition gen_loop_contract gen_seg_contract gen_seg_contract_at gen_loop_contract_pre
            gen_loop_bounds List.fold_right asn.interpret].
+      rewrite asn_canon_interp.
+      cbn [gen_loop_contract_pre gen_loop_bounds List.fold_right asn.interpret].
       unfold asn_pc_eq; cbn [asn.interpret].
       unfold gen_base_bound.
       iDestruct "H" as "((Hk & Hsl & (Hbq & Hbs) & Hregs & Hex) & Hmin)".
@@ -1113,7 +1118,8 @@ Section SegCompose.
     ∗ FS
     ⊢ asn.interpret (gen_loop_at_head ls) (iN.["a"∷ty_xlenbits ↦ ty.SyncVal q]) ∗ Fn.
   Proof.
-    cbn [cfg_postcondition loop_body_contract gen_loop_contract].
+    cbn [cfg_postcondition loop_body_contract gen_loop_contract gen_seg_contract gen_seg_contract_at].
+    rewrite asn_canon_interp. cbn [asn.interpret].
     unfold gen_loop_at_head, gen_loop_state, gen_loop_contract_post.
     iIntros "(((Hex & Hfr) & Hmin) & HFS)".
     iDestruct "Hex" as (v) "(Hc & (%Heq & _) & (%Hsl & _))".
@@ -2448,6 +2454,7 @@ Ltac solve_step_pre c win instrRes :=
   iSplitL "HF"; [ iFrame |];
   iSplitR "Hpc Hnpc Hinstrs"; [| iFrame];
   cbn [cfg_precondition gen_seg_contract gen_seg_contract_at asn.interpret];
+  rewrite ?asn_canon_interp; cbn [asn.interpret];
   repeat (iDestruct "H" as "[Hx H]"; iFrame "Hx");
   iFrame "H";
   rewrite ?seg_addr_add; repeat iSplit; try done.
@@ -2462,6 +2469,7 @@ Ltac solve_step_post c inv win instrRes :=
   unfold inv, win, instrRes, c;
   iSplitR "HF Hpc Hnpc Hinstrs"; [| iFrame];
   cbn [cfg_postcondition gen_seg_contract gen_seg_contract_at asn.interpret];
+  rewrite ?asn_canon_interp; cbn [asn.interpret];
   iDestruct "Hpost" as "((Hex & Hrest) & Hmin)";
   iDestruct "Hex" as (v) "(Hc & (%Heq & _) & (%Hsl & _))";
   iFrame "Hrest Hmin".
