@@ -59,12 +59,6 @@ Ltac rw_land_ones :=
       let n := eval vm_compute in (N.log2 (N.succ (bv.bin c))) in
       rewrite (unsigned_land_ones a c n); [|vm_compute; reflexivity]
   end.
-Ltac rw_land_ones_in H :=
-  match type of H with
-  | context [ bv.unsigned (bv.land ?a ?c) ] =>
-      let n := eval vm_compute in (N.log2 (N.succ (bv.bin c))) in
-      rewrite (unsigned_land_ones a c n) in H; [|vm_compute; reflexivity]
-  end.
 
 Ltac bv_lin_rw :=
   repeat first
@@ -73,13 +67,6 @@ Ltac bv_lin_rw :=
     | rewrite (unsigned_land_ones _ _ 31); [|reflexivity]
     | rw_land_ones
     | rewrite sext_id32 ].
-Ltac bv_lin_rw_in H :=
-  repeat first
-    [ rewrite bv.unsigned_add in H | rewrite bv.unsigned_mul in H | rewrite unsigned_shiftl_c in H | rewrite unsigned_shiftr_c in H
-    | rewrite (unsigned_land_ones _ _ 30) in H; [|reflexivity]
-    | rewrite (unsigned_land_ones _ _ 31) in H; [|reflexivity]
-    | rw_land_ones_in H
-    | rewrite sext_id32 in H ].
 
 Ltac bv_consts :=
   repeat match goal with
@@ -150,9 +137,9 @@ Ltac bv_lin :=
       pose proof (fun E => H (bv.unsigned_inj a b E)) as H'; clear H; revert H'
   end; intros;
   (* ONE rewrite pass: revert every hypothesis the rewrites can touch,
-     normalise the goal, reintroduce. A per-hypothesis loop
-     (`repeat match goal with H => progress (bv_lin_rw_in H)`) restarts
-     after each hit, quadratic in the context: valid_mmq_loop's 29 leaves
+     normalise the goal, reintroduce. A per-hypothesis loop (the former
+     `bv_lin_rw_in H`, deleted 2026-11-14) restarts after each hit,
+     quadratic in the context: valid_mmq_loop's 29 leaves
      made 231k rewrite calls (closer 337 s -> 186 s, 2026-11-13) *)
   repeat match goal with H : context [bv.unsigned _] |- _ => revert H end;
   bv_lin_rw; intros;

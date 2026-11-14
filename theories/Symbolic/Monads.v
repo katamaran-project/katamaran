@@ -1351,8 +1351,15 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
                     debug_assert_formula_formula       := fml;
                  |})
             fml
+      (* A precise chunk is consumed like an angelic one: exact match, then
+         the precise (syntactic) match as a fast path, then the angelic search
+         over the heap modulo the solver instead of `error`.  The shallow
+         consume_chunk is fully angelic, so the precise miss was only an
+         incompleteness -- and it made success depend on the ORDER of `∗`
+         (whether, and through which equation, a precise input was pinned).
+         PLAN-order-free-consume T1 (2026-11-14). *)
       | asn.chunk c =>
-          consume_chunk (subst c ζ)
+          consume_chunk_angelic (subst c ζ)
       | asn.chunk_angelic c =>
           consume_chunk_angelic (subst c ζ)
       | asn.pattern_match s pat rhs =>
@@ -1563,7 +1570,7 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
     Proof.
       induction asn; intros w sub; cbn.
       - apply cext_assert_formula.
-      - apply cext_consume_chunk.
+      - apply cext_consume_chunk_angelic.
       - apply cext_consume_chunk_angelic.
       - apply cext_bind;
           [apply cext_lift_purespec, SPureSpec.pext_angelic_pattern_match|].

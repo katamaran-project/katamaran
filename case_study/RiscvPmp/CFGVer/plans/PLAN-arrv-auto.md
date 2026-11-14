@@ -131,8 +131,8 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
     `rv_chain`/`mb_search_ch` DELETED. Outer loop `mmoRec` still to do.
   - Closer-cost fixes found on mmq (all shared, all GREEN, 2026-11-13):
     - Solver `ResimpSecLeak` (core-solver).
-    - `bv_lin` single pass (`MuladdParamClose.v`; `bv_lin_rw_in` now
-      unused, ask before deleting).
+    - `bv_lin` single pass (`MuladdParamClose.v`; the unused
+      `bv_lin_rw_in`/`rw_land_ones_in` deleted 2026-11-14, Emiel).
     - **`Contracts.erasure_norm`** (Emiel: "Shared tactic"): after
       `cbn [Erasure.inst_symprop]` the goal's `inst_eq` atoms still carry
       the erasure layer (`inst_eterm`/`nth_error`/`Ty_eq_dec` per variable
