@@ -1,6 +1,13 @@
 # PLAN-order-free-consume: `∗` order must not decide whether a consume succeeds
 
-Status: Phase 1 (T1) DONE GREEN 2026-11-14 (§8). Phase 2 (T2) implemented, with secLeak FIRST (§9); rebuild in progress.
+Status: Phase 1 (T1) DONE GREEN 2026-11-14, e7d92517 (§8). Phase 2 (T2, with 2b binding classes and 2c pin rule) DONE GREEN 2026-11-14, be2feac3 (§9).
+
+**HANDOFF (2026-11-14, after be2feac3).**
+- GREEN: all 40 SegSpec users (`make -j1 -k`, list in §9's last paragraph), RsaMontymul (540 s, 9.85 GB), RsaMontymulOuter (built by hand with coqc; it is NOT in `_CoqProject`). Every `Fail` control still fails.
+- Canonical order in force (GenSegment `Canon.fcls`): 0 secLeak (free) · 1 bare-var equation (free) or PIN · 2 chunks/or/match · 3 secLeak (bound) · 4 equation (bound, non-pin) · 5 other pure.
+- NEXT: Phase 3 (§4): archive and remove the obsolete ordering rules (cfgver-contracts "∗ ORDER MATTERS", core-solver's ordering paragraph, the `mmq_inv` comment) through skill-routing-maintenance; merge `clem_arrv_angelic` into `clem_arrv` (Emiel: "Merge in Phase 3"). Then mmoRec (PLAN-arrv-auto).
+- WAITING ON EMIEL: the go-ahead for Phase 3; whether to open a PLAN for the in-engine consume scheduler (§9 end, the real order-free fix); deleting the probes `Example/ZZCanon.v`, `Example/ZZCanonLint.v`, `Example/Rsa/ZZMmbP2.v` (asn_canon prototypes and the mmb post-order diagnosis; `Example/ZZBvCore.v` and `ZZBvRing.v` also reference Canon).
+- OPEN: the ≈11.5 GB SIGKILL source is unidentified (§9); a scratchpad watchdog (PID 1536583) was stopped at this handoff.
 Branch: `issue/arrv-auto`, as a side trip like PLAN-segspec. It blocks mmoRec (PLAN-arrv-auto, montymul outer loop).
 The Coq below is a SKETCH and has not been checked.
 
