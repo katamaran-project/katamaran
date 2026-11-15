@@ -1,10 +1,10 @@
 # PLAN-consume-scheduler: the engine, not the author, decides when a pure atom runs
 
 Status: DECIDED (2026-11-15, §7). GO for Phases 0–2 (light builds only); the full rebuild (Phase 3) still needs Emiel's OK.
-**HANDOFF (2026-11-15, after 884a5687).**
-- LANDED: this PLAN, drafted and decided (§7). No code changed yet.
+**HANDOFF (2026-11-15, after Phase 0).**
+- LANDED: this PLAN, drafted and decided (§7); Phase 0 probe + result (§8). No core code changed yet.
 - GREEN state inherited from PLAN-order-free-consume 6e072099: light check only (Verifier chain, SpecIris, MuladdParamClose, RsaSpikeArrv, RsaMemcpy). Everything else downstream of Verifier.v is STALE until Phase 3's full rebuild.
-- NEXT: Phase 0. Write probe `Example/Rsa/ZZSched.v` (hand-written assertions consumed in several orders, §4 Phase 0 cases) and record which orders fail or leave residuals TODAY. Then Phase 1 (consume scheduler + `refine_consume'`, with Q1(b) evar plumbing incl. Verifier.v `sexec_block` and VerifierRel `rconsume_at`), then Phase 2 (produce hoist). Light builds only. Load `rocq-implementation` before the first `.v` edit.
+- NEXT: Phase 1 (consume scheduler + `refine_consume'`, with Q1(b) evar plumbing incl. Verifier.v `sexec_block` and VerifierRel `rconsume_at`). Its unit check is §8's table: every "bad" row must equal its "good" row (raw size and residuals), N1/N2 still ERROR. Then Phase 2 (produce hoist). Light builds only. Load `rocq-implementation` before the first `.v` edit.
 - WAITING ON EMIEL: nothing until the end of Phase 2; then the OK for the Phase 3 full rebuild.
 - Still open from the old PLAN: the ≈11.5 GB SIGKILL source (old §9); raw `asn.chunk_angelic` in MuladdParamLoopD(0/Ang)/MuladdParamTail (not in scope).
 
@@ -147,3 +147,21 @@ Then `refine_consume` = `refine_consume'` with `ag = [ctx]`, `P = True`, plus fl
 - Q2, Q3, Q4, Q6: **the recommendations as written** (bare `term_var` ⇒ unpinned; `or` branches inherit the agenda; flush = rescan to a fixpoint, then insertion order; a `pattern_match` on an unpinned scrutinee still splits at once, documented).
 - Q5: **keep `asn_canon`.** Retiring it is a later, separately measured step.
 - **GO for Phases 0–2, light builds only.** Report before the Phase 3 full rebuild.
+
+## 8. Phase 0 result (2026-11-15)
+
+Probe `Example/Rsa/ZZSched.v` (untracked; needs only `Example/Prelude` + `Contracts`, compiles in seconds). Harness: `run (∀Σ ; produce H ; ∃Σe (angelic_ctx, as a block firing / call_contract) ; consume Q)`, measured raw and after `cfg_postprocess`. Columns: raw has-error, raw node count, raw residuals (`∃x` angelic binder, `=x` vareq, a formula kind = an `assertk` left in the VC), then postprocessed has-error and residuals.
+
+| case | bad order (raw) | good order (raw) | postprocessed |
+|---|---|---|---|
+| A `∃x. (x≠0 ∗ secLeak x) ∗ pc↦x` | 8; `relop`, `secLeak` left | 6; none | both clean |
+| B block, Σe=[c]: `secLeak c ∗ pc↦c` | 6; `secLeak` | 5; none | both clean |
+| C mmb-style `VY = y1++y2` before the 2 arrv's | 14; `propeq` | 13; none | both clean |
+| D `arrv (ln_back e c0) c0 ∗ c0 = 0`, heap with TWO "t" arrays | **19; angelic `∨` over both arrays**, `propeq` | 11; no branch | both clean |
+| E fetch shape, pc ↦ p+8 | 6; `secLeak` | 5; none | both clean |
+| F checked_mem_read shape `secLeak inv ∗ match_bool inv …` | 12 = the good order: the angelic match on `inv` asserts `secLeak inv` itself; its `ERROR` is the dead readonly branch | 12 | both clean |
+| N1/N2 control `∃x. pc↦x ∗ x≠v` (both orders) | ERROR | ERROR | ERROR |
+
+Reading. In isolation, NO bad order fails today: the deferred-too-late atoms become residuals over evars that `solve_evars` substitutes away in postprocessing, and in D the unpinned search costs an extra angelic branch per candidate chunk. That matches old §9: the mmb failure appeared only inside a large VC (wrong leaves, no error node) and the mmq problem was cost (≈11.5 GB). So the Phase 1 unit check is SHAPE, not pass/fail: with the scheduler every bad row must equal its good row (no evar residual, no extra branch), and N1/N2 must still ERROR.
+
+Negative controls for Phase 3 (unchanged from the old PLAN, 15 non-ZZ files with `Fail`): CountdownRec, MuladdParamLoop{D,G,I}, RsaCcopyGate, RsaCcopy, RsaMemcpy, RsaMemmove, RsaMemset, RsaMontymul, RsaSpikeArrv, RsaSpikeNest, RsaSpikeSb, RsaSpikeSub2, RsaSpikeSub. Baselines: old PLAN §9 post-2c numbers.
