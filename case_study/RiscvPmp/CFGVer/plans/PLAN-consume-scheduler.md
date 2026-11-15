@@ -1,7 +1,12 @@
 # PLAN-consume-scheduler: the engine, not the author, decides when a pure atom runs
 
 Status: DECIDED (2026-11-15, §7). GO for Phases 0–2 (light builds only); the full rebuild (Phase 3) still needs Emiel's OK.
-**HANDOFF UPDATE (2026-11-15, after (D) pins-first, commit b0e55f99). READ THIS FIRST.**
+**HANDOFF (2026-11-15 late, after Phase 3). READ THIS FIRST.**
+- Phase 3 DONE, GREEN: full `make -j1 TIMED=1 -k` of `_CoqProject` (nothing left in `make -n`) + `RsaMontymulOuter.v` by hand. Every `Fail` control still fails; sentinels at baseline. One fix: `PaddedLoopResult.v` (missed by old Phase 2's `asn_canon`, not a scheduler regression). Numbers in §9 "Phase 3 result".
+- NEXT: Phase 4 docs (§4), then mmoRec (PLAN-arrv-auto). Ask Emiel first: Phase 4 GO, and whether the ZZ probes (`Example/Rsa/ZZSched.v`, `Example/Muladd/ZZHoistD0.v`, `ZZHoistD0Dbg.v`) can now be deleted.
+- No background jobs running.
+
+**HANDOFF UPDATE (2026-11-15, after (D) pins-first, commit b0e55f99).** (superseded by the HANDOFF above)
 - LANDED (b0e55f99): (D) pins-first in Symbolic/Monads.v + `refine_pins_first` in Refinement/Monads.v (§9 "(D) pins-first"). (L): no rv_leaf arm (Emiel).
 - GREEN (built): theories/Symbolic/Monads.vo, theories/Refinement/Monads.vo; light chain Signature … Spec, Verifier, Tables, Contracts, GenContract, Example/Prelude.vo (make -j1, 3:50, 4.9 GB). Probe ZZSched.v: every §8 bad row = good row (D: 11 nodes, no ∨), N1/N2 ERROR.
 - STALE: everything else downstream of Monads.v (VerifierRel, Adequacy, GenSegment, all Examples/Results).
@@ -198,3 +203,10 @@ Negative controls for Phase 3 (unchanged from the old PLAN, 15 non-ZZ files with
 
 **The real `rv_leaf` mechanism** (`ZZHoistD0Dbg.v` prints the one failing leaf). The claim "rv_leaf destructs only variables with a secLeak fact" was WRONG: it destructs every RelVal. With the equation first, S2 eliminates `k := N − c`, so the fact becomes the hypothesis `secLeak (−c + N)` (c public), and the goal `secLeak N` reaches `rv_leaf`. `rv_leaf` proves a secLeak goal only by `assumption`/syntactic equality and never unfolds `secLeak` (`projLeft = projRight`) for `bv_lin`. Checked interactively: on the exact leaf, `Fail solve [rv_leaf]`, while `unfold secLeak in *; cbn -[bv.add bv.mul bv.of_N] in *; bv_lin` closes it. Corrected in core-solver (S2) and old PLAN §9.
 
+
+**Phase 3 result (2026-11-15 late): full rebuild GREEN.** `make -f Makefile.coq -j1 TIMED=1 -k` over all of `_CoqProject` (two passes, below), then `RsaMontymulOuter.v` by `coqc` (not in `_CoqProject`; `make` on its `.vo` is a silent no-op, since make knows no dependencies for it). Watchdog: 1.5× user CPU against post-T1 per-file times overlaid with the post-2c SegSpec-user times.
+- **Negative controls:** all 15 files with `Fail` built (CountdownRec, MuladdParamLoop{D,G,I}, RsaCcopyGate, RsaCcopy, RsaMem{cpy,move,set}, RsaMontymul, RsaSpike{Arrv,Nest,Sb,Sub,Sub2}); no "has not failed". No control became provable.
+- **Sentinels (user s, baseline in brackets):** MuladdParamLoopI 40.0 [38.4], CheckScalarParamLoop2 12.2 [12.1], Cmovznz4 15.5 [15.4], RsaCcopy 51.3 [50.6], RsaMontymul 550.6 / 10.85 GB [540–564; peak RSS 9.85–11.17 GB across past runs], MuladdParamVC 290.9 [279.7], MuladdParamTailVC 129.7 [127.5], RsaMontymulOuter 81.1 [77.5–83] (`solve_mb_vc` 45.3 [46.2]). Every Result file 0.95–1.03×. Peak RSS within ±5% everywhere.
+- **Real cost increases:** VerifierRel 122.8 [97.9] (1.25×, the `rconsume_at` evs plumbing), GenSegment 13.8 [11.3]. Both under the cutoff.
+- **Contention, not regressions:** pass 1's watchdog killed `Validity.v` at 23 s user [12.3]; it is library loading plus trivial proofs, and re-timed at 12.1 in pass 2. SolverLin 19.1 [7.1], Countdown 19.1 [7.6], MuladdParamClose 13.0 [7.0] showed the same ≈ +11 s in the same stretch of pass 1. Their neighbours MvSwap/Jumps were at 1.0×, so it was transient contention (the old PLAN §9 saw the same). They built green and were not re-timed.
+- **One failure, fixed:** `Example/PaddedLoopResult.v:140` `iFrame: cannot frame` in ImplPre. Cause: old Phase 2 (`asn_canon` in `gen_seg_contract_at`, be2feac3) changed `plLink`'s precondition, but that phase rebuilt only the 40 SegSpec users and this file was not among them (last built post-T1). Fix mirrors `CountdownRecResult.v:165`: `cbn -[bv.of_N asn_canon]. rewrite asn_canon_interp. cbn -[bv.of_N].` Proof script only; the statement is unchanged. Now 20.6 s [20.55]. This is the "also checks PLAN-order-free-consume Phase 3" item, and it caught exactly this.

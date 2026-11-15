@@ -135,7 +135,9 @@ Proof.
     iPoseProof (gen_implpre [(X1, Known (bv.of_N 2)); (X4, Secret)]
                   _ HpubReg ltac:(apply Prelude.nodup_fixed; reflexivity)
                   HInitReg1 HInitReg2 with "Hregs") as "Hpre".
-    cbn -[bv.of_N].
+    (* the contract's pre is canonicalised (GenSegment §2b): read it back in
+       written order before matching its shape *)
+    cbn -[bv.of_N asn_canon]. rewrite asn_canon_interp. cbn -[bv.of_N].
     iDestruct "Hpre" as "(HX1 & HX4 & _)".
     iFrame "Hpriv Hinv HX1 HX4".
     repeat iSplit; try done; iPureIntro.
