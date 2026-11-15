@@ -1824,15 +1824,20 @@ Section CFGVerificationDerived.
        so it instantiates the whole of `blk_ctx b` angelically exactly as
        before; a loop's SELF-CALL (sexec_cfg_addr's head step) supplies the
        caller's own fixed parameters.  For a block with `blk_entry = [ctx]`
-       (every selfBlk) the evars are `env.cat fx []`, i.e. `fx`. *)
-    Definition sexec_block_at (b : BlkAnnot) :
-      ⊢ Sub (blk_fixed b) -> STerm ty_xlenbits -> SHeapSpec (STerm ty_xlenbits) :=
-      fun w fx apc =>
+       (every selfBlk) the evars are `env.cat fx []`, i.e. `fx`.
+       `evs`: the caller's evars among `fx` (PLAN-consume-scheduler Q1(b)),
+       which the consume's scheduler may wait on together with `ent`'s;
+       `nil` for a self-call, whose `fx` are the caller's own terms. *)
+    Definition sexec_block_at (b : BlkAnnot) {w : World} (evs : SHeapSpec.EvList w) :
+      Sub (blk_fixed b) w -> STerm ty_xlenbits w -> SHeapSpec (STerm ty_xlenbits) w :=
+      fun fx apc =>
         ⟨ θ1 ⟩ ent <- lift_purespec (SPureSpec.angelic_ctx id (blk_entry b)) ;;
         let evars : Sub (blk_ctx b) _ :=
           env.cat (persist (A := Sub (blk_fixed b)) fx θ1) ent in
         let apc1 := persist__term apc θ1 in
-        ⟨ θ2 ⟩ _ <- consume (extend_to_minimal_pre (cfg_precondition (blk_contract b))) evars.["a"∷ty_xlenbits ↦ apc1] ;;
+        ⟨ θ2 ⟩ _ <- SHeapSpec.consume_ev (extend_to_minimal_pre (cfg_precondition (blk_contract b)))
+                      (SHeapSpec.persist_evs evs θ1 ++ SHeapSpec.evs_of_env ent)
+                      evars.["a"∷ty_xlenbits ↦ apc1] ;;
         let evars2 := persist (A := Sub (blk_ctx b)) evars θ2 in
         let apc2 := persist__term apc1 θ2 in
         (* RESUME AT THE CONTRACT'S EXIT (PLAN-exit-targets.md): the exit
@@ -1849,7 +1854,7 @@ Section CFGVerificationDerived.
       ⊢ STerm ty_xlenbits -> SHeapSpec (STerm ty_xlenbits) :=
       fun w apc =>
         ⟨ θ0 ⟩ fx <- lift_purespec (SPureSpec.angelic_ctx id (blk_fixed b)) ;;
-        sexec_block_at b fx (persist__term apc θ0).
+        sexec_block_at b (SHeapSpec.evs_of_env fx) fx (persist__term apc θ0).
 
     (* The block step behind its containment check: the block's code must BE
        this program's code at apc (blk_code_in, PLAN-valid-blk-annot.md §1c),
@@ -2005,7 +2010,7 @@ Section CFGVerificationDerived.
             else
             match (if andb (negb first) (is_head tbl apc) then self else None) with
             | Some sc =>
-                ⟨ θb ⟩ apc' <- sexec_block_at (sc_blk sc)
+                ⟨ θb ⟩ apc' <- sexec_block_at (sc_blk sc) nil
                                  (subst (sc_fix sc) trans) apc ;;
                 ⟨ θn ⟩ np'  <- demonic (Some "np") _ ;;
                 sexec_cfg_addr n' self false
@@ -2221,14 +2226,14 @@ Section CFGVerificationDerived.
       apply Hrec.
     Qed.
 
-    Lemma cext_sexec_block_at (b : BlkAnnot) {w : World} (fx : Sub (blk_fixed b) w)
-        (apc : Term (wctx w) ty_xlenbits) :
-      CExt (sexec_block_at b fx apc).
+    Lemma cext_sexec_block_at (b : BlkAnnot) {w : World} (evs : SHeapSpec.EvList w)
+        (fx : Sub (blk_fixed b) w) (apc : Term (wctx w) ty_xlenbits) :
+      CExt (sexec_block_at b evs fx apc).
     Proof.
       unfold sexec_block_at.
       apply cext_bind; [apply cext_lift_purespec, SPureSpec.pext_angelic_ctx|].
       intros w1 th1 ent.
-      apply cext_bind; [apply cext_consume|]. intros w2 th2 _.
+      apply cext_bind; [apply cext_consume_ev|]. intros w2 th2 _.
       apply cext_bind; [apply cext_produce|]. intros w3 th3 _.
       apply cext_pure.
     Qed.

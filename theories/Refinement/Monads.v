@@ -910,6 +910,27 @@ Module Type RefinementMonadsOn
       RefineCompat (RVal σ -> RPureSpec (RMatchResult pat)) (CPureSpec.demonic_pattern_match pat) w (SPureSpec.demonic_pattern_match n pat (w := w)) emp :=
       MkRefineCompat (refine_demonic_pattern_match _ _).
 
+    (* Produce's concrete pattern match blocks on a branch-disagreeing
+       scrutinee (CPureSpec.demonic_pattern_match_blk); it is weaker than
+       the failing one, so the same symbolic match refines it. *)
+    Lemma refine_demonic_pattern_match_blk {N : Set} (n : N -> LVar)
+      {σ} (pat : Pattern (N:=N) σ) {w} :
+      ⊢ ℛ⟦RVal σ -> RPureSpec (RMatchResult pat)⟧
+        (CPureSpec.demonic_pattern_match_blk pat)
+        (SPureSpec.demonic_pattern_match n pat (w := w)).
+    Proof.
+      iIntros (v t) "#Hv".
+      iApply (refine_purespec_mono (c := CPureSpec.demonic_pattern_match pat v)
+                (fun Φ H => @CPureSpec.demonic_pattern_match_blk_entails _ _ pat v Φ H)).
+      now iApply refine_demonic_pattern_match.
+    Qed.
+    #[global] Arguments refine_demonic_pattern_match_blk {N} n {σ} pat {w}.
+
+    #[export] Instance refine_compat_demonic_pattern_match_blk {N : Set} (n : N -> LVar)
+      {σ} (pat : Pattern (N:=N) σ) {w} :
+      RefineCompat (RVal σ -> RPureSpec (RMatchResult pat)) (CPureSpec.demonic_pattern_match_blk pat) w (SPureSpec.demonic_pattern_match n pat (w := w)) emp :=
+      MkRefineCompat (refine_demonic_pattern_match_blk _ _).
+
     (* Lemma refine_new_pattern_match_regular {N : Set} n σ (pat : Pattern (N:=N) σ) {w} : *)
     (*   ⊢ ℛ⟦RVal σ -> RPureSpec (RMatchResult pat)⟧ *)
     (*     (CPureSpec.new_pattern_match pat) *)
@@ -1782,9 +1803,11 @@ Module Type RefinementMonadsOn
       RefineCompat (RChunk -> RHeapSpec RUnit) CHeapSpec.consume_chunk w (SHeapSpec.consume_chunk_angelic (w := w)) _ :=
       MkRefineCompat HeapSpec.refine_consume_chunk_angelic.
 
-    Lemma refine_produce {Σ} (asn : Assertion Σ) :
+    (* The raw (unhoisted) symbolic produce refines the concrete produce of
+       the SAME assertion; `refine_produce` below adds the secLeak hoist. *)
+    Lemma refine_produce_raw {Σ} (asn : Assertion Σ) :
       ∀ w, ⊢ ℛ⟦RInst (Sub Σ) (Valuation Σ) -> RHeapSpec RUnit⟧
-               (CHeapSpec.produce asn) (SHeapSpec.produce (w := w) asn).
+               (CHeapSpec.produce asn) (SHeapSpec.produce_raw (w := w) asn).
     Proof.
       induction asn; cbn - [RSat]; iIntros (w δ sδ) "#rδ"; rsolve.
       - destruct a as [pc sub].
@@ -1797,29 +1820,405 @@ Module Type RefinementMonadsOn
       - now iApply IHasn1.
       - now iApply IHasn2.
       - iApply IHasn; rsolve.
+    Qed.
+
+    (* ------------------------------------------------------------------ *)
+    (* CONSUME WITH AN AGENDA (PLAN-consume-scheduler).  The concrete      *)
+    (* side is the plain angelic `CHeapSpec.consume`; the symbolic agenda   *)
+    (* `ag` is related entry by entry (`agrel`) to a context of concrete    *)
+    (* propositions `cag` that the continuation must still establish        *)
+    (* (`ctx_and cag`).  Deferring, reordering or flushing a formula only   *)
+    (* moves a conjunct between `cag` and the consume, so every scheduling  *)
+    (* choice is sound.                                                     *)
+    (* ------------------------------------------------------------------ *)
+    Fixpoint ctx_and (cag : Ctx Prop) : Prop :=
+      match cag with ctx.nil => True | ctx.snoc cag C => ctx_and cag /\ C end.
+    Fixpoint agrel {w : World} (cag : Ctx Prop) (ag : PathCondition w) : Pred w :=
+      match cag , ag with
+      | ctx.nil , ctx.nil => True%I
+      | ctx.snoc cag C , ctx.snoc ag F => (agrel cag ag ∗ ℛ⟦RFormula⟧ C F)%I
+      | _ , _ => False%I
+      end.
+    Definition RAgOut : Rel SHeapSpec.AgOut (Ctx Prop) := MkRel (fun cag w r => agrel cag (snd r)).
+    Definition RRescanOut : Rel SHeapSpec.RescanOut (Ctx Prop) := MkRel (fun cag w r => agrel cag (snd (snd r))).
+    Lemma refine_prop_weaken {w : World} (P Q : Prop) (S : SymProp w) :
+      (P -> Q) -> ℛ⟦ℙ⟧ P S ⊢ ℛ⟦ℙ⟧ Q S.
+    Proof. iIntros (HPQ) "H HS". iDestruct ("H" with "HS") as "%HP". iPureIntro. auto. Qed.
+    Arguments refine_prop_weaken {w} P {Q S} _.
+    Lemma agrel_persist {w1 w2 : World} (θ : Acc w1 w2) cag (ag : PathCondition w1) :
+      forgetting θ (agrel cag ag) ⊢ agrel cag (persist ag θ).
+    Proof.
+      revert cag; induction ag as [|ag IH F]; intros [|cag C]; rewrite persist_subst; cbn.
+      - now iIntros "_".
+      - rewrite forgetting_pure. now iIntros "%".
+      - rewrite forgetting_pure. now iIntros "%".
+      - rewrite forgetting_sep. iIntros "[H1 H2]". iSplitL "H1".
+        + rewrite <- persist_subst. now iApply IH.
+        + rewrite <- persist_subst. now iApply refine_formula_persist.
+    Qed.
+    Lemma refine_heapspec_weaken {w : World} `{RA : Rel SA CA} (P : Prop)
+      (cm : CHeapSpec CA) (sm : SHeapSpec SA w) cΦ sΦ h sh :
+      (cm cΦ h -> P) ->
+      ℛ⟦RHeapSpec RA⟧ cm sm ⊢ ℛ⟦□ᵣ(RA -> RHeap -> ℙ)⟧ cΦ sΦ -∗ ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ P (sm sΦ sh).
+    Proof. iIntros (HP) "Hm HΦ Hh". iApply refine_prop_weaken; [exact HP|]. iApply ("Hm" with "HΦ Hh"). Qed.
+    Lemma refine_cont_pure_weaken {w : World} `{RA : Rel SA CA} (P : Prop)
+      cΦ sΦ (ca : CA) (sa : SA w) h sh :
+      (cΦ ca h -> P) ->
+      ℛ⟦□ᵣ(RA -> RHeap -> ℙ)⟧ cΦ sΦ ⊢ ℛ⟦RA⟧ ca sa -∗ ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ P (SHeapSpec.pure sa sΦ sh).
+    Proof.
+      iIntros (HP) "HΦ Ha Hh".
+      iApply (@refine_heapspec_weaken w SA CA RA P (CHeapSpec.pure ca) with "[Ha] HΦ Hh"); [exact HP|].
+      now iApply HeapSpec.refine_pure.
+    Qed.
+    Arguments refine_cont_pure_weaken {w SA CA RA} P {cΦ sΦ} ca {sa h sh} _.
+
+    (* ------------------------------------------------------------------ *)
+    (* SECLEAK HOIST (PLAN-consume-scheduler Phase 2).  `SHeapSpec.produce` *)
+    (* produces `asn_hoist asn`, which moves every `formula_secLeak` to the *)
+    (* front of its sep-spine and out of `exist` binders it does not        *)
+    (* mention.  Soundness is one concrete lemma, `produce_hoist`:          *)
+    (* producing the hoisted assertion implies producing the original, so  *)
+    (* the symbolic side may produce the hoisted one.  The pm case of       *)
+    (* `produce_commute` relies on a mismatching pattern match BLOCKING in  *)
+    (* the concrete produce (`demonic_pattern_match_blk`).                  *)
+    (* ------------------------------------------------------------------ *)
+    Fixpoint all_instprop {Σ} (l : list (Formula Σ)) (ι : Valuation Σ) : Prop :=
+      match l with nil => True | cons F l => instprop F ι /\ all_instprop l ι end.
+
+    Lemma all_instprop_app {Σ} (l1 l2 : list (Formula Σ)) ι :
+      all_instprop (List.app l1 l2) ι <-> all_instprop l1 ι /\ all_instprop l2 ι.
+    Proof. induction l1; cbn; intuition. Qed.
+
+    Lemma produce_prepend {Σ} (l : list (Formula Σ)) (r : Assertion Σ) ι Φ h :
+      CHeapSpec.produce (SHeapSpec.asn_prepend l r) ι Φ h <->
+      (all_instprop l ι -> CHeapSpec.produce r ι Φ h).
+    Proof.
+      revert h. induction l as [|F l IH]; intros h; cbn.
+      - intuition.
+      - unfold CHeapSpec.bind, CHeapSpec.assume_formula, CHeapSpec.lift_purespec,
+          CPureSpec.assume_formula. cbn.
+        unfold CPureSpec.assume_pathcondition.
+        change (List.fold_right _ r l) with (SHeapSpec.asn_prepend l r).
+        rewrite IH. intuition.
+    Qed.
+
+    (* A hypothesis `S` can be pushed into the continuation of a produce. *)
+    Lemma produce_commute {Σ} (a : Assertion Σ) (S : Prop) :
+      forall ι K h, (S -> CHeapSpec.produce a ι K h) ->
+                    CHeapSpec.produce a ι (fun x h' => forall _ : S, K x h') h.
+    Proof.
+      induction a; intros ι K h HS; cbn in *.
+      all: unfold CHeapSpec.bind, CHeapSpec.assume_formula, CHeapSpec.lift_purespec,
+             CHeapSpec.produce_chunk, CHeapSpec.demonic_binary, CHeapSpec.demonic,
+             CHeapSpec.debug, CHeapSpec.pure in *; cbn in *.
+      all: unfold CPureSpec.assume_formula, CPureSpec.assume_pathcondition,
+             CPureSpec.produce_chunk, CPureSpec.pure, CPureSpec.demonic,
+             CPureSpec.demonic_pattern_match_blk, CPureSpec.block, CPureSpec.bind in *; cbn in *.
+      - tauto.
+      - exact HS.
+      - exact HS.
+      - destruct pattern_match_relval as [[pc δpc]|]; cbn in *.
+        + apply H. exact HS.
+        + exact I.
+      - apply IHa1 in HS.
+        eapply CHeapSpec.mon_produce; [|exact HS].
+        intros ? ? -> h' H'. apply IHa2. exact H'.
+      - split; [apply IHa1|apply IHa2]; tauto.
+      - intros v. apply IHa. intros s. exact (HS s v).
+      - exact HS.
+    Qed.
+
+    Lemma lift_zero_sound {Σ b} (l : list (Formula (Σ ▻ b))) (ι : Valuation Σ) v :
+      all_instprop l (env.snoc ι b v) ->
+      all_instprop (fst (SHeapSpec.lift_zero l)) ι /\
+      all_instprop (snd (SHeapSpec.lift_zero l)) (env.snoc ι b v).
+    Proof.
+      induction l as [|F l IH]; cbn; [easy|].
+      destruct SHeapSpec.lift_zero as [o i]; cbn in *.
+      intros [HF Hl]. specialize (IH Hl) as [Ho Hi].
+      destruct (occurs_check ctx.in_zero F) as [F'|] eqn:Hoc; cbn; [|easy].
+      pose proof (occurs_check_sound ctx.in_zero F) as HH.
+      unfold OccursCheckSoundPoint in HH. rewrite Hoc in HH.
+      inversion HH as [? Heq|]; subst F.
+      split; [|easy]. split; [|easy].
+      rewrite instprop_subst in HF. rewrite inst_sub_shift in HF. exact HF.
+    Qed.
+
+    Lemma produce_pull {Σ} (a : Assertion Σ) :
+      forall ι Φ h,
+        (all_instprop (fst (SHeapSpec.asn_pull a)) ι ->
+         CHeapSpec.produce (snd (SHeapSpec.asn_pull a)) ι Φ h) ->
+        CHeapSpec.produce a ι Φ h.
+    Proof.
+      induction a; intros ι Φ h HP.
+      - destruct fml; cbn in *; try (apply HP; exact I).
+        unfold CHeapSpec.assume_formula, CHeapSpec.lift_purespec,
+          CPureSpec.assume_formula, CPureSpec.assume_pathcondition in *; cbn in *.
+        intros Ht. exact (HP (conj Ht I) I).
+      - apply HP; exact I.
+      - apply HP; exact I.
+      - cbn in *. unfold CHeapSpec.bind, CHeapSpec.lift_purespec, CPureSpec.bind in *.
+        revert HP. rewrite !CPureSpec.wp_demonic_pattern_match_blk. rewrite !option.wlp_match.
+        intros HP. specialize (HP I).
+        destruct (pattern_match_relval pat (inst s ι)) as [[pc δpc]|]; [|easy].
+        apply H.
+        destruct (SHeapSpec.asn_pull (rhs pc)) as [l r] eqn:E. cbn.
+        rewrite produce_prepend in HP. exact HP.
+      - cbn in *. destruct (SHeapSpec.asn_pull a1) as [l1 r1] eqn:E1.
+        destruct (SHeapSpec.asn_pull a2) as [l2 r2] eqn:E2. cbn in *.
+        unfold CHeapSpec.bind in *.
+        apply IHa1. intros L1.
+        eapply CHeapSpec.mon_produce.
+        2: { apply (@produce_commute _ r1 (all_instprop l2 ι)). intros L2.
+             apply HP. apply all_instprop_app. auto. }
+        intros ? ? -> h' H'. apply IHa2. exact H'.
+      - cbn in *. unfold CHeapSpec.demonic_binary, CPureSpec.demonic_binary in *.
+        specialize (HP I).
+        destruct (SHeapSpec.asn_pull a1) as [l1 r1] eqn:E1.
+        destruct (SHeapSpec.asn_pull a2) as [l2 r2] eqn:E2. cbn in *.
+        rewrite !produce_prepend in HP.
+        destruct HP as [H1 H2]. split; [apply IHa1|apply IHa2]; assumption.
+      - cbn in *. destruct (SHeapSpec.asn_pull a) as [l r] eqn:E.
+        destruct (SHeapSpec.lift_zero l) as [o i] eqn:Ez. cbn in *.
+        unfold CHeapSpec.bind, CHeapSpec.lift_purespec, CHeapSpec.demonic,
+          CPureSpec.demonic in *; cbn in *.
+        intros v. apply IHa. intros Hl.
+        pose proof (lift_zero_sound l ι v Hl) as Hz. rewrite Ez in Hz.
+        destruct Hz as [Ho Hi].
+        specialize (HP Ho v). cbn in HP.
+        rewrite produce_prepend in HP. exact (HP Hi).
+      - apply HP; exact I.
+    Qed.
+
+    Lemma produce_hoist {Σ} (a : Assertion Σ) ι Φ h :
+      CHeapSpec.produce (SHeapSpec.asn_hoist a) ι Φ h -> CHeapSpec.produce a ι Φ h.
+    Proof.
+      unfold SHeapSpec.asn_hoist. intros H. apply produce_pull.
+      destruct SHeapSpec.asn_pull as [l r]. cbn.
+      now apply produce_prepend.
+    Qed.
+
+    Lemma refine_produce {Σ} (asn : Assertion Σ) :
+      ∀ w, ⊢ ℛ⟦RInst (Sub Σ) (Valuation Σ) -> RHeapSpec RUnit⟧
+               (CHeapSpec.produce asn) (SHeapSpec.produce (w := w) asn).
+    Proof.
+      iIntros (w δ sδ) "#rδ %cΦ %sΦ rΦ %ch %sh rh".
+      iApply (refine_prop_weaken (CHeapSpec.produce (SHeapSpec.asn_hoist asn) δ cΦ ch)).
+      { apply produce_hoist. }
+      unfold SHeapSpec.produce.
+      iApply (refine_produce_raw (SHeapSpec.asn_hoist asn) w with "rδ rΦ rh").
     Qed.
 
     #[export] Instance refine_compat_heapspec_produce {Σ} (asn : Assertion Σ) {w} :
       RefineCompat (RNEnv LVar Σ -> RHeapSpec RUnit) (CHeapSpec.produce asn) w (SHeapSpec.produce asn (w := w)) _ :=
       MkRefineCompat (HeapSpec.refine_produce asn w).
-
-    Lemma refine_consume {Σ} (asn : Assertion Σ) :
-      ∀ w, ⊢ ℛ⟦RInst (Sub Σ) (Valuation Σ) -> RHeapSpec RUnit⟧
-               (CHeapSpec.consume asn) (SHeapSpec.consume asn (w := w) ).
+    Lemma refine_rescan_pass {w : World} (ag : PathCondition w) :
+      ∀ (evs : SHeapSpec.EvList w) cag (K : SCHeap -> Prop) sΦ h sh,
+        agrel cag ag ⊢ ℛ⟦□ᵣ(RRescanOut -> RHeap -> ℙ)⟧ (fun cag' h' => ctx_and cag' /\ K h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ (ctx_and cag /\ K h) (SHeapSpec.rescan_pass evs ag sΦ sh).
     Proof.
-      induction asn; cbn - [RSat]; iIntros (w δ sδ) "#rδ"; rsolve.
-      - iApply PureSpec.refine_angelic_pattern_match; rsolve.
-      - destruct a as [pc sub].
-        destruct ta as [spc ssub].
-        iRename select (ℛ⟦RMatchResult pat⟧ (existT pc sub) (existT spc ssub)) into "Hmr".
-        iDestruct "Hmr" as "(%e & Hmr)"; subst; cbn -[RSat].
-        iApply H; rsolve.
-      - now iApply IHasn1.
-      - iApply IHasn2; rsolve.
-      - now iApply IHasn1.
-      - now iApply IHasn2.
-      - iApply IHasn; rsolve.
+      induction ag as [|ag IH F]; intros evs [|cag C] K sΦ h sh; cbn [agrel SHeapSpec.rescan_pass].
+      - iIntros "_ HΦ Hh".
+        iApply (refine_cont_pure_weaken (RA := RRescanOut) _ [ctx] with "HΦ [] Hh"); [auto|]. now cbn.
+      - iIntros "[]".
+      - iIntros "[]".
+      - iIntros "[Hag HC] HΦ Hh". unfold SHeapSpec.bind.
+        iApply (refine_prop_weaken (ctx_and cag /\ (C /\ K h))); [cbn; tauto|].
+        iApply (IH _ _ (fun h => C /\ K h) with "Hag [HC HΦ] Hh").
+        iIntros (w1 θ1) "!>".
+        iIntros (cag1 [p [evs1 ag1]]) "Hag1 %h1 %sh1 Hh1". cbn [RSat RRescanOut snd].
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iPoseProof (refine_formula_persist with "HC") as "HC".
+        destruct SHeapSpec.ready.
+        + iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula C) _
+                    (fun _ h2 => ctx_and cag1 /\ K h2) with "[HC] [Hag1 HΦ] Hh1").
+          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          { now iApply HeapSpec.refine_assert_formula. }
+          iIntros (w2 θ2) "!> %u %su _ %h2 %sh2 Hh2".
+          iPoseProof (refine_four with "HΦ") as "HΦ".
+          iApply (refine_cont_pure_weaken (RA := RRescanOut) _ cag1 with "HΦ [Hag1] Hh2"); [auto|].
+          cbn. now iApply agrel_persist.
+        + iApply (refine_cont_pure_weaken (RA := RRescanOut) _ (cag1 ▻ C) with "HΦ [Hag1 HC] Hh1"); [cbn; tauto|].
+          cbn. iFrame.
     Qed.
+    Lemma refine_rescan_fuel (n : nat) :
+      ∀ {w : World} (evs : SHeapSpec.EvList w) (ag : PathCondition w) cag (K : SCHeap -> Prop) sΦ h sh,
+        agrel cag ag ⊢ ℛ⟦□ᵣ(RAgOut -> RHeap -> ℙ)⟧ (fun cag' h' => ctx_and cag' /\ K h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ (ctx_and cag /\ K h) (SHeapSpec.rescan_fuel n evs ag sΦ sh).
+    Proof.
+      induction n as [|n IH]; intros w evs ag cag K sΦ h sh; cbn [SHeapSpec.rescan_fuel].
+      - iIntros "Hag HΦ Hh".
+        iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag with "HΦ [Hag] Hh"); [auto|]. now cbn.
+      - iIntros "Hag HΦ Hh". unfold SHeapSpec.bind.
+        iApply (refine_rescan_pass with "Hag [HΦ] Hh").
+        iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
+        destruct r as [p [evs1 ag1]]. cbn [RSat RRescanOut snd].
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        destruct p.
+        + iApply (IH with "Hag1 HΦ Hh1").
+        + iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag1 with "HΦ [Hag1] Hh1"); [auto|]. now cbn.
+    Qed.
+    Lemma refine_rescan {w : World} (evs : SHeapSpec.EvList w) (ag : PathCondition w) cag (K : SCHeap -> Prop) sΦ h sh :
+        agrel cag ag ⊢ ℛ⟦□ᵣ(RAgOut -> RHeap -> ℙ)⟧ (fun cag' h' => ctx_and cag' /\ K h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ (ctx_and cag /\ K h) (SHeapSpec.rescan evs ag sΦ sh).
+    Proof. apply refine_rescan_fuel. Qed.
+    Lemma refine_assert_all {w : World} (ag : PathCondition w) :
+      ∀ cag (K : SCHeap -> Prop) sΦ h sh,
+        agrel cag ag ⊢ ℛ⟦□ᵣ(RUnit -> RHeap -> ℙ)⟧ (fun _ h' => K h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ (ctx_and cag /\ K h) (SHeapSpec.assert_all ag sΦ sh).
+    Proof.
+      induction ag as [|ag IH F]; intros [|cag C] K sΦ h sh; cbn [agrel SHeapSpec.assert_all].
+      - iIntros "_ HΦ Hh".
+        iApply (refine_cont_pure_weaken (RA := RUnit) _ tt with "HΦ [] Hh"); [cbn; auto|]. now cbn.
+      - iIntros "[]".
+      - iIntros "[]".
+      - iIntros "[Hag HC] HΦ Hh". unfold SHeapSpec.bind.
+        iApply (refine_prop_weaken (ctx_and cag /\ (C /\ K h))); [cbn; tauto|].
+        iApply (IH _ (fun h => C /\ K h) with "Hag [HC HΦ] Hh").
+        iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1".
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iPoseProof (refine_formula_persist with "HC") as "HC".
+        iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula C) _
+                  (fun _ h2 => K h2) with "[HC] HΦ Hh1").
+        { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+        now iApply HeapSpec.refine_assert_formula.
+    Qed.
+    Lemma refine_flush {w : World} (evs : SHeapSpec.EvList w) (ag : PathCondition w) cag (K : SCHeap -> Prop) sΦ h sh :
+        agrel cag ag ⊢ ℛ⟦□ᵣ(RUnit -> RHeap -> ℙ)⟧ (fun _ h' => K h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ (ctx_and cag /\ K h) (SHeapSpec.flush evs ag sΦ sh).
+    Proof.
+      iIntros "Hag HΦ Hh". unfold SHeapSpec.flush, SHeapSpec.bind.
+      iApply (refine_rescan with "Hag [HΦ] Hh").
+      iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
+      destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
+      iPoseProof (refine_four with "HΦ") as "HΦ".
+      iApply (refine_assert_all with "Hag1 HΦ Hh1").
+    Qed.
+    Lemma refine_consume' {Σ} (asn : Assertion Σ) :
+      ∀ {w : World} (ι : Valuation Σ) (ζ : Sub Σ w) (evs : SHeapSpec.EvList w) (ag : PathCondition w)
+        cag (cΦ : unit -> SCHeap -> Prop) sΦ h sh,
+        ℛ⟦RInst (Sub Σ) (Valuation Σ)⟧ ι ζ ⊢ agrel cag ag -∗
+        ℛ⟦□ᵣ(RAgOut -> RHeap -> ℙ)⟧ (fun cag' h' => ctx_and cag' /\ cΦ tt h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗
+        ℛ⟦ℙ⟧ (ctx_and cag /\ CHeapSpec.consume asn ι cΦ h) (SHeapSpec.consume' asn ζ evs ag sΦ sh).
+    Proof.
+      induction asn; intros w ι ζ evs ag cag cΦ sΦ h sh; cbn [SHeapSpec.consume' CHeapSpec.consume].
+      all: iIntros "#Hι Hag HΦ Hh".
+      - (* formula *)
+        destruct SHeapSpec.ready.
+        + unfold SHeapSpec.bind.
+          iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula (instprop fml ι)) _
+                    (fun _ h1 => ctx_and cag /\ cΦ tt h1) with "[] [Hag HΦ] Hh").
+          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          { iApply HeapSpec.refine_assert_formula. now iApply refine_instprop_subst. }
+          iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1".
+          iPoseProof (refine_four with "HΦ") as "HΦ".
+          destruct SHeapSpec.is_pin.
+          * iApply (@refine_rescan _ _ _ _ (cΦ tt) with "[Hag] HΦ Hh1"). now iApply agrel_persist.
+          * iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag with "HΦ [Hag] Hh1"); [auto|].
+            cbn. now iApply agrel_persist.
+        + iApply (refine_cont_pure_weaken (RA := RAgOut) _ (cag ▻ instprop fml ι) with "HΦ [Hag] Hh").
+          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          cbn. iFrame. now iApply refine_instprop_subst.
+      - (* chunk *)
+        unfold SHeapSpec.bind.
+        iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.consume_chunk (inst c ι)) _
+                  (fun u h1 => ctx_and cag /\ cΦ u h1) with "[] [Hag HΦ] Hh").
+        { apply CHeapSpec.consume_chunk_and_l. }
+        { iApply HeapSpec.refine_consume_chunk_angelic. rsolve. }
+        iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1". destruct u.
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iApply (@refine_rescan _ _ _ _ (cΦ tt) with "[Hag] HΦ Hh1"). now iApply agrel_persist.
+      - (* chunk_angelic *)
+        unfold SHeapSpec.bind.
+        iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.consume_chunk (inst c ι)) _
+                  (fun u h1 => ctx_and cag /\ cΦ u h1) with "[] [Hag HΦ] Hh").
+        { apply CHeapSpec.consume_chunk_and_l. }
+        { iApply HeapSpec.refine_consume_chunk_angelic. rsolve. }
+        iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1". destruct u.
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iApply (@refine_rescan _ _ _ _ (cΦ tt) with "[Hag] HΦ Hh1"). now iApply agrel_persist.
+      - (* pattern_match *)
+        unfold SHeapSpec.bind.
+        match goal with |- context[CPureSpec.angelic_pattern_match pat ?v] => set (cv := v) end.
+        iApply (@refine_heapspec_weaken _ _ _ (RMatchResult pat) _
+                  (CHeapSpec.lift_purespec (CPureSpec.angelic_pattern_match pat cv)) _
+                  (fun '(existT pc δpc) h1 => ctx_and cag /\ CHeapSpec.consume (rhs pc) (ι ►► δpc) cΦ h1)
+                  with "[] [Hag HΦ] Hh").
+        { unfold CHeapSpec.bind, CHeapSpec.lift_purespec. rewrite !CPureSpec.wp_angelic_pattern_match.
+          destruct (pattern_match_relval pat cv) as [[pc δpc]|];
+            [rewrite !option.wp_some | rewrite !option.wp_none]; cbn; tauto. }
+        { iApply HeapSpec.refine_lift_purespec. iApply PureSpec.refine_angelic_pattern_match; subst cv; rsolve. }
+        iIntros (w1 θ1) "!> %mr %smr Hmr %h1 %sh1 Hh1".
+        destruct mr as [pc δpc], smr as [spc sδpc].
+        iDestruct "Hmr" as "(%e & #Hmr)"; subst; cbn [eq_rect].
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iApply (@refine_rescan _ _ _ _ (fun h => CHeapSpec.consume (rhs pc) (ι ►► δpc) cΦ h) with "[Hag] [HΦ] Hh1").
+        { now iApply agrel_persist. }
+        iIntros (w2 θ2) "!> %cag2 %r Hag2 %h2 %sh2 Hh2".
+        destruct r as [evs2 ag2]. cbn [RSat RAgOut snd].
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iApply (H with "[] Hag2 HΦ Hh2").
+        rsolve.
+      - (* sep *)
+        unfold SHeapSpec.bind.
+        iApply (IHasn1 _ ι ζ evs ag cag (fun _ h1 => CHeapSpec.consume asn2 ι cΦ h1) with "Hι Hag [HΦ] Hh").
+        iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
+        destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iApply (IHasn2 with "[] Hag1 HΦ Hh1"). rsolve.
+      - (* or *)
+        iDestruct "Hag" as "#Hag". iDestruct "HΦ" as "#HΦ". iDestruct "Hh" as "#Hh".
+        unfold SHeapSpec.angelic_binary.
+        iApply (refine_prop_weaken ((ctx_and cag /\ CHeapSpec.consume asn1 ι cΦ h) \/ (ctx_and cag /\ CHeapSpec.consume asn2 ι cΦ h))).
+        { unfold CHeapSpec.angelic_binary, CPureSpec.angelic_binary. cbn. tauto. }
+        iApply refine_symprop_angelic_binary.
+        + iApply (IHasn1 with "Hι Hag HΦ Hh").
+        + iApply (IHasn2 with "Hι Hag HΦ Hh").
+      - (* exist *)
+        unfold SHeapSpec.bind.
+        iApply (@refine_heapspec_weaken _ _ _ (RVal τ) _ (CHeapSpec.angelic τ) _
+                  (fun t h1 => ctx_and cag /\ CHeapSpec.consume asn ι.[ς∷τ ↦ t] cΦ h1) with "[] [Hag HΦ] Hh").
+        { unfold CHeapSpec.bind, CHeapSpec.angelic, CHeapSpec.lift_purespec, CPureSpec.angelic. cbn.
+          intros [v [Hc Hv]]; split; [exact Hc|exists v; exact Hv]. }
+        { iApply HeapSpec.refine_angelic. }
+        iIntros (w1 θ1) "!> %t %st #Ht %h1 %sh1 Hh1".
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iApply (IHasn with "[] [Hag] HΦ Hh1").
+        + rsolve.
+        + now iApply agrel_persist.
+      - (* debug *)
+        unfold SHeapSpec.debug. iApply refine_symprop_debug.
+        iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag with "HΦ [Hag] Hh").
+        { unfold CHeapSpec.debug, CHeapSpec.pure. cbn. auto. }
+        now cbn.
+    Qed.
+    Lemma refine_cont_unit_eta {w : World} (cΦ : unit -> SCHeap -> Prop) (sΦ : (□(Unit -> SHeap -> 𝕊)) w) :
+      ℛ⟦□ᵣ(RUnit -> RHeap -> ℙ)⟧ cΦ sΦ ⊢ ℛ⟦□ᵣ(RUnit -> RHeap -> ℙ)⟧ (fun _ h => cΦ tt h) sΦ.
+    Proof.
+      iIntros "H" (w1 θ1) "!> %u %su Hu". destruct u.
+      iPoseProof (forgetting_unconditionally_drastic with "H") as "H". cbn.
+      iApply ("H" with "Hu").
+    Qed.
+    Lemma refine_consume_ev {Σ} (asn : Assertion Σ) {w : World} (evs : SHeapSpec.EvList w) :
+      ⊢ ℛ⟦RInst (Sub Σ) (Valuation Σ) -> RHeapSpec RUnit⟧ (CHeapSpec.consume asn) (SHeapSpec.consume_ev asn evs).
+    Proof.
+      iIntros (ι ζ) "#Hι %cΦ %sΦ HΦ %h %sh Hh".
+      unfold SHeapSpec.consume_ev, SHeapSpec.bind.
+      iApply (refine_prop_weaken (ctx_and [ctx] /\ CHeapSpec.consume asn ι cΦ h)); [cbn; tauto|].
+      iApply (refine_consume' with "Hι [] [HΦ] Hh"); [now cbn|].
+      iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1". destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
+      iPoseProof (refine_four with "HΦ") as "HΦ".
+      iPoseProof (refine_cont_unit_eta with "HΦ") as "HΦ".
+      iApply (refine_flush with "Hag1 HΦ Hh1").
+    Qed.
+    Lemma refine_consume {Σ} (asn : Assertion Σ) :
+      ∀ w, ⊢ ℛ⟦RInst (Sub Σ) (Valuation Σ) -> RHeapSpec RUnit⟧ (CHeapSpec.consume asn) (SHeapSpec.consume asn (w := w)).
+    Proof. intros w. exact (refine_consume_ev asn nil). Qed.
+
+    #[export] Instance refine_compat_heapspec_consume_ev {Σ} (asn : Assertion Σ) {w} (evs : SHeapSpec.EvList w) :
+      RefineCompat (RNEnv LVar Σ -> RHeapSpec RUnit) (CHeapSpec.consume asn) w (SHeapSpec.consume_ev asn evs) _ :=
+      MkRefineCompat (refine_consume_ev asn evs).
 
     #[export] Instance refine_compat_heapspec_consume {Σ} (asn : Assertion Σ) {w} :
       RefineCompat (RNEnv LVar Σ -> RHeapSpec RUnit) (CHeapSpec.consume asn) w (SHeapSpec.consume asn (w := w)) _ :=
@@ -1864,10 +2263,8 @@ Module Type RefinementMonadsOn
       ⊢  ℛ⟦RInst (SStore Δ) (CStore Δ) -> RHeapSpec (RVal τ)⟧
         (CHeapSpec.call_contract c) (SHeapSpec.call_contract c (w := w)).
     Proof.
-      iIntros (cδ sδ) "#rδ".
-      destruct c as [lvars pats req res ens]; cbn; rsolve.
-      rewrite !forgetting_trans.
-      iModIntro. iModIntro. rsolve.
+      iIntros (cδ sδ) "#rδ". destruct c as [lvars pats req res ens]; cbn; rsolve.
+      rewrite !forgetting_trans. iModIntro. iModIntro. rsolve.
     Qed.
 
     #[export] Instance refine_compat_call_contract {Δ τ} (c : SepContract Δ τ) {w} :
@@ -1879,10 +2276,8 @@ Module Type RefinementMonadsOn
       ⊢ ℛ⟦RInst (SStore Δ) (CStore Δ) -> RHeapSpec RUnit⟧
           (CHeapSpec.call_lemma lem) (SHeapSpec.call_lemma lem (w := w)).
     Proof.
-      iIntros (cδ sδ) "#rδ".
-      destruct lem as [lvars pats req ens]; cbn; rsolve.
-      rewrite !forgetting_trans.
-      iModIntro; rsolve.
+      iIntros (cδ sδ) "#rδ". destruct lem as [lvars pats req ens]; cbn; rsolve.
+      rewrite !forgetting_trans. iModIntro; rsolve.
     Qed.
 
     #[export] Instance refine_compat_call_lemma {Δ} (lem : Lemma Δ) w :

@@ -95,13 +95,28 @@ normal form). Self-tests, positive and negative: `Example/SolverLin.v`.
   - `pick_pref` takes the innermost variable with no `secLeakT` fact, or a
     public one whose rest is a constant (a pin). If every candidate is public,
     it falls back to the innermost.
-  - Eliminating a public variable can cost the closer (`rv_leaf` destructs only
-    variables with a secLeak fact). The choice is made from the facts known
-    WHEN the equation runs, so the `secLeakvar`s of the variables to KEEP
-    must come before the equation, and the variable to eliminate is the one
-    never stated public (`mmq_inv`: `secLeak c, k` then `L4 = k + c`, L4 not
-    public). `asn_canon` enforces "secLeak before equations" for generated
-    segment contracts; a hand-written contract must be written that way.
+  - The choice is made from the facts known WHEN the equation runs.
+    Eliminating a public variable costs the closer:
+    - Good order (`secLeak c, k` then `N = k + c`): S2 eliminates the
+      never-public N. A later `secLeak N` becomes `secLeak (k + c)`, which
+      `secLeakT` decides.
+    - Bad order: S2 eliminates `k := N − c`, so the fact becomes
+      `secLeak (N − c)`, an opaque hypothesis on a compound term. The goal
+      `secLeak N` then reaches the leaf closer.
+    - `rv_leaf` (`MuladdParamClose.v`) destructs EVERY RelVal, but it proves
+      a `secLeak` goal only by `assumption` or syntactic equality. It never
+      unfolds `secLeak` (`projLeft = projRight`) for `bv_lin`, so it fails
+      on a TRUE leaf. `unfold secLeak in *; cbn; bv_lin` closes it (probe
+      `ZZHoistD0Dbg.v`, 2026-11-15).
+  - Ordering is enforced in two places:
+    - For assumed (produced) assertions, `SHeapSpec.produce` hoists every
+      `secLeak` formula to the front of its sep-spine, out of `∃`
+      (`asn_hoist`). It does not hoist across `or`/`pattern_match`
+      branches; inside a branch it hoists that branch's own spine.
+    - `asn_canon` puts secLeak before equations in generated segment
+      contracts. A hand-written CONSUMED assertion must still state the
+      `secLeakvar`s to keep before the equation (`mmq_inv`: `secLeak c, k`
+      then `L4 = k + c`, L4 not public).
   - A rewrite must run BEFORE `try_bvadd_cancel_val_propeq`, and must emit
     peval's normal form (`y + (−1)·s`, never `bvsub`, which no closer handles).
 - `try_bvadd_cancel_val_propeq` WEAKENS `c + x = c + y` to `x = y` (either

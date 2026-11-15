@@ -772,10 +772,10 @@ Section CFGVerificationDerived.
        Developed in Example/ZZBlkProbe.v -- pet OOMs at 7.6 GB opening THIS
        file at any position, so the goals are unreadable in place. *)
     Lemma rexec_block_at (b : BlkAnnot) (fx : Valuation (blk_fixed b)) (v : bv xlenbits)
-        {w : World} (sfx : Sub (blk_fixed b) w) (ta : STerm ty_xlenbits w) :
+        {w : World} (sevs : SHeapSpec.EvList w) (sfx : Sub (blk_fixed b) w) (ta : STerm ty_xlenbits w) :
       ⊢ (ℛ⟦RNEnv LVar (blk_fixed b)⟧ fx sfx -∗
          ℛ⟦RVal ty_xlenbits⟧ (ty.SyncVal v) ta -∗
-         ℛ⟦RHeapSpec (RVal ty_xlenbits)⟧ (cexec_block_at b fx v) (sexec_block_at b sfx ta)).
+         ℛ⟦RHeapSpec (RVal ty_xlenbits)⟧ (cexec_block_at b fx v) (sexec_block_at b sevs sfx ta)).
     Proof.
       iIntros "#Hf #Ha".
       unfold cexec_block_at, sexec_block_at.
@@ -1999,7 +1999,7 @@ Section CFGVerificationDerived.
            cbn beta iota.
            unfold CHeapSpec.bind at 1, SHeapSpec.bind at 1.
            iApply (rexec_block_at (sc_blk sc) (inst (sc_fix sc) ι0) v
-                     (subst (sc_fix sc) trans) ta with "[] Ha").
+                     nil (subst (sc_fix sc) trans) ta with "[] Ha").
            { iApply (refine_inst_subst (T := Sub (blk_fixed (sc_blk sc))) (sc_fix sc)).
              iApply "Htr". }
            2: iApply "rh".
