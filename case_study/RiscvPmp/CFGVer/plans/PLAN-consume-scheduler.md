@@ -1,12 +1,16 @@
 # PLAN-consume-scheduler: the engine, not the author, decides when a pure atom runs
 
 Status: DECIDED (2026-11-15, §7). GO for Phases 0–2 (light builds only); the full rebuild (Phase 3) still needs Emiel's OK.
-**HANDOFF (2026-11-15, after Phase 0).**
-- LANDED: this PLAN, drafted and decided (§7); Phase 0 probe + result (§8). No core code changed yet.
-- GREEN state inherited from PLAN-order-free-consume 6e072099: light check only (Verifier chain, SpecIris, MuladdParamClose, RsaSpikeArrv, RsaMemcpy). Everything else downstream of Verifier.v is STALE until Phase 3's full rebuild.
-- NEXT: Phase 1 (consume scheduler + `refine_consume'`, with Q1(b) evar plumbing incl. Verifier.v `sexec_block` and VerifierRel `rconsume_at`). Its unit check is §8's table: every "bad" row must equal its "good" row (raw size and residuals), N1/N2 still ERROR. Then Phase 2 (produce hoist). Light builds only. Load `rocq-implementation` before the first `.v` edit.
-- WAITING ON EMIEL: nothing until the end of Phase 2; then the OK for the Phase 3 full rebuild.
+**HANDOFF (2026-11-15, after Phases 1–2, commit d7a253b5).**
+- LANDED (d7a253b5): Phase 1 consume scheduler + Q1(b) evar plumbing; Phase 2 produce `secLeak` hoist; decision (a): concrete produce blocks on a `pattern_match` with `pattern_match_relval = None`. All of them PROVED: `refine_produce` via `produce_hoist`. Results in §9.
+- GREEN (light builds, 2026-11-15): theories/{Symbolic,Shallow,Refinement}/Monads.vo; the light chain up to Example/Prelude.vo; GenSegment, MuladdParamLoopD, MuladdParamClose, MuladdParamLoopD0 (D0 tactic 6.9 s, was ~17.8 s). **VerifierRel.vo NOT rebuilt** (it is modified: `rconsume_at` evs plumbing). Everything else downstream of Monads.v is STALE.
+- NEXT: (1) Emiel's answers to the two questions below. (2) Then the Phase 3 full rebuild, which needs Emiel's explicit OK: `make -j1 TIMED=1 -k`, 1.5× watchdog; VerifierRel/Adequacy are in it. Load `rocq-implementation` + `phase-check` first.
+- WAITING ON EMIEL:
+  - **(D)** §8 row D is still worse: bad order gives 19 nodes plus an angelic ∨; good gives 11. The agenda defers formulas, never chunks. Options: accept it / a static pins-first pre-pass / defer chunks whose inputs mention an unpinned evar.
+  - **(L)** Give `rv_leaf` a `secLeak` arm, `unfold secLeak in *; cbn; bv_lin` (§9)? It would close leaves an elimination order left as `secLeak (N − c)` ⊢ `secLeak N`, e.g. secLeaks inside an `or`, which the hoist does not cross.
+  - The OK for Phase 3.
 - Still open from the old PLAN: the ≈11.5 GB SIGKILL source (old §9); raw `asn.chunk_angelic` in MuladdParamLoopD(0/Ang)/MuladdParamTail (not in scope).
+- ZZ probes (untracked, keep until Phase 3): `Example/Rsa/ZZSched.v` (§8), `Example/Muladd/ZZHoistD0.v` + `ZZHoistD0Dbg.v` (§9).
 
 Branch: `issue/arrv-auto`, a follow-up of PLAN-order-free-consume (§9 "the real fix", §10, HANDOFF). It blocks mmoRec (PLAN-arrv-auto).
 The Coq below is a SKETCH and has not been checked.
@@ -165,3 +169,22 @@ Probe `Example/Rsa/ZZSched.v` (untracked; needs only `Example/Prelude` + `Contra
 Reading. In isolation, NO bad order fails today: the deferred-too-late atoms become residuals over evars that `solve_evars` substitutes away in postprocessing, and in D the unpinned search costs an extra angelic branch per candidate chunk. That matches old §9: the mmb failure appeared only inside a large VC (wrong leaves, no error node) and the mmq problem was cost (≈11.5 GB). So the Phase 1 unit check is SHAPE, not pass/fail: with the scheduler every bad row must equal its good row (no evar residual, no extra branch), and N1/N2 must still ERROR.
 
 Negative controls for Phase 3 (unchanged from the old PLAN, 15 non-ZZ files with `Fail`): CountdownRec, MuladdParamLoop{D,G,I}, RsaCcopyGate, RsaCcopy, RsaMemcpy, RsaMemmove, RsaMemset, RsaMontymul, RsaSpikeArrv, RsaSpikeNest, RsaSpikeSb, RsaSpikeSub2, RsaSpikeSub. Baselines: old PLAN §9 post-2c numbers.
+
+## 9. Phases 1–2 result (2026-11-15, d7a253b5)
+
+**Phase 1 (consume scheduler, evs plumbing).** On §8's table, rows A, B, C, E and F now give bad = good, and N1/N2 still ERROR. Row **D is still worse** (19 vs 11 nodes, angelic ∨): the unpinned `arrv(ln_back e c0)` chunk is consumed before the pin `c0 = 0`, and the agenda defers formulas only. Open decision (HANDOFF).
+
+**Decision (a), Emiel.** In concrete `CHeapSpec.produce` only, a `pattern_match` whose `pattern_match_relval` is `None` BLOCKS (`demonic_pattern_match_blk`, `Shallow/Monads.v`). Before, it errored, i.e. the produce was False on a secret scrutinee.
+
+**Phase 2 (produce hoist).** In `Symbolic/Monads.v`: `asn_pull` moves `formula_secLeak` to the front of its sep-spine and lifts it out of `asn.exist` when it does not mention the bound variable (`lift_zero`, via `occurs_check`). It does not cross `or`/`pattern_match` branches; inside a branch it hoists that branch's own spine. `asn_hoist`, and `SHeapSpec.produce asn ζ := produce_raw (asn_hoist asn) ζ`. In `Refinement/Monads.v`: `produce_prepend`, `produce_commute`, `lift_zero_sound`, `produce_pull`, `produce_hoist` (concrete: produce hoisted ⇒ produce original), and `refine_produce` = `refine_prop_weaken` + `produce_hoist` + `refine_produce_raw`.
+
+**Probe `Example/Muladd/ZZHoistD0.v`** (D0's invariant with `secLeakvar c ∗ secLeakvar k` moved AFTER `N = k + c`, no `asn_canon`):
+
+| lemma | result |
+|---|---|
+| `zz_d0_canon` (real d0Rec) | green, 6.7 s |
+| `zz_d0_late` (late secLeak, hoisted) | green, 2.7 s |
+| `zz_d0_late_or` (late secLeak inside `or … false`, not hoisted) | FAILS, as the old Phase 2 did |
+
+**The real `rv_leaf` mechanism** (`ZZHoistD0Dbg.v` prints the one failing leaf). The claim "rv_leaf destructs only variables with a secLeak fact" was WRONG: it destructs every RelVal. With the equation first, S2 eliminates `k := N − c`, so the fact becomes the hypothesis `secLeak (−c + N)` (c public), and the goal `secLeak N` reaches `rv_leaf`. `rv_leaf` proves a secLeak goal only by `assumption`/syntactic equality and never unfolds `secLeak` (`projLeft = projRight`) for `bv_lin`. Checked interactively: on the exact leaf, `Fail solve [rv_leaf]`, while `unfold secLeak in *; cbn -[bv.add bv.mul bv.of_N] in *; bv_lin` closes it. Corrected in core-solver (S2) and old PLAN §9.
+
