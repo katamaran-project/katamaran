@@ -1,7 +1,14 @@
 # PLAN-consume-scheduler: the engine, not the author, decides when a pure atom runs
 
 Status: DECIDED (2026-11-15, §7). GO for Phases 0–2 (light builds only); the full rebuild (Phase 3) still needs Emiel's OK.
-**HANDOFF (2026-11-15, after Phases 1–2, commit d7a253b5).**
+**HANDOFF UPDATE (2026-11-15, after (D) pins-first, commit b0e55f99). READ THIS FIRST.**
+- LANDED (b0e55f99): (D) pins-first in Symbolic/Monads.v + `refine_pins_first` in Refinement/Monads.v (§9 "(D) pins-first"). (L): no rv_leaf arm (Emiel).
+- GREEN (built): theories/Symbolic/Monads.vo, theories/Refinement/Monads.vo; light chain Signature … Spec, Verifier, Tables, Contracts, GenContract, Example/Prelude.vo (make -j1, 3:50, 4.9 GB). Probe ZZSched.v: every §8 bad row = good row (D: 11 nodes, no ∨), N1/N2 ERROR.
+- STALE: everything else downstream of Monads.v (VerifierRel, Adequacy, GenSegment, all Examples/Results).
+- NEXT (Emiel already said GO: "Go, after D/L edits"): the Phase 3 full rebuild, `make -j1 TIMED=1 -k` with a 1.5× user-CPU watchdog (memory feedback_compile_cutoff) against the post-2c baselines (PLAN-order-free-consume §9); then `RsaMontymulOuter.v` by hand (not in `_CoqProject`); read every negative control (§8 list) and the sentinels. Load `rocq-implementation` + `phase-check` first. Then Phase 4 docs, then mmoRec.
+- No background jobs running. ZZ probes as below (ZZSched.v re-run this phase; keep until Phase 3).
+
+**HANDOFF (2026-11-15, after Phases 1–2, commit d7a253b5).** (superseded by the UPDATE above where they differ)
 - LANDED (d7a253b5): Phase 1 consume scheduler + Q1(b) evar plumbing; Phase 2 produce `secLeak` hoist; decision (a): concrete produce blocks on a `pattern_match` with `pattern_match_relval = None`. All of them PROVED: `refine_produce` via `produce_hoist`. Results in §9.
 - GREEN (light builds, 2026-11-15): theories/{Symbolic,Shallow,Refinement}/Monads.vo; the light chain up to Example/Prelude.vo; GenSegment, MuladdParamLoopD, MuladdParamClose, MuladdParamLoopD0 (D0 tactic 6.9 s, was ~17.8 s). **VerifierRel.vo NOT rebuilt** (it is modified: `rconsume_at` evs plumbing). Everything else downstream of Monads.v is STALE.
 - NEXT: (1) Emiel's answers to the two questions below. (2) Then the Phase 3 full rebuild, which needs Emiel's explicit OK: `make -j1 TIMED=1 -k`, 1.5× watchdog; VerifierRel/Adequacy are in it. Load `rocq-implementation` + `phase-check` first.
