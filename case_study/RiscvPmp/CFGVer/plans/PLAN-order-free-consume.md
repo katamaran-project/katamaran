@@ -1,13 +1,18 @@
 # PLAN-order-free-consume: `∗` order must not decide whether a consume succeeds
 
-Status: Phase 1 (T1) DONE GREEN 2026-11-14, e7d92517 (§8). Phase 2 (T2, with 2b binding classes and 2c pin rule) DONE GREEN 2026-11-14, be2feac3 (§9).
+Status: Phase 1 (T1) DONE GREEN e7d92517 (§8). Phase 2 (T2 + 2b + 2c) DONE GREEN be2feac3 (§9). Phase 3 DONE 6e072099 (§10), light-checked only.
 
-**HANDOFF (2026-11-14, after be2feac3).**
-- GREEN: all 40 SegSpec users (`make -j1 -k`, list in §9's last paragraph), RsaMontymul (540 s, 9.85 GB), RsaMontymulOuter (built by hand with coqc; it is NOT in `_CoqProject`). Every `Fail` control still fails.
-- Canonical order in force (GenSegment `Canon.fcls`): 0 secLeak (free) · 1 bare-var equation (free) or PIN · 2 chunks/or/match · 3 secLeak (bound) · 4 equation (bound, non-pin) · 5 other pure.
-- NEXT: Phase 3 (§4): archive and remove the obsolete ordering rules (cfgver-contracts "∗ ORDER MATTERS", core-solver's ordering paragraph, the `mmq_inv` comment) through skill-routing-maintenance; merge `clem_arrv_angelic` into `clem_arrv` (Emiel: "Merge in Phase 3"). Then mmoRec (PLAN-arrv-auto).
-- WAITING ON EMIEL: the go-ahead for Phase 3; whether to open a PLAN for the in-engine consume scheduler (§9 end, the real order-free fix); deleting the probes `Example/ZZCanon.v`, `Example/ZZCanonLint.v`, `Example/Rsa/ZZMmbP2.v` (asn_canon prototypes and the mmb post-order diagnosis; `Example/ZZBvCore.v` and `ZZBvRing.v` also reference Canon).
-- OPEN: the ≈11.5 GB SIGKILL source is unidentified (§9); a scratchpad watchdog (PID 1536583) was stopped at this handoff.
+**HANDOFF (2026-11-15, after 6e072099).**
+- LANDED: Phase 3 (§10). The order rules are RESCOPED to hand-written contracts, not deleted (cfgver-contracts, core-solver, cfgver-solve-vc; archive `.claude/archive/consume-order-rules-2026-11-14.md`); the `asn_canon` class table is in cfgver-gen-contract-internals; `clem_arrv_angelic` is deleted and renamed to `clem_arrv` everywhere tracked. Probes ZZCanon/ZZCanonLint/ZZMmbP2 deleted.
+- GREEN (light check only, Emiel "Fold into scheduler"): Verifier, SpecIris (75 s, 8.06 GB), Tables/Contracts/GenContract/GenSegment/Prelude, MuladdParamClose, RsaSpikeArrv (Fail controls still fail), RsaMemcpy. Everything else downstream of Verifier.v is STALE until the scheduler's full rebuild, which is the merge's check.
+- NEXT: draft **PLAN-consume-scheduler** (new file in plans/), show it to Emiel, then implement it BEFORE mmoRec (Emiel "Draft and do next"). Design decisions already taken (Emiel, 2026-11-14):
+  1. "Consume + produce hoist": consume gets a dynamic agenda; core `produce` gets a STATIC rule that assumes each `secLeak` as soon as its variables are in scope (after its ∃, before chunks, pattern matches and equations), which covers the produce-side rules (secLeak before a match on the same variable, `checked_mem_read`; secLeak before equations, `pick_pref`). With both, no authoring rule is left and `asn_canon` could later retire.
+  2. "Rescan after each pin": a PIN (`x = t`, x an unpinned evar, t free of unpinned evars; unpinned = the evar's persisted term is still a bare `term_var`) runs at once; any other pure atom mentioning an unpinned evar is deferred; the agenda is retried after every chunk, pin and pattern_match, and flushed in order at the end.
+  3. "Core SHeapSpec.consume" in `theories/Symbolic/Monads.v` (like T1). Proof sketch: generalise `refine_consume` (`Refinement/Monads.v:1806`) to "concrete consume, then assert the agenda" plus one concrete lemma that `assert_formula P` commutes with a `CHeapSpec` action (concrete assert is a plain Prop, `Shallow/Monads.v:1198`). Same for `refine_produce` with the hoist. One full rebuild (needs Emiel's OK) also checks Phase 3's merge.
+  Open design points for the PLAN: how the evar list is threaded and persisted (terms vs In-witnesses; `occurs_check` for "mentions"); whether `angelic_binary` (asn.or) carries the agenda into both branches; the order of the end flush; negative controls that must still fail; whether to retire `asn_canon` in the same PLAN.
+- WAITING ON EMIEL: review of the PLAN-consume-scheduler draft; OK for its full rebuild.
+- NOT IN SCOPE, flagged: raw `asn.chunk_angelic` in MuladdParamLoopD(0/Ang)/MuladdParamTail and the now-redundant `asn_arr_angelic` wrapper in `MuladdParamLoopD.v`; the per-file skill-path-guard does not see Bash `sed -i` on `.v` files (the Phase 3 rename passed it).
+- OPEN: the ≈11.5 GB SIGKILL source (§9) is still unidentified.
 Branch: `issue/arrv-auto`, as a side trip like PLAN-segspec. It blocks mmoRec (PLAN-arrv-auto, montymul outer loop).
 The Coq below is a SKETCH and has not been checked.
 
