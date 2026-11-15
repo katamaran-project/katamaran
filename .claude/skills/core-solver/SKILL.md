@@ -53,10 +53,13 @@ evar, so the residual PRINTS as something trivially true.
 - **Never conclude "the solver is broken" from a printed residual.** Rebuild
   the world and call `combined_solver` on it in a preamble (~20 ms).
 - CFGVer's pipeline is `cfg_postprocess = postprocess ∘ SPureSpec.replay ∘
-  postprocess`, which re-offers asserts in substituted form. The `consume`
-  reordering (pure obligations after spatial chunks) is NOT attempted.
-- Authoring rule (pure conjuncts last; never across a pattern match on the same
-  variable): **cfgver-contracts**.
+  postprocess`, which re-offers asserts in substituted form. `consume` itself
+  does NOT reorder (a scheduler is the open follow-up of
+  PLAN-order-free-consume). Chunks are order-free anyway (an `asn.chunk`
+  consume is the angelic search), and generated segment contracts are put in a
+  fixed order by `asn_canon` (**cfgver-gen-contract-internals**).
+- Authoring rule for HAND-WRITTEN contracts (pure conjuncts last; never across
+  a pattern match on the same variable): **cfgver-contracts**.
 
 ## Linear bitvector arithmetic: S1 / S2 / S3
 
@@ -93,8 +96,12 @@ normal form). Self-tests, positive and negative: `Example/SolverLin.v`.
     public one whose rest is a constant (a pin). If every candidate is public,
     it falls back to the innermost.
   - Eliminating a public variable can cost the closer (`rv_leaf` destructs only
-    variables with a secLeak fact). So a CONTRACT states the pure equation
-    BEFORE the `secLeakvar` of the variable it should eliminate (`mmq_inv`).
+    variables with a secLeak fact). The choice is made from the facts known
+    WHEN the equation runs, so the `secLeakvar`s of the variables to KEEP
+    must come before the equation, and the variable to eliminate is the one
+    never stated public (`mmq_inv`: `secLeak c, k` then `L4 = k + c`, L4 not
+    public). `asn_canon` enforces "secLeak before equations" for generated
+    segment contracts; a hand-written contract must be written that way.
   - A rewrite must run BEFORE `try_bvadd_cancel_val_propeq`, and must emit
     peval's normal form (`y + (−1)·s`, never `bvsub`, which no closer handles).
 - `try_bvadd_cancel_val_propeq` WEAKENS `c + x = c + y` to `x = y` (either

@@ -78,13 +78,13 @@ Definition mvl_pre (ts td : string) : Assertion (mvlCtx ▻ "a"∷ty_xlenbits) :
     ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5")
     ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
     ∗ clem_nonzero (term_var "c")
-    ∗ clem_arrv_angelic 1 (-1) ts (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
-    ∗ clem_arrv_angelic 1 (-1) td (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "drest") )%asn.
+    ∗ clem_arrv 1 (-1) ts (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
+    ∗ clem_arrv 1 (-1) td (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "drest") )%asn.
 
 (* the source suffix unchanged, the destination suffix holding it *)
 Definition mvl_post (ts td : string) : Assertion (mvlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( clem_arrv_angelic 1 (-1) ts (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
-    ∗ clem_arrv_angelic 1 (-1) td (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "rest")
+  ( clem_arrv 1 (-1) ts (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
+    ∗ clem_arrv 1 (-1) td (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "rest")
     ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
     ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
     ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
@@ -115,8 +115,8 @@ Goal cfg_vc_loop (mvl_blk_with
     ∗ A3 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1))
     ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5")
     ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
-    ∗ clem_arrv_angelic 1 (-1) "vs" (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
-    ∗ clem_arrv_angelic 1 (-1) "dv" (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "drest") )%asn
+    ∗ clem_arrv 1 (-1) "vs" (t_dec (term_var "p")) (term_var "c") (term_var "E") (term_var "rest")
+    ∗ clem_arrv 1 (-1) "dv" (t_dec (term_var "r")) (term_var "c") (term_var "F") (term_var "drest") )%asn
   (mvl_post "vs" "dv")) mvl_annot.
 Proof. Fail solve [solve_mb_vc]. Abort.
 
@@ -275,9 +275,9 @@ Definition mwl_annot (ts tg td : string) : list AnnotInstr :=
 
 Definition mwl_state {Σ} (ts tg td : string) (s Top n c k p : Term Σ ty_xlenbits)
     (vl vm vt : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 ts s c p vl
-    ∗ clem_arrv_angelic 1 (-1) tg (t_off p 3) (term_val ty_xlenbits (bv.of_N 4)) (t_off p (-1)) vm
-    ∗ clem_arrv_angelic 1 (-1) td Top k (t_off p 3) vt
+  ( clem_arrv 1 1 ts s c p vl
+    ∗ clem_arrv 1 (-1) tg (t_off p 3) (term_val ty_xlenbits (bv.of_N 4)) (t_off p (-1)) vm
+    ∗ clem_arrv 1 (-1) td Top k (t_off p 3) vt
     ∗ A1 ↦ᵣ p ∗ A4 ↦ᵣ t_off p 4 ∗ A2 ↦ᵣ c ∗ A3 ↦ᵣ term_val ty_xlenbits (bv.of_Z (-1))
     ∗ asn.formula (formula_relop bop.eq (term_binop bop.bvadd k c) n) )%asn.
 

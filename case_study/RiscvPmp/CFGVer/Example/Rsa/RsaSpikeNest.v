@@ -87,7 +87,7 @@ Definition inE : LCtx :=
 Definition inCtx : LCtx := inF ▻▻ inE.
 
 Definition in_pre : Assertion (inCtx ▻ "a"∷ty_xlenbits) :=
-  ( clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
+  ( clem_arrv 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
     ∗ A3 ↦ᵣ term_var "r" ∗ A4 ↦ᵣ term_var "k" ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
     ∗ asn.formula (formula_propeq (term_var "n")
         (term_binop bop.bvadd (term_var "k") (term_var "c")))
@@ -103,7 +103,7 @@ Definition in_scratch {Σ} : Assertion Σ :=
 (* at the exit: the suffix with SOME values, A2 still n, t1 still xu *)
 Definition in_post : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   ( asn.exist "ds" (clemv_ty 4)
-      (clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "ds"))
+      (clem_arrv 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "ds"))
     ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
     ∗ in_scratch )%asn.
 
@@ -147,8 +147,8 @@ Definition out_scratch {Σ} : Assertion Σ :=
     ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5") )%asn.
 
 Definition out_pre : Assertion (outCtx ▻ "a"∷ty_xlenbits) :=
-  ( clem_arrv_angelic 4 4 "dv" (term_var "d") (term_var "n") (term_var "f") (term_var "dvs")
-    ∗ clem_arrv_angelic 4 4 "xv" (term_var "p") (term_var "c") (term_var "g") (term_var "xr")
+  ( clem_arrv 4 4 "dv" (term_var "d") (term_var "n") (term_var "f") (term_var "dvs")
+    ∗ clem_arrv 4 4 "xv" (term_var "p") (term_var "c") (term_var "g") (term_var "xr")
     ∗ T0 ↦ᵣ term_var "u" ∗ A1 ↦ᵣ term_var "p" ∗ A0 ↦ᵣ term_var "d" ∗ A2 ↦ᵣ term_var "n"
     ∗ asn.formula (formula_propeq (term_var "n")
         (term_binop bop.bvadd (term_var "u") (term_var "c")))
@@ -158,8 +158,8 @@ Definition out_pre : Assertion (outCtx ▻ "a"∷ty_xlenbits) :=
 (* at the exit: d with SOME values, x's suffix with its own value *)
 Definition out_post : Assertion (outCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   ( asn.exist "ds" (clemv_ty 4)
-      (clem_arrv_angelic 4 4 "dv" (term_var "d") (term_var "n") (term_var "f") (term_var "ds"))
-    ∗ clem_arrv_angelic 4 4 "xv" (term_var "p") (term_var "c") (term_var "g") (term_var "xr")
+      (clem_arrv 4 4 "dv" (term_var "d") (term_var "n") (term_var "f") (term_var "ds"))
+    ∗ clem_arrv 4 4 "xv" (term_var "p") (term_var "c") (term_var "g") (term_var "xr")
     ∗ A0 ↦ᵣ term_var "d" ∗ A2 ↦ᵣ term_var "n"
     ∗ asn.exist "w0" ty_xlenbits (T0 ↦ᵣ term_var "w0")
     ∗ asn.exist "w8" ty_xlenbits (A1 ↦ᵣ term_var "w8")
@@ -255,7 +255,7 @@ Proof. Fail solve_mb_vc. Abort.
    true) is accepted, so the rejection is the store of xu, not the
    contract's shape. *)
 Definition in_pre_dpub (xupub : bool) : Assertion (inCtx ▻ "a"∷ty_xlenbits) :=
-  ( clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
+  ( clem_arrv 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
     ∗ A3 ↦ᵣ term_var "r" ∗ A4 ↦ᵣ term_var "k" ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
     ∗ asn.formula (formula_propeq (term_var "n")
         (term_binop bop.bvadd (term_var "k") (term_var "c")))
@@ -266,7 +266,7 @@ Definition in_pre_dpub (xupub : bool) : Assertion (inCtx ▻ "a"∷ty_xlenbits) 
 
 Definition in_post_dpub : Assertion (inCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   ( asn.exist "ds" (clemv_ty 4)
-      (clem_arrv_angelic 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "ds")
+      (clem_arrv 4 4 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "ds")
        ∗ secLeakvar "ds")
     ∗ A2 ↦ᵣ term_var "n" ∗ T1 ↦ᵣ term_var "xu"
     ∗ in_scratch )%asn.

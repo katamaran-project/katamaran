@@ -217,8 +217,8 @@ Definition mmbCtx : LCtx :=
 (* x: u limbs done (flipped, "xd", from x[u] down to x[1], end x), cx to go
    ("xv", x[u+1..n]); a0 = u *)
 Definition x_state {Σ} (x n VX u cx xr xd : Term Σ _) : Assertion Σ :=
-  ( clem_arrv_angelic 4 4 "xv" (t_off x u 4) cx (t_off x n 4) xr
-    ∗ clem_arrv_angelic 4 (-4) "xd" (t_off x u 0) u x xd
+  ( clem_arrv 4 4 "xv" (t_off x u 4) cx (t_off x n 4) xr
+    ∗ clem_arrv 4 (-4) "xd" (t_off x u 0) u x xd
     ∗ A0 ↦ᵣ u
     ∗ asn.formula (formula_propeq VX (t_val2 xd xr))
     ∗ asn.formula (formula_propeq n (term_binop bop.bvadd u cx)) )%asn.
@@ -295,28 +295,28 @@ Definition mmb_post : Assertion (mmbCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
           (term_var "u") (term_var "cx") (term_var "xr") (term_var "xd")
         ∗ secLeakvar "u" ∗ secLeakvar "cx" ))))
     ∗ asn.exist "y1" (clemv_ty 4) (asn.exist "y2" (clemv_ty 4)
-      ( clem_arrv_angelic 4 4 "yq" (t_add (term_var "y") 4) (term_var "L4")
+      ( clem_arrv 4 4 "yq" (t_add (term_var "y") 4) (term_var "L4")
           (t_off (term_var "y") (term_var "L4") 4) (term_var "y1")
-        ∗ clem_arrv_angelic 4 4 "yt" (t_off (term_var "y") (term_var "L4") 4) (term_var "R")
+        ∗ clem_arrv 4 4 "yt" (t_off (term_var "y") (term_var "L4") 4) (term_var "R")
           (t_off (term_var "y") (term_var "n") 4) (term_var "y2")
         ∗ asn.formula (formula_propeq (term_var "VY")
             (term_binop bop.append (term_var "y1") (term_var "y2"))) ))
     ∗ asn.exist "m1" (clemv_ty 4) (asn.exist "m2" (clemv_ty 4)
-      ( clem_arrv_angelic 4 4 "mq" (t_add (term_var "m") 4) (term_var "L4")
+      ( clem_arrv 4 4 "mq" (t_add (term_var "m") 4) (term_var "L4")
           (t_off (term_var "m") (term_var "L4") 4) (term_var "m1")
-        ∗ clem_arrv_angelic 4 4 "mt" (t_off (term_var "m") (term_var "L4") 4) (term_var "R")
+        ∗ clem_arrv 4 4 "mt" (t_off (term_var "m") (term_var "L4") 4) (term_var "R")
           (t_off (term_var "m") (term_var "n") 4) (term_var "m2")
         ∗ asn.formula (formula_propeq (term_var "VM")
             (term_binop bop.append (term_var "m1") (term_var "m2"))) ))
     ∗ asn.exist "dd" (clemv_ty 4) (asn.exist "dw" (clemv_ty 4)
       (asn.exist "dq" (clemv_ty 4) (asn.exist "dt" (clemv_ty 4)
-      ( clem_arrv_angelic 4 4 "dd" (term_var "d") (term_var "n")
+      ( clem_arrv 4 4 "dd" (term_var "d") (term_var "n")
           (t_off (term_var "d") (term_var "n") 0) (term_var "dd")
-        ∗ clem_arrv_angelic 4 4 "dw" (t_off (term_var "d") (term_var "n") 0) (tv 1)
+        ∗ clem_arrv 4 4 "dw" (t_off (term_var "d") (term_var "n") 0) (tv 1)
           (t_off (term_var "d") (term_var "n") 4) (term_var "dw")
-        ∗ clem_arrv_angelic 4 4 "dq" (t_off (term_var "d") (term_var "L4") 4) (tv 0)
+        ∗ clem_arrv 4 4 "dq" (t_off (term_var "d") (term_var "L4") 4) (tv 0)
           (t_off (term_var "d") (term_var "L4") 4) (term_var "dq")
-        ∗ clem_arrv_angelic 4 4 "dt" (t_off (term_var "d") (term_var "n") 4) (tv 0)
+        ∗ clem_arrv 4 4 "dt" (t_off (term_var "d") (term_var "n") 4) (tv 0)
           (t_off (term_var "d") (term_var "n") 4) (term_var "dt") ))))
     ∗ mmb_regs (term_var "x") (term_var "y") (term_var "m") (term_var "d")
         (term_var "n") (term_var "L4") (term_var "sp") (term_var "m0i")

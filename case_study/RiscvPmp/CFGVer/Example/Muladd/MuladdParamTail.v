@@ -88,7 +88,7 @@ Definition tail_pre : Assertion (tailCtx ▻ "a"∷ty_xlenbits) :=
     ∗ asn.exist "x1" ty_xlenbits
         (asn.chunk_angelic (chunk_user (ptstomem bytes_per_word) [t_off (term_var "x") 4; term_var "x1"]))
     ∗ asn.exist "vx" (clemv_ty 4)
-        (clem_arrv_angelic 4 4 (ln_tx MuladdParamLoopI.lnIN) (t_off (term_var "x") 8)
+        (clem_arrv 4 4 (ln_tx MuladdParamLoopI.lnIN) (t_off (term_var "x") 8)
            (t_cnt (-3) (term_var "b")) (t_mlen_addr (term_var "x") (term_var "b") (-1))
            (term_var "vx"))
     ∗ asn.exist "xu" ty_xlenbits

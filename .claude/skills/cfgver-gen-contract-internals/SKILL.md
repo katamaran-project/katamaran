@@ -91,6 +91,32 @@ SyncVal" (`etable_rel`), discharged by `hex_of_offset_exit` (via
 model's JALR is `pc := rs1 + imm` (no `& ~1`), and `is_exit` is syntactic, so
 a function's VC needs no "return address outside the code" premise.
 
+**`asn_canon` fixes the conjunct order of every generated pre and post**
+(`GenSegment.v` §2b, PLAN-order-free-consume T2). `gen_seg_contract_at`
+flattens the assertion to a telescope, hoists every `∃` through `∗`, and
+stable-sorts the conjuncts by `Canon.fcls`. "Bound" means the conjunct
+mentions a hoisted `∃` binder (`Canon.fm_bound`; a tuple, record, user
+predicate or `formula_prop` counts as bound):
+
+| class | conjuncts |
+|---|---|
+| 0 | `secLeak` over free variables only |
+| 1 | equation with a bare-variable side, free only; or a PIN `x = t` (x a bare ∃ binder, t binder-free, `Canon.is_pin`) |
+| 2 | chunks, `asn.or`, `pattern_match` |
+| 3 | `secLeak` mentioning a binder |
+| 4 | equation with a bare-variable side, mentioning a binder, not a pin |
+| 5 | other pure, debug |
+
+The rule behind it: in a consume, run a conjunct once the evars it needs are
+pinned, run every pin as early as possible, and state publicness before
+equations, because S2's `pick_pref` decides from the facts already known
+(**core-solver**). An assertion containing a `pattern_match` is returned
+UNCHANGED (`has_pm`). Soundness: `asn_canon_interp` (`⊣⊢`) and
+`asn_canon_interp_ext` (under `extend_to_minimal_pre`). A proof that reads the
+shape of a generated contract does
+`cbn -[… asn_canon]. rewrite asn_canon_interp. cbn …` (worked cases:
+`GenCompose.blkValid_of_spec`, `loop_one_trip`, `Example/CountdownRecResult.v`).
+
 A NON-LEAF function (worked case `Example/Rsa/RsaSpikeSub2.v`, a caller with
 a frame and a tail call): its `code` is ITSELF AND ITS CALLEES as linked —
 a block's table must hold every pc its run reaches, and a callee is reached

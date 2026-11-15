@@ -58,10 +58,11 @@ Two of those shapes are NOT about instruction fetch, despite the tactic's name:
   BearSSL `check_scalar`) leaves `p+k ≠ p+k → False` on the final not-taken
   iteration. Counter-vs-zero loops never produce it.
 
-**A leftover `secLeak (c +ᵇ p)` (constant-offset pc) means a contract has the
-conjunct-ORDER bug**: a pure conjunct placed before the chunk that pins its
-variable (**cfgver-contracts**). Fix the order; don't write a per-proof
-workaround.
+**A leftover `secLeak (c +ᵇ p)` (constant-offset pc) means a HAND-WRITTEN
+contract has the conjunct-ORDER bug**: a pure conjunct placed before the chunk
+that pins its variable (**cfgver-contracts**). Fix the order; don't write a
+per-proof workaround. (A generated segment contract cannot have it: `asn_canon`
+fixes its order.)
 
 ### A residual that looks trivially provable may be post-`solve_evars`
 

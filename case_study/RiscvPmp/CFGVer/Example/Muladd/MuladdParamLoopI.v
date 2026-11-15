@@ -59,9 +59,9 @@ Proof. Time solve_mb_vc. Qed.
 (* NEGATIVE CONTROLS for the ghost-free suffix-form loop (each must FAIL) *)
 Definition lnP : LCtx := lnCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits.
 Definition in_post_vals (mv xv : Term lnP (clemv_ty 4)) : Assertion lnP :=
-  ( clem_arrv_angelic 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
+  ( clem_arrv 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
       (term_var "n") (term_var "eM") mv
-    ∗ clem_arrv_angelic 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
+    ∗ clem_arrv 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
         (term_var "n") (term_var "eX") xv
     ∗ A1 ↦ᵣ term_var "eX" ∗ A7 ↦ᵣ term_var "eM" ∗ T1 ↦ᵣ term_var "eX"
     ∗ k_scratch )%asn.
@@ -74,10 +74,10 @@ Goal cfg_vc_loop (ln_blk_with lnIN (ln_pre lnIN (@k_scratch)) (in_post_vals rM_ 
 Proof. Fail solve [solve_mb_vc]. Abort.
 (* (c2) m claimed to hold x's old value *)
 Goal cfg_vc_loop (ln_blk_with lnIN (ln_pre lnIN (@k_scratch))
-  ( clem_arrv_angelic 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
+  ( clem_arrv 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
       (term_var "n") (term_var "eM") (term_var "rX")
     ∗ asn.exist "xs" (clemv_ty 4)
-        (clem_arrv_angelic 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
+        (clem_arrv 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
            (term_var "n") (term_var "eX") (term_var "xs"))
     ∗ A1 ↦ᵣ term_var "eX" ∗ A7 ↦ᵣ term_var "eM" ∗ T1 ↦ᵣ term_var "eX"
     ∗ k_scratch )%asn)
@@ -85,9 +85,9 @@ Goal cfg_vc_loop (ln_blk_with lnIN (ln_pre lnIN (@k_scratch))
 Proof. Fail solve [solve_mb_vc]. Abort.
 (* (c3) no `n <> 0`: auto-open's take_first cannot fire *)
 Goal cfg_vc_loop (ln_blk_with lnIN
-  ( clem_arrv_angelic 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
+  ( clem_arrv 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
       (term_var "n") (term_var "eM") (term_var "rM")
-    ∗ clem_arrv_angelic 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
+    ∗ clem_arrv 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
         (term_var "n") (term_var "eX") (term_var "rX")
     ∗ A1 ↦ᵣ ln_back (term_var "eX") (term_var "n") 0
     ∗ A7 ↦ᵣ ln_back (term_var "eM") (term_var "n") 0

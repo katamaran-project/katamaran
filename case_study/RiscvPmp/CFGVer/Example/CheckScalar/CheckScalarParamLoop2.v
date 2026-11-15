@@ -37,8 +37,8 @@ Definition l2_instrs : list AST :=
 
 Definition l2_state {Σ} (cnt eK eN : Term Σ ty_xlenbits)
     (rK rN : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 "dK" (bk eK cnt 0) cnt eK rK
-    ∗ clem_arrv_angelic 1 1 "vN" (bk eN cnt 0) cnt eN rN
+  ( clem_arrv 1 1 "dK" (bk eK cnt 0) cnt eK rK
+    ∗ clem_arrv 1 1 "vN" (bk eN cnt 0) cnt eN rN
     ∗ A0 ↦ᵣ bk eK cnt 0
     ∗ A1 ↦ᵣ bk eN cnt 0
     ∗ A4 ↦ᵣ eN )%asn.

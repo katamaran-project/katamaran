@@ -68,13 +68,13 @@ Definition ml_pre (ts td : string) : Assertion (mlCtx ▻ "a"∷ty_xlenbits) :=
     ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4")
     ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
     ∗ clem_nonzero (term_var "c")
-    ∗ clem_arrv_angelic 1 1 ts (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
-    ∗ clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn.
+    ∗ clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
+    ∗ clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn.
 
 (* the source suffix unchanged, the destination suffix holding it *)
 Definition ml_post (ts td : string) : Assertion (mlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( clem_arrv_angelic 1 1 ts (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
-    ∗ clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
+  ( clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
+    ∗ clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
     ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
     ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
     ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
@@ -97,8 +97,8 @@ Definition ml_blk_with (pre : Assertion (mlCtx ▻ "a"∷ty_xlenbits))
      blk_contract := gen_seg_contract (term_var "q") (term_var "q") mcl_instrs 24 16 [] pre post |}.
 Definition mlP : LCtx := mlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits.
 Definition ml_post_vals (sv dv : Term mlP (clemv_ty 1)) : Assertion mlP :=
-  ( clem_arrv_angelic 1 1 "vs" (term_var "p") (term_var "c") (term_var "e") sv
-    ∗ clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") dv
+  ( clem_arrv 1 1 "vs" (term_var "p") (term_var "c") (term_var "e") sv
+    ∗ clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") dv
     ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
     ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
     ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
@@ -117,8 +117,8 @@ Goal cfg_vc_loop (ml_blk_with
   ( A1 ↦ᵣ term_var "p" ∗ A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c"
     ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4")
     ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
-    ∗ clem_arrv_angelic 1 1 "vs" (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
-    ∗ clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn
+    ∗ clem_arrv 1 1 "vs" (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
+    ∗ clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn
   (ml_post "vs" "dv")) ml_annot.
 Proof. Fail solve [solve_mb_vc]. Abort.
 

@@ -38,8 +38,8 @@ Definition l1_instrs : list AST :=
 (* `cnt` bytes still to go (holding rK), `done` read (holding dK) *)
 Definition l1_state {Σ} (cnt done e kE : Term Σ ty_xlenbits)
     (rK dK : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 "vK" (bk e cnt 0) cnt e rK
-    ∗ clem_arrv_angelic 1 (-1) "dK" (bk e cnt (-1)) done kE dK
+  ( clem_arrv 1 1 "vK" (bk e cnt 0) cnt e rK
+    ∗ clem_arrv 1 (-1) "dK" (bk e cnt (-1)) done kE dK
     ∗ A5 ↦ᵣ bk e cnt 0
     ∗ A4 ↦ᵣ e )%asn.
 

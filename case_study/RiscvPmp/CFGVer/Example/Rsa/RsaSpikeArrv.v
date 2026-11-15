@@ -30,8 +30,8 @@ Definition cpCtx : LCtx :=
 
 (* angelic: the block's variables are bound by the heap search *)
 Definition cp_pre : Assertion (cpCtx ▻ "a"∷ty_xlenbits) :=
-  ( clem_arrv_angelic 1 1 "src" (term_var "s") (term_var "n") (term_var "e") (term_var "vs")
-    ∗ clem_arrv_angelic 1 1 "dst" (term_var "d") (term_var "n") (term_var "f") (term_var "ws") )%asn.
+  ( clem_arrv 1 1 "src" (term_var "s") (term_var "n") (term_var "e") (term_var "vs")
+    ∗ clem_arrv 1 1 "dst" (term_var "d") (term_var "n") (term_var "f") (term_var "ws") )%asn.
 
 (* the destination now holds the SAME term vs -- no existential *)
 Definition cp_post : Assertion (cpCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=

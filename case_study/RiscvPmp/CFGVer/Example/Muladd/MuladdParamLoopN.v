@@ -78,9 +78,9 @@ Section Template.
     if ln_latch_x L then eX else eM.
 
   Definition ln_pre : Assertion (lnCtx ▻ "a"∷ty_xlenbits) :=
-    ( clem_arrv_angelic 4 4 (ln_tm L) (ln_back (term_var "eM") (term_var "n") 0)
+    ( clem_arrv 4 4 (ln_tm L) (ln_back (term_var "eM") (term_var "n") 0)
         (term_var "n") (term_var "eM") (term_var "rM")
-      ∗ clem_arrv_angelic 4 4 (ln_tx L) (ln_back (term_var "eX") (term_var "n") 0)
+      ∗ clem_arrv 4 4 (ln_tx L) (ln_back (term_var "eX") (term_var "n") 0)
           (term_var "n") (term_var "eX") (term_var "rX")
       ∗ ln_rx L ↦ᵣ ln_back (term_var "eX") (term_var "n") 0
       ∗ ln_rm L ↦ᵣ ln_back (term_var "eM") (term_var "n") 0
@@ -94,10 +94,10 @@ Section Template.
   (* m's suffix unchanged, x's suffix with new values, both pointers at
      their ends *)
   Definition ln_post : Assertion (lnCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-    ( clem_arrv_angelic 4 4 (ln_tm L) (ln_back (term_var "eM") (term_var "n") 0)
+    ( clem_arrv 4 4 (ln_tm L) (ln_back (term_var "eM") (term_var "n") 0)
         (term_var "n") (term_var "eM") (term_var "rM")
       ∗ asn.exist "xs" (clemv_ty 4)
-          (clem_arrv_angelic 4 4 (ln_tx L) (ln_back (term_var "eX") (term_var "n") 0)
+          (clem_arrv 4 4 (ln_tx L) (ln_back (term_var "eX") (term_var "n") 0)
              (term_var "n") (term_var "eX") (term_var "xs"))
       ∗ ln_rx L ↦ᵣ term_var "eX"
       ∗ ln_rm L ↦ᵣ term_var "eM"

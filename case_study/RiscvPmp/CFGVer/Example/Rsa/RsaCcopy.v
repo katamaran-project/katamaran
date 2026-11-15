@@ -245,8 +245,8 @@ Definition ccl_pre_g (nz : bool) (ts td : string) : Assertion (cclCtx ▻ "a"∷
     ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5")
     ∗ asn.exist "v6" ty_xlenbits (A6 ↦ᵣ term_var "v6")
     ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "E" ∗ secLeakvar "S"
-    ∗ clem_arrv_angelic 1 1 ts (term_var "p") (term_var "c") (term_var "E") (term_var "srest")
-    ∗ clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "drest")
+    ∗ clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "E") (term_var "srest")
+    ∗ clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "drest")
     ∗ secLeakvar "c" ∗ (if nz then clem_nonzero (term_var "c") else ⊤%asn)
     ∗ asn.formula (formula_relop bop.eq (term_var "E") (t_end (term_var "p") (term_var "c")))
     ∗ asn.or
@@ -271,10 +271,10 @@ Definition ccl_post_g (ts td : string) (sv : Term cclP (clemv_ty 1)) (dlimb : As
   let dst k :=
     ( ccl_at (term_var "p") (term_var "S") k
       ∗ asn.exist "dl'" (clemv_ty 1)
-          (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F")
+          (clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "F")
              (cons_terms (List.skipn k (hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3")))
                 (term_var "dl'"))) )%asn in
-  ( clem_arrv_angelic 1 1 ts (term_var "p") (term_var "c") (term_var "E") sv
+  ( clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "E") sv
     ∗ asn.or (ccl_limbs (term_var "p") (term_var "S") ∗ dlimb)
         (asn.or (dst 0%nat) (asn.or (dst 1%nat) (asn.or (dst 2%nat) (dst 3%nat))))
     ∗ asn.exist "w0" ty_xlenbits (A0 ↦ᵣ term_var "w0")
@@ -287,7 +287,7 @@ Definition ccl_post_g (ts td : string) (sv : Term cclP (clemv_ty 1)) (dlimb : As
 Definition ccl_post (ts td : string) : Assertion cclP :=
   ccl_post_g ts td (term_var "srest")
     (asn.exist "dd" (clemv_ty 1)
-       (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "dd"))).
+       (clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "dd"))).
 
 Definition cclSpec (ts td : string) : SegSpec cclF cclE :=
   MkSegSpec "q" (ExitOff 40) ccl_instrs 14 [] (ccl_pre ts td) (ccl_post ts td).
@@ -307,7 +307,7 @@ Definition ccl_blk_with (pre : Assertion (cclCtx ▻ "a"∷ty_xlenbits)) (post :
   {| blk_fixed := cclF; blk_entry := cclE;
      blk_contract := gen_seg_contract (term_var "q") (term_var "q") ccl_instrs 40 14 [] pre post |}.
 Definition ccl_dkeep : Assertion cclP :=
-  clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "drest").
+  clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "drest").
 
 (* (c1) the destination's limbs keep their old value (under a secret ctl
    they hold either array's bytes) *)
@@ -318,7 +318,7 @@ Proof. Time Fail solve_cc_all. Abort.
 Goal cfg_vc_loop (ccl_blk_with (ccl_pre "vs" "dv")
   (ccl_post_g "vs" "dv" (term_var "drest")
      (asn.exist "dd" (clemv_ty 1)
-        (clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "dd")))))
+        (clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "dd")))))
   ccl_annot.
 Proof. Time Fail solve_cc_all. Abort.
 (* (c3) no `c <> 0`: auto-open's take_first cannot fire *)

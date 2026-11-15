@@ -180,14 +180,14 @@ Definition t_val2 {Σ} (d r : Term Σ (clemv_ty 4)) : Term Σ (clemv_ty 4) :=
 (* ------------------------------------------------------------------------ *)
 Definition mm_arrays {Σ} (c k eY eM eD yE mE dS : Term Σ ty_xlenbits)
     (yr yd mr md dd dw dr : Term Σ (clemv_ty 4)) : Assertion Σ :=
-  ( clem_arrv_angelic 4 4 "yv" (ln_back eY c 0) c eY yr
-    ∗ clem_arrv_angelic 4 (-4) "yd" (ln_back eY c (-4)) k yE yd
-    ∗ clem_arrv_angelic 4 4 "mv" (ln_back eM c 0) c eM mr
-    ∗ clem_arrv_angelic 4 (-4) "md" (ln_back eM c (-4)) k mE md
-    ∗ clem_arrv_angelic 4 4 "dr" (ln_back eD c 0) c eD dr
-    ∗ clem_arrv_angelic 4 4 "dw" (ln_back eD c (-4)) (term_val ty_xlenbits (bv.of_N 1))
+  ( clem_arrv 4 4 "yv" (ln_back eY c 0) c eY yr
+    ∗ clem_arrv 4 (-4) "yd" (ln_back eY c (-4)) k yE yd
+    ∗ clem_arrv 4 4 "mv" (ln_back eM c 0) c eM mr
+    ∗ clem_arrv 4 (-4) "md" (ln_back eM c (-4)) k mE md
+    ∗ clem_arrv 4 4 "dr" (ln_back eD c 0) c eD dr
+    ∗ clem_arrv 4 4 "dw" (ln_back eD c (-4)) (term_val ty_xlenbits (bv.of_N 1))
         (ln_back eD c 0) dw
-    ∗ clem_arrv_angelic 4 4 "dd" dS k (ln_back eD c (-4)) dd )%asn.
+    ∗ clem_arrv 4 4 "dd" dS k (ln_back eD c (-4)) dd )%asn.
 
 Definition mmCtx : LCtx :=
   ["q"∷ty_xlenbits; "eY"∷ty_xlenbits; "eM"∷ty_xlenbits; "eD"∷ty_xlenbits;
@@ -240,15 +240,15 @@ Definition mmtCtx : LCtx := mmtF ▻▻ mmtE.
    unrolled loop, whose eD is the end of its share) *)
 Definition mm_d {Σ} (td : string) (c kd eD dS : Term Σ ty_xlenbits) (dd dw dr : Term Σ (clemv_ty 4))
     : Assertion Σ :=
-  ( clem_arrv_angelic 4 4 td (ln_back eD c 0) c eD dr
-    ∗ clem_arrv_angelic 4 4 "dw" (ln_back eD c (-4)) (term_val ty_xlenbits (bv.of_N 1))
+  ( clem_arrv 4 4 td (ln_back eD c 0) c eD dr
+    ∗ clem_arrv 4 4 "dw" (ln_back eD c (-4)) (term_val ty_xlenbits (bv.of_N 1))
         (ln_back eD c 0) dw
-    ∗ clem_arrv_angelic 4 4 "dd" dS kd (ln_back eD c (-4)) dd )%asn.
+    ∗ clem_arrv 4 4 "dd" dS kd (ln_back eD c (-4)) dd )%asn.
 
 Definition mm_ym {Σ} (ty tm : string) (c eY eM : Term Σ ty_xlenbits) (yr mr : Term Σ (clemv_ty 4))
     : Assertion Σ :=
-  ( clem_arrv_angelic 4 4 ty (ln_back eY c 0) c eY yr
-    ∗ clem_arrv_angelic 4 4 tm (ln_back eM c 0) c eM mr )%asn.
+  ( clem_arrv 4 4 ty (ln_back eY c 0) c eY yr
+    ∗ clem_arrv 4 4 tm (ln_back eM c 0) c eM mr )%asn.
 
 Definition mmt_pre : Assertion (mmtCtx ▻ "a"∷ty_xlenbits) :=
   ( mm_ym "yt" "mt" (term_var "c") (term_var "eY") (term_var "eM") (term_var "yr") (term_var "mr")
@@ -357,7 +357,9 @@ Proof. Fail solve [solve_mb_vc]. Abort.
    nothing instantiated the next j, and the VC failed -- killed at 11 GB,
    2026-11-05; see Example/InvLint.v.)  Do-while: c <> 0 in the pre.
 
-   `secLeakvar c, k` come BEFORE mm_bounds, so `L4 = k + c` is assumed with
+   `secLeakvar c, k` run BEFORE mm_bounds (asn_canon puts every secLeak
+   ahead of the equations, PLAN-order-free-consume T2; the written order no
+   longer matters), so `L4 = k + c` is assumed with
    c, k already public and the solver's S2 eliminates L4, not k (PLAN-rsa O5,
    PLAN-bv-arith-solver O6); L4 is therefore not stated public (mmt's T
    likewise). *)

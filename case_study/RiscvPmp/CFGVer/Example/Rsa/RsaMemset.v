@@ -60,12 +60,12 @@ Definition msl_pre (td : string) : Assertion (mslCtx ▻ "a"∷ty_xlenbits) :=
   ( A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c" ∗ A1 ↦ᵣ term_var "v"
     ∗ secLeakvar "r" ∗ secLeakvar "c" ∗ secLeakvar "v"
     ∗ clem_nonzero (term_var "c")
-    ∗ clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn.
+    ∗ clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn.
 
 (* the suffix holding SOME public value, A1 = v *)
 Definition msl_post (td : string) : Assertion (mslCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   ( asn.exist "ds" (clemv_ty 1)
-      (clem_arrv_angelic 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "ds")
+      (clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "ds")
        ∗ secLeakvar "ds")
     ∗ A1 ↦ᵣ term_var "v"
     ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
@@ -91,14 +91,14 @@ Goal cfg_vc_loop (msl_blk_with
   ( A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c" ∗ A1 ↦ᵣ term_var "v"
     ∗ secLeakvar "r" ∗ secLeakvar "c"
     ∗ clem_nonzero (term_var "c")
-    ∗ clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn)
+    ∗ clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn)
   msl_annot.
 Proof. Fail solve [solve_mb_vc]. Abort.
 (* (c2) no `c <> 0`: auto-open's take_first cannot fire *)
 Goal cfg_vc_loop (msl_blk_with
   ( A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c" ∗ A1 ↦ᵣ term_var "v"
     ∗ secLeakvar "r" ∗ secLeakvar "c" ∗ secLeakvar "v"
-    ∗ clem_arrv_angelic 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn)
+    ∗ clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn)
   msl_annot.
 Proof. Fail solve [solve_mb_vc]. Abort.
 

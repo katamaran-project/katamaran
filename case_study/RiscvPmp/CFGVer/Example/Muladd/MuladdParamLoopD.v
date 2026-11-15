@@ -43,7 +43,7 @@ Definition asn_arr {Σ} (w : nat) (s : Z) (t : string) (a n e : Term Σ ty_xlenb
 Definition asn_arr_angelic {Σ} (w : nat) (s : Z) (t : string) (a n e : Term Σ ty_xlenbits)
     : Assertion Σ :=
   asn.exist "vs" (clemv_ty w)
-    (clem_arrv_angelic w s t (subst a sub_wk1) (subst n sub_wk1) (subst e sub_wk1)
+    (clem_arrv w s t (subst a sub_wk1) (subst n sub_wk1) (subst e sub_wk1)
        (@term_var _ "vs" _ ctx.in_zero)).
 
 Definition asn_in_range {Σ} (x : Term Σ ty_xlenbits) : Assertion Σ :=

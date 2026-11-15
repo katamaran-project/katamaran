@@ -101,9 +101,9 @@ Open Scope Z_scope.
 (*                                                                           *)
 (* No program arguments and no patterns: an instruction boundary has no      *)
 (* program variables.  The logic variables are bound ANGELICALLY by the      *)
-(* consume of the ARRAY chunk, which comes first and uses chunk_angelic --   *)
-(* only consume_chunk_angelic searches the heap (Monads.v).  The cell next  *)
-(* to it is then matched precisely at `a ± s`.                               *)
+(* consume of the ARRAY chunk, which comes first: every `asn.chunk` consume  *)
+(* searches the heap (Monads.v, PLAN-order-free-consume T1).  The cell next  *)
+(* to it is then matched at `a ± s`.                                         *)
 (* ========================================================================= *)
 Inductive CLem : Set :=
   (* The array whose contents are NAMED (`arrv`, Sig.v; PLAN-rsa.md Phase 2,
@@ -207,9 +207,6 @@ Definition clemv_ctx (w : nat) : LCtx :=
 Definition clem_arrv {Σ} (w : nat) (s : Z) (t : string) (a n e : Term Σ ty_xlenbits)
     (vs : Term Σ (clemv_ty w)) : Assertion Σ :=
   asn.chunk (chunk_user (arrv w s t) [a; n; e; vs]).
-Definition clem_arrv_angelic {Σ} (w : nat) (s : Z) (t : string) (a n e : Term Σ ty_xlenbits)
-    (vs : Term Σ (clemv_ty w)) : Assertion Σ :=
-  asn.chunk_angelic (chunk_user (arrv w s t) [a; n; e; vs]).
 Definition clem_ptsto {Σ} (w : nat) (x : Term Σ ty_xlenbits)
     (v : Term Σ (clem_cell_ty w)) : Assertion Σ :=
   asn.chunk (chunk_user (ptstomem w) [x; v]).
@@ -220,7 +217,6 @@ Definition clem_nonzero {Σ} (n : Term Σ ty_xlenbits) : Assertion Σ :=
 Definition clem_x4 {Σ} (n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvmul (term_val ty_xlenbits (bv.of_N 4)) n.
 Arguments clem_arrv {Σ} w s t a n e vs.
-Arguments clem_arrv_angelic {Σ} w s t a n e vs.
 Arguments clem_ptsto {Σ} w x v.
 (* the four bytes of a word, least significant first, exactly as
    bv.le_bytes (the eval of uop.regroup) splits it: take 8 of successive
@@ -245,7 +241,7 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
   match k with
   | clem_arrv_take_first w s t =>
       MkLemma [ctx] (clemv_ctx w) [env]
-        (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (clem_nonzero (term_var "n")))
         (asn.exist "x" (clem_cell_ty w) (asn.exist "r" (clemv_ty w)
            (asn.sep (clem_ptsto w (term_var "a") (term_var "x"))
@@ -256,14 +252,14 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
                        (term_binop bop.cons (term_var "x") (term_var "r")))))))))
   | clem_arrv_add_first w s t =>
       MkLemma [ctx] (clemv_ctx w ▻ "x"∷clem_cell_ty w) [env]
-        (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (asn.sep (clem_ptsto w (clem_off (term_var "a") (- s)) (term_var "x"))
               (clem_range w (clem_off (term_var "a") (- s)))))
         (clem_arrv w s t (clem_off (term_var "a") (- s)) (clem_off (term_var "n") 1) (term_var "e")
            (term_binop bop.cons (term_var "x") (term_var "vs")))
   | clem_arrv_add_last w s t =>
       MkLemma [ctx] (clemv_ctx w ▻ "x"∷clem_cell_ty w) [env]
-        (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (asn.sep (clem_ptsto w (term_var "e") (term_var "x"))
               (clem_range w (term_var "e"))))
         (clem_arrv w s t (term_var "a") (clem_off (term_var "n") 1) (clem_off (term_var "e") s)
@@ -271,7 +267,7 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
               (term_binop bop.cons (term_var "x") (term_val (clemv_ty w) nil))))
   | clem_arrv_take_last w s t =>
       MkLemma [ctx] (clemv_ctx w) [env]
-        (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (clem_nonzero (term_var "n")))
         (asn.exist "x" (clem_cell_ty w) (asn.exist "r" (clemv_ty w)
            (asn.sep (clem_ptsto w (clem_off (term_var "e") (- s)) (term_var "x"))
@@ -283,7 +279,7 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
                           (term_binop bop.cons (term_var "x") (term_val (clemv_ty w) nil))))))))))
   | clem_arrv_nonempty w s t =>
       MkLemma [ctx] (clemv_ctx w) [env]
-        (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (asn.formula (formula_relop bop.neq (term_var "a") (term_var "e"))))
         (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (clem_nonzero (term_var "n")))
@@ -297,7 +293,7 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
       (* `vs = []` only for w ≥ 1 (SpecIris interp_arrv_count0): for w = 0
          cells own no bytes, so a count of 0 mod 2^32 says nothing *)
       MkLemma [ctx] ["a"∷ty_xlenbits; "e"∷ty_xlenbits; "vs"∷clemv_ty w] [env]
-        (clem_arrv_angelic w s t (term_var "a") (term_val ty_xlenbits bv.zero) (term_var "e")
+        (clem_arrv w s t (term_var "a") (term_val ty_xlenbits bv.zero) (term_var "e")
            (term_var "vs"))
         (asn.sep (asn.formula (formula_relop bop.eq (term_var "a") (term_var "e")))
            (asn.formula (if Nat.eqb w 0 then formula_true
@@ -306,7 +302,7 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
       (* w ≥ 1 is what makes it sound (as for empty_elim); for w = 0 the
          precondition is False *)
       MkLemma [ctx] ["a"∷ty_xlenbits; "e"∷ty_xlenbits; "vs"∷clemv_ty w] [env]
-        (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_val ty_xlenbits bv.zero) (term_var "e")
+        (asn.sep (clem_arrv w s t (term_var "a") (term_val ty_xlenbits bv.zero) (term_var "e")
                     (term_var "vs"))
            (asn.formula (match w with O => formula_false | S _ => formula_true end)))
         (asn.sep (clem_arrv w s t (term_var "a") (term_val ty_xlenbits bv.zero) (term_var "e")
@@ -316,32 +312,32 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
       MkLemma [ctx]
         ["a1"∷ty_xlenbits; "n"∷ty_xlenbits; "e1"∷ty_xlenbits; "v1"∷clemv_ty w;
          "a2"∷ty_xlenbits; "e2"∷ty_xlenbits; "v2"∷clemv_ty w] [env]
-        (asn.sep (clem_arrv_angelic w s t1 (term_var "a1") (term_var "n") (term_var "e1") (term_var "v1"))
-           (asn.sep (clem_arrv_angelic w s t2 (term_var "a2") (term_var "n") (term_var "e2") (term_var "v2"))
+        (asn.sep (clem_arrv w s t1 (term_var "a1") (term_var "n") (term_var "e1") (term_var "v1"))
+           (asn.sep (clem_arrv w s t2 (term_var "a2") (term_var "n") (term_var "e2") (term_var "v2"))
               (asn.formula (formula_relop bop.eq (term_var "a1") (term_var "e1")))))
         (asn.sep (clem_arrv w s t1 (term_var "a1") (term_var "n") (term_var "e1") (term_var "v1"))
            (asn.sep (clem_arrv w s t2 (term_var "a2") (term_var "n") (term_var "e2") (term_var "v2"))
               (asn.formula (formula_relop bop.eq (term_var "a2") (term_var "e2")))))
   | clem_arrv_drop w s t =>
       MkLemma [ctx] (clemv_ctx w) [env]
-        (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
         (asn.formula formula_true)
   | clem_arrv_flip w s t =>
       MkLemma [ctx] (clemv_ctx w) [env]
-        (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
         (clem_arrv w (- s) t (clem_off (term_var "e") (- s)) (term_var "n")
            (clem_off (term_var "a") (- s)) (term_unop uop.rev (term_var "vs")))
   | clem_arrv_join w s t1 t2 t =>
       MkLemma [ctx]
         ["a"∷ty_xlenbits; "n"∷ty_xlenbits; "e"∷ty_xlenbits; "v1"∷clemv_ty w;
          "n2"∷ty_xlenbits; "e2"∷ty_xlenbits; "v2"∷clemv_ty w] [env]
-        (asn.sep (clem_arrv_angelic w s t1 (term_var "a") (term_var "n") (term_var "e") (term_var "v1"))
+        (asn.sep (clem_arrv w s t1 (term_var "a") (term_var "n") (term_var "e") (term_var "v1"))
            (clem_arrv w s t2 (term_var "e") (term_var "n2") (term_var "e2") (term_var "v2")))
         (clem_arrv w s t (term_var "a") (term_binop bop.bvadd (term_var "n") (term_var "n2"))
            (term_var "e2") (term_binop bop.append (term_var "v1") (term_var "v2")))
   | clem_arrv_split w s t t1 t2 r =>
       MkLemma [ctx] (clemv_ctx w ▻ "k"∷ty_xlenbits) [env]
-        (asn.sep (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (asn.sep (RiscvPmpCFGVerifSpec.asn_reg_ptsto (term_val ty_regno r) (term_var "k"))
               (asn.sep (asn.formula (formula_secLeak (term_var "k")))
                  (asn.formula (formula_relop bop.bvule (term_var "k") (term_var "n"))))))
@@ -353,38 +349,38 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
                        (term_binop bop.append (term_var "v1") (term_var "v2")))))))))
   | clem_arrv_to_bytes t =>
       MkLemma [ctx] (clemv_ctx 4) [env]
-        (clem_arrv_angelic 4 4 t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (clem_arrv 4 4 t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
         (clem_arrv 1 1 t (term_var "a") (clem_x4 (term_var "n")) (term_var "e")
            (term_unop uop.regroup (term_var "vs")))
   | clem_arrv_of_bytes t =>
       MkLemma [ctx] ["a"∷ty_xlenbits; "k"∷ty_xlenbits; "e"∷ty_xlenbits; "v"∷clemv_ty 4] [env]
-        (asn.sep (clem_arrv_angelic 1 1 t (term_var "a") (clem_x4 (term_var "k")) (term_var "e")
+        (asn.sep (clem_arrv 1 1 t (term_var "a") (clem_x4 (term_var "k")) (term_var "e")
                     (term_unop uop.regroup (term_var "v")))
            (asn.formula (formula_relop bop.bvult (term_var "k")
               (term_val ty_xlenbits (bv.of_N 0x40000000)))))
         (clem_arrv 4 4 t (term_var "a") (term_var "k") (term_var "e") (term_var "v"))
   | clem_arrv_empty_at w s t t' =>
       MkLemma [ctx] (clemv_ctx w) [env]
-        (clem_arrv_angelic w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
+        (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
         (asn.sep (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
            (clem_arrv w s t' (term_var "a") (term_val ty_xlenbits bv.zero) (term_var "a")
               (term_val (clemv_ty w) nil)))
   | clem_arrv_regroup_cons t =>
       MkLemma [ctx]
         ["a"∷ty_xlenbits; "n"∷ty_xlenbits; "e"∷ty_xlenbits; "x"∷clem_cell_ty 4; "r"∷clemv_ty 4] [env]
-        (clem_arrv_angelic 1 1 t (term_var "a") (term_var "n") (term_var "e")
+        (clem_arrv 1 1 t (term_var "a") (term_var "n") (term_var "e")
            (term_unop uop.regroup (term_binop bop.cons (term_var "x") (term_var "r"))))
         (clem_arrv 1 1 t (term_var "a") (term_var "n") (term_var "e")
            (clem_word_bytes (term_var "x") (term_unop uop.regroup (term_var "r"))))
   | clem_arrv_word_of_bytes1 t =>
       MkLemma [ctx] ["a"∷ty_xlenbits; "e"∷ty_xlenbits; "x"∷clem_cell_ty 4] [env]
-        (clem_arrv_angelic 1 1 t (term_var "a") (term_val ty_xlenbits (bv.of_N 4)) (term_var "e")
+        (clem_arrv 1 1 t (term_var "a") (term_val ty_xlenbits (bv.of_N 4)) (term_var "e")
            (clem_word_bytes (term_var "x") (term_val (clemv_ty 1) nil)))
         (clem_arrv 4 4 t (term_var "a") (term_val ty_xlenbits (bv.of_N 1)) (term_var "e")
            (term_binop bop.cons (term_var "x") (term_val (clemv_ty 4) nil)))
   | clem_arrv_of_bytes_any t =>
       MkLemma [ctx] ["a"∷ty_xlenbits; "k"∷ty_xlenbits; "e"∷ty_xlenbits; "vs"∷clemv_ty 1] [env]
-        (asn.sep (clem_arrv_angelic 1 1 t (term_var "a") (clem_x4 (term_var "k")) (term_var "e")
+        (asn.sep (clem_arrv 1 1 t (term_var "a") (clem_x4 (term_var "k")) (term_var "e")
                     (term_var "vs"))
            (asn.formula (formula_relop bop.bvult (term_var "k")
               (term_val ty_xlenbits (bv.of_N 0x40000000)))))

@@ -156,7 +156,17 @@ term, precondition with the base bound plus register/memory assertions.
 - The notation `{{ P }} i @cfg[ fl ]` is `Local` to `Example/MvSwap.v`: it turns
   `{{`/`}}` into lexer keywords that break any other `}}`.
 
-### `∗` ORDER MATTERS in a consumed assertion: pure conjuncts LAST
+### `∗` order in a consumed HAND-WRITTEN assertion: pure conjuncts LAST
+
+What is order-free already: **chunks** (since PLAN-order-free-consume T1, an
+`asn.chunk` consume is the angelic heap search, so chunk order never decides
+success) and **every generated segment contract** (`gen_seg_contract_at`
+reorders pre and post with `asn_canon`, class table in
+**cfgver-gen-contract-internals**; the written order of a `SegSpec`'s
+`pre`/`post` is irrelevant). What is NOT: a hand-written contract consumed
+as written — `SepContract`s (`Spec.v`), lemma contracts, `gen_contract*`
+outputs. For those the rule below still holds, until a consume scheduler
+lands (PLAN-order-free-consume §9 end).
 
 `consume` walks `∗` left to right, and a `SepContract`'s logic variables arrive
 as unconstrained ANGELIC evars (`call_contract`; only those in
