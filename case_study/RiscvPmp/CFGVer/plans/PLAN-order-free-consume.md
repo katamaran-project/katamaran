@@ -2,6 +2,8 @@
 
 Status: Phase 1 (T1) DONE GREEN e7d92517 (§8). Phase 2 (T2 + 2b + 2c) DONE GREEN be2feac3 (§9). Phase 3 DONE 6e072099 (§10), light-checked only.
 
+**SUPERSEDED (2026-11-15): the next step is in plans/PLAN-consume-scheduler.md (drafted + decided, 884a5687). Resume from ITS handoff.**
+
 **HANDOFF (2026-11-15, after 6e072099).**
 - LANDED: Phase 3 (§10). The order rules are RESCOPED to hand-written contracts, not deleted (cfgver-contracts, core-solver, cfgver-solve-vc; archive `.claude/archive/consume-order-rules-2026-11-14.md`); the `asn_canon` class table is in cfgver-gen-contract-internals; `clem_arrv_angelic` is deleted and renamed to `clem_arrv` everywhere tracked. Probes ZZCanon/ZZCanonLint/ZZMmbP2 deleted.
 - GREEN (light check only, Emiel "Fold into scheduler"): Verifier, SpecIris (75 s, 8.06 GB), Tables/Contracts/GenContract/GenSegment/Prelude, MuladdParamClose, RsaSpikeArrv (Fail controls still fail), RsaMemcpy. Everything else downstream of Verifier.v is STALE until the scheduler's full rebuild, which is the merge's check.

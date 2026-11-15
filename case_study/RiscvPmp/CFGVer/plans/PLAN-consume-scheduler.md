@@ -1,6 +1,13 @@
 # PLAN-consume-scheduler: the engine, not the author, decides when a pure atom runs
 
 Status: DECIDED (2026-11-15, §7). GO for Phases 0–2 (light builds only); the full rebuild (Phase 3) still needs Emiel's OK.
+**HANDOFF (2026-11-15, after 884a5687).**
+- LANDED: this PLAN, drafted and decided (§7). No code changed yet.
+- GREEN state inherited from PLAN-order-free-consume 6e072099: light check only (Verifier chain, SpecIris, MuladdParamClose, RsaSpikeArrv, RsaMemcpy). Everything else downstream of Verifier.v is STALE until Phase 3's full rebuild.
+- NEXT: Phase 0. Write probe `Example/Rsa/ZZSched.v` (hand-written assertions consumed in several orders, §4 Phase 0 cases) and record which orders fail or leave residuals TODAY. Then Phase 1 (consume scheduler + `refine_consume'`, with Q1(b) evar plumbing incl. Verifier.v `sexec_block` and VerifierRel `rconsume_at`), then Phase 2 (produce hoist). Light builds only. Load `rocq-implementation` before the first `.v` edit.
+- WAITING ON EMIEL: nothing until the end of Phase 2; then the OK for the Phase 3 full rebuild.
+- Still open from the old PLAN: the ≈11.5 GB SIGKILL source (old §9); raw `asn.chunk_angelic` in MuladdParamLoopD(0/Ang)/MuladdParamTail (not in scope).
+
 Branch: `issue/arrv-auto`, a follow-up of PLAN-order-free-consume (§9 "the real fix", §10, HANDOFF). It blocks mmoRec (PLAN-arrv-auto).
 The Coq below is a SKETCH and has not been checked.
 
