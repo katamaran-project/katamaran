@@ -4,7 +4,9 @@ Status: DONE. Phases 0–3 GREEN (3f20e8bd); Phase 4 docs done (see §10).
 **HANDOFF (2026-11-15, after Phase 4). READ THIS FIRST.**
 - Phase 4 DONE (Emiel "Go"): order rules removed from cfgver-contracts, core-solver, cfgver-solve-vc (verbatim in `.claude/archive/consume-order-rules-2026-11-15.md`); new "Consume scheduler" section in core-monads; asn_canon table marked a hint in cfgver-gen-contract-internals. One finding, §10: written order is still the TIE-BREAK, so the docs keep a reduced rule.
 - ZZ probes `ZZSched.v`, `ZZHoistD0.v`, `ZZHoistD0Dbg.v` deleted (Emiel "Delete them"; untracked, their results are in §8–§9).
-- NEXT: mmoRec (PLAN-arrv-auto). No background jobs running.
+- Commit: 9b0d0c9e (docs only; no `.v` touched, so nothing rebuilt; the last build state is Phase 3's full GREEN rebuild, 3f20e8bd).
+- NEXT: mmoRec, the montymul outer loop (PLAN-arrv-auto P3 montymul entry, ~line 131; design "Latch joins", Emiel). It was BLOCKED on ∗-order (PLAN-order-free-consume §1). First step: re-run the untracked probe `Example/Rsa/ZZMmo.v` (mmo_pre/mmo_post + stand-in tests; imports RsaMontymul AND RsaMontymulOuter, both .vo's built in Phase 3) to confirm the scheduler unblocks the R·X·D order. It still says `clem_arrv_angelic`, merged into `clem_arrv` by order-free Phase 3: rename first. Where mmoRec's real definition lands (the probe sits downstream of RsaMontymulOuter.v, which is not in `_CoqProject`) is decided when it is written. No decision is waiting on Emiel.
+- No background jobs running.
 
 **HANDOFF (2026-11-15 late, after Phase 3).** (superseded by the HANDOFF above)
 - Phase 3 DONE, GREEN (commit 3f20e8bd): full `make -j1 TIMED=1 -k` of `_CoqProject` (nothing left in `make -n`) + `RsaMontymulOuter.v` by hand. Every `Fail` control still fails; sentinels at baseline. One fix: `PaddedLoopResult.v` (missed by old Phase 2's `asn_canon`, not a scheduler regression). Numbers in §9 "Phase 3 result".
