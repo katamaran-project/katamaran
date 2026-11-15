@@ -1,7 +1,12 @@
 # PLAN-consume-scheduler: the engine, not the author, decides when a pure atom runs
 
-Status: Phases 0–3 DONE (Phase 3 full rebuild GREEN 3f20e8bd). Phase 4 (docs) next, pending Emiel's GO.
-**HANDOFF (2026-11-15 late, after Phase 3). READ THIS FIRST.**
+Status: DONE. Phases 0–3 GREEN (3f20e8bd); Phase 4 docs done (see §10).
+**HANDOFF (2026-11-15, after Phase 4). READ THIS FIRST.**
+- Phase 4 DONE (Emiel "Go"): order rules removed from cfgver-contracts, core-solver, cfgver-solve-vc (verbatim in `.claude/archive/consume-order-rules-2026-11-15.md`); new "Consume scheduler" section in core-monads; asn_canon table marked a hint in cfgver-gen-contract-internals. One finding, §10: written order is still the TIE-BREAK, so the docs keep a reduced rule.
+- ZZ probes `ZZSched.v`, `ZZHoistD0.v`, `ZZHoistD0Dbg.v` deleted (Emiel "Delete them"; untracked, their results are in §8–§9).
+- NEXT: mmoRec (PLAN-arrv-auto). No background jobs running.
+
+**HANDOFF (2026-11-15 late, after Phase 3).** (superseded by the HANDOFF above)
 - Phase 3 DONE, GREEN (commit 3f20e8bd): full `make -j1 TIMED=1 -k` of `_CoqProject` (nothing left in `make -n`) + `RsaMontymulOuter.v` by hand. Every `Fail` control still fails; sentinels at baseline. One fix: `PaddedLoopResult.v` (missed by old Phase 2's `asn_canon`, not a scheduler regression). Numbers in §9 "Phase 3 result".
 - NEXT: Phase 4 docs (§4), then mmoRec (PLAN-arrv-auto). Ask Emiel first: Phase 4 GO, and whether the ZZ probes (`Example/Rsa/ZZSched.v`, `Example/Muladd/ZZHoistD0.v`, `ZZHoistD0Dbg.v`) can now be deleted.
 - No background jobs running.
@@ -210,3 +215,11 @@ Negative controls for Phase 3 (unchanged from the old PLAN, 15 non-ZZ files with
 - **Real cost increases:** VerifierRel 122.8 [97.9] (1.25×, the `rconsume_at` evs plumbing), GenSegment 13.8 [11.3]. Both under the cutoff.
 - **Contention, not regressions:** pass 1's watchdog killed `Validity.v` at 23 s user [12.3]; it is library loading plus trivial proofs, and re-timed at 12.1 in pass 2. SolverLin 19.1 [7.1], Countdown 19.1 [7.6], MuladdParamClose 13.0 [7.0] showed the same ≈ +11 s in the same stretch of pass 1. Their neighbours MvSwap/Jumps were at 1.0×, so it was transient contention (the old PLAN §9 saw the same). They built green and were not re-timed.
 - **One failure, fixed:** `Example/PaddedLoopResult.v:140` `iFrame: cannot frame` in ImplPre. Cause: old Phase 2 (`asn_canon` in `gen_seg_contract_at`, be2feac3) changed `plLink`'s precondition, but that phase rebuilt only the 40 SegSpec users and this file was not among them (last built post-T1). Fix mirrors `CountdownRecResult.v:165`: `cbn -[bv.of_N asn_canon]. rewrite asn_canon_interp. cbn -[bv.of_N].` Proof script only; the statement is unchanged. Now 20.6 s [20.55]. This is the "also checks PLAN-order-free-consume Phase 3" item, and it caught exactly this.
+
+
+## 10. Phase 4 result (2026-11-15): docs
+
+Done as planned, with one correction to the plan's premise "delete the order rules for good". Reading the code (`Symbolic/Monads.v`, `rescan_pass` oldest first, `flush` = rescan then `assert_all` in insertion order), written order is still the TIE-BREAK among deferred atoms that become ready together, and `pins_first` asserts a spine's pins before its other atoms. So:
+- REMOVED (archived verbatim): "pure conjuncts last" as a correctness rule, the conjunct-order-bug diagnosis in cfgver-solve-vc, "consume walks ∗ left to right" in core-solver/core-monads.
+- KEPT, reduced: (1) write a `secLeakvar` before an equation over the same variables, a tie-break for S2's `pick_pref` (R2 was never measured in a consume); (2) the pattern-match point (a match on an unpinned evar splits at once; the produce hoist does not cross branches); `checked_mem_read`/`mem_read` keep `secLeakvar "inv"` in front. Whether moving it after the match is now harmless (same-spine hoist) is untested.
+- asn_canon: its class order is a hint (chunk order + initial agenda order); "publicness before equations" still pays for the same tie-break reason.

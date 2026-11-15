@@ -156,38 +156,36 @@ term, precondition with the base bound plus register/memory assertions.
 - The notation `{{ P }} i @cfg[ fl ]` is `Local` to `Example/MvSwap.v`: it turns
   `{{`/`}}` into lexer keywords that break any other `}}`.
 
-### `∗` order in a consumed HAND-WRITTEN assertion: pure conjuncts LAST
+### `∗` order in a consumed assertion: the engine schedules it
 
-What is order-free already: **chunks** (since PLAN-order-free-consume T1, an
-`asn.chunk` consume is the angelic heap search, so chunk order never decides
-success) and **every generated segment contract** (`gen_seg_contract_at`
-reorders pre and post with `asn_canon`, class table in
-**cfgver-gen-contract-internals**; the written order of a `SegSpec`'s
-`pre`/`post` is irrelevant). What is NOT: a hand-written contract consumed
-as written — `SepContract`s (`Spec.v`), lemma contracts, `gen_contract*`
-outputs. For those the rule below still holds, until a consume scheduler
-lands (PLAN-order-free-consume §9 end).
+Since PLAN-consume-scheduler (2026-11-15) the written order of `∗` no longer
+decides whether ANY consumed assertion goes through: `SepContract`s
+(`Spec.v`), lemma contracts, `gen_contract*` outputs and generated segment
+contracts alike. `consume` defers a pure atom that mentions an unpinned evar,
+asserts the pins of each spine first, and retries the deferred atoms after
+every chunk, pin and pattern match (mechanism: **core-monads**, "Consume
+scheduler"). Chunks have been order-free since PLAN-order-free-consume T1.
+Write a contract in the order that reads best. Two order effects remain:
 
-`consume` walks `∗` left to right, and a `SepContract`'s logic variables arrive
-as unconstrained ANGELIC evars (`call_contract`; only those in
-`sep_contract_localstore` are pinned up front). A pure conjunct (`secLeakvar
-"x"`, `asn.formula …`) placed BEFORE the chunk that pins `"x"` is asserted about
-an unknown evar, cannot be discharged, and leaks one residual per call. After
-`solve_evars` substitutes the variable, the leftover PRINTS as something
-trivially true. Mechanism: **core-solver**.
+- **Ties.** Deferred atoms that become ready in the same rescan, and whatever
+  is left at the end, are asserted in written order. That matters only for
+  S2's `pick_pref` (**core-solver**): write a `secLeakvar` before an equation
+  over the same variables (`mmq_inv`: `secLeak c, k` then `L4 = k + c`).
+- **Pattern matches.** A match on an unpinned evar still splits at once (its
+  branches hold the rest of the assertion), and produce's `secLeak` hoist
+  does not cross a branch boundary. `asn.match_bool (term_var "inv")`
+  ELIMINATES `inv`, after which a `secLeakvar "inv"` inside a branch only says
+  that a literal is public. So `checked_mem_read` / `mem_read` keep
+  `secLeakvar "inv"` in front of the match. Moving it made
+  `valid_checked_mem_read` unprovable before the produce hoist existed. With
+  the hoist, a same-spine `secLeakvar` after the match is untested. Their
+  leftover `secLeak <literal>` closes trivially but is not free: as an
+  `assertk` it stops `postprocess` hoisting a later var-eq above earlier
+  assumes, so every LOAD changes what `replay` can re-simplify. Diagnosing
+  such a residual: **cfgver-solve-vc**.
 
-So **a pure conjunct goes after whatever chunk pins its variable**
-(`sep_contract_fetch_instr`: 28 `secLeak` asserts gone, VC 3.17 MB → 524 KB).
-
-**Exception: never move a conjunct past a PATTERN MATCH on its own variable.**
-Crossing a chunk only adds an equation. `asn.match_bool (term_var "inv")`
-ELIMINATES `inv`, after which `secLeakvar "inv"` only says a literal is public.
-`checked_mem_read` / `mem_read` therefore keep `secLeakvar "inv"` in front
-(moving it makes `valid_checked_mem_read` unprovable). Their leftover
-`secLeak <literal>` closes trivially but is not free: as an `assertk` it stops
-`postprocess` hoisting a later var-eq above earlier assumes, so every LOAD
-changes what `replay` can re-simplify. Diagnosing such a residual:
-**cfgver-solve-vc**.
+The old "pure conjuncts last" rule and its measurements are in
+`.claude/archive/consume-order-rules-2026-11-15.md`.
 
 ### Every existential must occur BARE where the matcher looks (invariants, posts)
 

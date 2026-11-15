@@ -107,10 +107,14 @@ predicate or `formula_prop` counts as bound):
 | 4 | equation with a bare-variable side, mentioning a binder, not a pin |
 | 5 | other pure, debug |
 
-The rule behind it: in a consume, run a conjunct once the evars it needs are
-pinned, run every pin as early as possible, and state publicness before
-equations, because S2's `pick_pref` decides from the facts already known
-(**core-solver**). An assertion containing a `pattern_match` is returned
+Since PLAN-consume-scheduler this order is only a HINT. The consume scheduler
+(**core-monads**) defers an atom until its evars are pinned and runs pins
+first, at run time, so the class order no longer decides success. It still
+sets the chunk order, and the written order that breaks ties between
+deferred atoms. That is why "publicness before equations" (classes 0/3
+before 1/4) still pays: S2's `pick_pref` decides from the facts already known
+(**core-solver**). Retiring `asn_canon` is a separate, measured step (PLAN-consume-scheduler
+Q5). An assertion containing a `pattern_match` is returned
 UNCHANGED (`has_pm`). Soundness: `asn_canon_interp` (`⊣⊢`) and
 `asn_canon_interp_ext` (under `extend_to_minimal_pre`). A proof that reads the
 shape of a generated contract does

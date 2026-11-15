@@ -44,22 +44,22 @@ Framework-wide, under every case study. The monad it runs inside is
 
 ## A residual was discharged against what was known WHEN IT RAN
 
-`consume` walks `∗` left to right, and `call_contract` hands logic variables
-over as unconstrained angelic evars. A pure conjunct ahead of the chunk that
-pins its variable is asserted about an evar nothing is known about. That is an
-ORDERING problem, not a solver weakness. `solve_evars` then substitutes the
-evar, so the residual PRINTS as something trivially true.
+`call_contract`/`call_lemma` hand a contract's logic variables over as angelic
+evars, and a consumed `∃` adds more. An assert about an evar nothing is known
+about yet cannot be discharged, and once `solve_evars` substitutes the evar,
+the residual PRINTS as something trivially true. That is a SCHEDULING
+problem, not a solver weakness. Since PLAN-consume-scheduler, `consume` defers
+such atoms until their evars are pinned (**core-monads**, "Consume
+scheduler"). A residual of this shape coming out of a consume therefore points
+at the scheduler's pin test, e.g. an evar the caller did not seed through
+`consume_ev`, or one "pinned" to another bare variable (PLAN-consume-scheduler R3).
 
 - **Never conclude "the solver is broken" from a printed residual.** Rebuild
   the world and call `combined_solver` on it in a preamble (~20 ms).
 - CFGVer's pipeline is `cfg_postprocess = postprocess ∘ SPureSpec.replay ∘
-  postprocess`, which re-offers asserts in substituted form. `consume` itself
-  does NOT reorder (a scheduler is the open follow-up of
-  PLAN-order-free-consume). Chunks are order-free anyway (an `asn.chunk`
-  consume is the angelic search), and generated segment contracts are put in a
-  fixed order by `asn_canon` (**cfgver-gen-contract-internals**).
-- Authoring rule for HAND-WRITTEN contracts (pure conjuncts last; never across
-  a pattern match on the same variable): **cfgver-contracts**.
+  postprocess`, which re-offers asserts in substituted form.
+- The order effects that remain (ties in written order; pattern matches):
+  **cfgver-contracts**.
 
 ## Linear bitvector arithmetic: S1 / S2 / S3
 
@@ -108,15 +108,18 @@ normal form). Self-tests, positive and negative: `Example/SolverLin.v`.
       unfolds `secLeak` (`projLeft = projRight`) for `bv_lin`, so it fails
       on a TRUE leaf. `unfold secLeak in *; cbn; bv_lin` closes it (probe
       `ZZHoistD0Dbg.v`, 2026-11-15).
-  - Ordering is enforced in two places:
+  - Ordering is handled in three places:
     - For assumed (produced) assertions, `SHeapSpec.produce` hoists every
       `secLeak` formula to the front of its sep-spine, out of `∃`
       (`asn_hoist`). It does not hoist across `or`/`pattern_match`
       branches; inside a branch it hoists that branch's own spine.
-    - `asn_canon` puts secLeak before equations in generated segment
-      contracts. A hand-written CONSUMED assertion must still state the
-      `secLeakvar`s to keep before the equation (`mmq_inv`: `secLeak c, k`
-      then `L4 = k + c`, L4 not public).
+    - In a consume, the scheduler defers a `secLeak` and an equation over an
+      unpinned evar alike. Atoms that become ready in the same rescan run in
+      WRITTEN order, so a hand-written consumed assertion still states the
+      `secLeakvar`s before the equation (`mmq_inv`: `secLeak c, k` then
+      `L4 = k + c`, L4 not public).
+    - `asn_canon` gives generated segment contracts that order (classes 0/3
+      before 1/4, **cfgver-gen-contract-internals**).
   - A rewrite must run BEFORE `try_bvadd_cancel_val_propeq`, and must emit
     peval's normal form (`y + (−1)·s`, never `bvsub`, which no closer handles).
 - `try_bvadd_cancel_val_propeq` WEAKENS `c + x = c + y` to `x = y` (either

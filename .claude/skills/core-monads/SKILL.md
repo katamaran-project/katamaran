@@ -57,13 +57,58 @@ on a concrete scrutinee therefore costs O(1) per dead case. Scrutinees arrive
 `peval`'d (`eval_exp`; `peval_binop'` folds val-val binops, relations
 included).
 
-`consume` walks `∗` left to right (`Monads.v:1067`); `call_contract`
-(`:1085`) binds a contract's logic variables as angelic evars, pinning only the
-`sep_contract_localstore` ones first. Consequences: **core-solver**, "A residual
-was discharged against what was known WHEN IT RAN". `consume`/`produce`
-`peval_chunk` chunks (`:833,860`) but only `subst` formulas (`:1302,1335`).
-`replay` (`:765`) re-runs a finished `SymProp` through the solver; its
+`call_contract`/`call_lemma` bind a contract's logic variables as angelic evars
+(pinning only the `sep_contract_localstore` ones first) and pass them to
+`consume_ev`. `consume`/`produce` `peval_chunk` chunks but only `subst`
+formulas. `replay` re-runs a finished `SymProp` through the solver; its
 `pattern_match` cases are NOT implemented.
+
+## Consume scheduler (`consume'`, PLAN-consume-scheduler, 2026-11-15)
+
+`consume asn ζ := consume_ev asn [] ζ`. A caller that creates evars passes them
+(`evs_of_env`): `call_contract`, `call_lemma`, and CFGVer's `sexec_block`
+(`Verifier.v:1838`). `consume'` threads two pieces of state:
+- `evs`, the UNPINNED evars: still a bare `term_var`. `persist_evs` drops an
+  entry once a substitution turns it into anything else.
+- `ag`, the agenda of deferred formulas, in insertion order.
+
+Per node:
+- **formula**: `ready` (mentions no unpinned evar, or is a PIN `x = t`, x an
+  unpinned evar, t free of them, `is_pin`) → asserted at once (a pin then
+  rescans); otherwise appended to `ag`.
+- **chunk**: `consume_chunk_angelic` (PLAN-order-free-consume T1), then rescan.
+- **pattern_match**: angelic split AT ONCE, even on an unpinned scrutinee (its
+  branches hold the rest, Q6); then `pins_first` on the branch, with a forced
+  rescan.
+- **or**: `angelic_binary`; both branches inherit `ag` (Q3).
+- **exist**: a fresh angelic evar, added to `evs`.
+- **`pins_first`** runs on entry to every spine (the top, an `∃` body, a match
+  branch, an `or` branch). It asserts every formula conjunct of the spine that
+  is a pin NOW, before any chunk. Without it, a chunk whose input mentions an
+  evar that a later conjunct pins (`arrv (ln_back e c0) c0 ∗ c0 = 0`) searches
+  the heap with the evar unpinned, giving one angelic `∨` per candidate. The pins stay
+  in place and are asserted again as `t = t`, which costs no nodes.
+- **`rescan`** goes oldest entry first, to a fixpoint. **`flush`** = rescan,
+  then assert the rest in insertion order. So written order is the TIE-BREAK
+  (it matters for S2's `pick_pref`, **core-solver**).
+
+**Soundness is free of every scheduling choice.** Concrete `CHeapSpec.consume`
+is purely angelic, so a constant `P` commutes out of each primitive's
+continuation. The pin test, `evs`, deferral and the order are free parameters.
+Getting them wrong costs completeness or speed, never soundness.
+`Refinement/Monads.v`: `refine_consume'` relates `ag` to a Prop `P` and
+concludes `P ∧ CHeapSpec.consume …`. `refine_pins_first` is pure weakening (an
+extra angelic assert). `refine_consume_ev` and `refine_consume` follow, the
+latter with an unchanged statement. CFGVer's `rconsume_at` (`VerifierRel.v`)
+goes through `refine_consume_ev`. Its `evs` plumbing made `VerifierRel.v` 1.25×
+slower.
+
+**Produce** is `produce_raw ∘ asn_hoist`: `asn_pull` moves each `secLeak` to
+the front of its spine, and out of an `∃` when it does not mention the binder
+(`lift_zero`). It does not cross an `or`/`pattern_match` branch. Proof:
+`produce_hoist` (concrete: hoisted ⇒ original) plus `refine_produce_raw`.
+Concrete produce BLOCKS (instead of erroring) on a match whose
+`pattern_match_relval` is `None` (`demonic_pattern_match_blk`).
 
 ## Generic statement executor (`theories/MicroSail/SymbolicExecutor.v`)
 
