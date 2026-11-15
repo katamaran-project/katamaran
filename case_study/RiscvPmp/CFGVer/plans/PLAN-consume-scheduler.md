@@ -1,8 +1,8 @@
 # PLAN-consume-scheduler: the engine, not the author, decides when a pure atom runs
 
-Status: DECIDED (2026-11-15, §7). GO for Phases 0–2 (light builds only); the full rebuild (Phase 3) still needs Emiel's OK.
+Status: Phases 0–3 DONE (Phase 3 full rebuild GREEN 3f20e8bd). Phase 4 (docs) next, pending Emiel's GO.
 **HANDOFF (2026-11-15 late, after Phase 3). READ THIS FIRST.**
-- Phase 3 DONE, GREEN: full `make -j1 TIMED=1 -k` of `_CoqProject` (nothing left in `make -n`) + `RsaMontymulOuter.v` by hand. Every `Fail` control still fails; sentinels at baseline. One fix: `PaddedLoopResult.v` (missed by old Phase 2's `asn_canon`, not a scheduler regression). Numbers in §9 "Phase 3 result".
+- Phase 3 DONE, GREEN (commit 3f20e8bd): full `make -j1 TIMED=1 -k` of `_CoqProject` (nothing left in `make -n`) + `RsaMontymulOuter.v` by hand. Every `Fail` control still fails; sentinels at baseline. One fix: `PaddedLoopResult.v` (missed by old Phase 2's `asn_canon`, not a scheduler regression). Numbers in §9 "Phase 3 result".
 - NEXT: Phase 4 docs (§4), then mmoRec (PLAN-arrv-auto). Ask Emiel first: Phase 4 GO, and whether the ZZ probes (`Example/Rsa/ZZSched.v`, `Example/Muladd/ZZHoistD0.v`, `ZZHoistD0Dbg.v`) can now be deleted.
 - No background jobs running.
 
