@@ -112,7 +112,7 @@ Inductive CLem : Set :=
      `x' :: r' = x :: r` (simplify_propeq_binop), so a value that is
      syntactically a cons keeps its head's identity through the equation.
      Every arrv lemma names the TAG of each array it matches (PLAN-arrv
-     D14/D17): one per array for join/lockstep (join's result has its own);
+     D14/D17): one per array for join (its result has its own);
      the rest keep theirs. *)
   (* arrv a n e vs ∗ n≠0 ⊢ ∃ x r, a ↦ₘ x ∗ range a ∗ arrv (a+s) (n-1) e r ∗ ⌜vs = x :: r⌝ *)
   | clem_arrv_take_first (w : nat) (s : Z) (t : string)
@@ -138,8 +138,6 @@ Inductive CLem : Set :=
   (* the same fact keeping the array, w ≥ 1:
        arrv a 0 e vs ⊢ arrv a 0 e vs ∗ ⌜vs = []⌝ *)
   | clem_arrv_count0 (w : nat) (s : Z) (t : string)
-  (* arrv a1 n e1 v1 ∗ arrv a2 n e2 v2 ∗ a1=e1 ⊢ both ∗ ⌜a2 = e2⌝ *)
-  | clem_arrv_lockstep (w : nat) (s : Z) (t1 t2 : string)
   (* arrv a n e vs ⊢ True *)
   | clem_arrv_drop (w : nat) (s : Z) (t : string)
   (* arrv s a n e vs ⊢ arrv (-s) (e-s) n (a-s) (rev vs) *)
@@ -308,16 +306,6 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
         (asn.sep (clem_arrv w s t (term_var "a") (term_val ty_xlenbits bv.zero) (term_var "e")
                     (term_var "vs"))
            (asn.formula (formula_propeq (term_var "vs") (term_val (clemv_ty w) nil))))
-  | clem_arrv_lockstep w s t1 t2 =>
-      MkLemma [ctx]
-        ["a1"∷ty_xlenbits; "n"∷ty_xlenbits; "e1"∷ty_xlenbits; "v1"∷clemv_ty w;
-         "a2"∷ty_xlenbits; "e2"∷ty_xlenbits; "v2"∷clemv_ty w] [env]
-        (asn.sep (clem_arrv w s t1 (term_var "a1") (term_var "n") (term_var "e1") (term_var "v1"))
-           (asn.sep (clem_arrv w s t2 (term_var "a2") (term_var "n") (term_var "e2") (term_var "v2"))
-              (asn.formula (formula_relop bop.eq (term_var "a1") (term_var "e1")))))
-        (asn.sep (clem_arrv w s t1 (term_var "a1") (term_var "n") (term_var "e1") (term_var "v1"))
-           (asn.sep (clem_arrv w s t2 (term_var "a2") (term_var "n") (term_var "e2") (term_var "v2"))
-              (asn.formula (formula_relop bop.eq (term_var "a2") (term_var "e2")))))
   | clem_arrv_drop w s t =>
       MkLemma [ctx] (clemv_ctx w) [env]
         (clem_arrv w s t (term_var "a") (term_var "n") (term_var "e") (term_var "vs"))
@@ -1198,7 +1186,7 @@ Section CFGVerificationDerived.
        take, newest first.  Executor state (PLAN-arrv-auto D4, Emiel
        "Executor argument"): sexec_cfg_addr carries it like `trans`, and
        auto_close folds back exactly these cells, never one a WRITTEN take
-       opened (CheckScalarParamLoop2 / RsaMemcpy leave those to their posts). *)
+       opened (CheckScalarParamLoop2 leaves those to its post). *)
     Definition SOpened (w : World) : Type :=
       list (nat * Z * string * Term (wctx w) ty_xlenbits).
 
@@ -1330,8 +1318,9 @@ Section CFGVerificationDerived.
        (its value becomes [] before the post is consumed), then the folds.
        A count0 on a same-shape array would open an angelic choice, and an
        equation assumed inside it cannot be substituted into facts assumed
-       before it (RsaMemcpy valid_ml_loop: `rest = []` stranded below
-       `vs = done ++ rest`, PLAN-arrv-auto D4). *)
+       before it (RsaMemcpy valid_ml_loop in its pre-P3 done-array form:
+       `rest = []` stranded below `vs = done ++ rest`, PLAN-arrv-auto
+       "D4 RESULT"; the suffix form has no same-shape pair there). *)
     Definition auto_close_lems {Σ} (os : list (nat * Z * string * Term Σ ty_xlenbits))
         (h : SHeap Σ) : list Annot :=
       let arrs := somes chunk_close_arr h in

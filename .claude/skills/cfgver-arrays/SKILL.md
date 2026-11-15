@@ -4,8 +4,8 @@ description: >
   Katamaran CFGVer arrays: the arrv chunk (Sig.v), its tags, value lists and
   publicness, the clem_arrv_* ghost-lemma catalogue (Verifier.CLem, soundness
   SpecIris.clemSem), the word ⇄ byte view (regroup, to_bytes / of_bytes), and
-  loops over arrays (LoopN template, done-array seeds, tracking a read-only
-  array's value). Name-only; gated by content (any RiscvPmp .v edit mentioning
+  loops over arrays (LoopN template, the suffix form with auto-open /
+  auto-close, a read-only array stated with one value). Name-only; gated by content (any RiscvPmp .v edit mentioning
   arrv) in the skill-path guard.
 ---
 
@@ -42,7 +42,7 @@ variable: a callee would bind that angelically and the ambiguity would return.
 - A template takes its arrays' tags as Coq parameters (`LoopN`'s
   `ln_tm ln_tx`, RSA's `sub_mem ta tb`).
 - Every lemma names the tag of EACH array it matches or makes: `join w s t1 t2 t`
-  (result `t`), `split w s t t1 t2 r` (results `t1`, `t2`), `lockstep w s t1 t2`,
+  (result `t`), `split w s t t1 t2 r` (results `t1`, `t2`),
   all others one `t`, which is kept
   (`flip` included). A seeded array therefore keeps its tag until a `join`
   gives the result another (`join 4 4 th t t`, RsaCcopyGate's header).
@@ -71,7 +71,6 @@ re-split into `secLeak x`, `secLeak r`. The solver also decomposes
 | `empty_at t t'` | `arrv t a … ⊢ itself ∗ arrv t' a 0 a []`: a seed at an existing array's start |
 | `empty_elim` | `a = e` and `vs = []` (w ≥ 1); CONSUMES the array |
 | `count0` | the same `vs = []` (w ≥ 1), KEEPING the array |
-| `lockstep` | two arrays with the SAME count: `arrv a1 n e1 v1 ∗ arrv a2 n e2 v2 ∗ a1 = e1 ⊢ both ∗ a2 = e2` |
 | `drop` | `arrv a n e vs ⊢ True` |
 | `flip` | `arrv s a n e vs ⊢ arrv (−s) (e−s) n (a−s) (rev vs)`; `peval_rev` normalises to snoc form |
 | `join` | `arrv a n e v1 ∗ arrv e n2 e2 v2 ⊢ arrv a (n+n2) e2 (v1 ++ v2)`; no overflow premise (the count is the length mod 2^32) |
@@ -182,3 +181,6 @@ variable; addresses are END − s·n.
   cons decomposition made `take_first` sufficient (archive, "Arrays").
 - Don't put an array's seed ghost on the instruction that carries the block: it
   never runs.
+- Don't bring back `lockstep` (two same-count arrays, one at its end ⊢ the
+  other too): the suffix-form loops left it without users
+  (`.claude/archive/arrv-lockstep-2026-11-16.md`, PLAN-arrv-auto P4).

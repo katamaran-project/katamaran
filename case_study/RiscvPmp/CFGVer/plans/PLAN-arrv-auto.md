@@ -188,6 +188,14 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
     the function remains; re-read the PLAN-rsa HANDOFF, written before
     O5/arrv-auto, against the current files). Open: whether
     `RsaMontymulOuter.v` joins `_CoqProject` now.
+- **UPDATE (2026-11-16): P4 GO** (Emiel: "Full P4", "Add it now",
+  "Delete all ZZ probes"). CLem census (non-probe users): only
+  `clem_arrv_lockstep` has none (`count0` stays: D4 auto-close emits it;
+  every other `clem_arrv_*` keeps an Example user). Scope: archive + delete
+  lockstep, deferred doc edits, `RsaMontymulOuter.v` into `_CoqProject`, one
+  full rebuild (the merge gate), merge into KatamaranRel. The 67 untracked
+  ZZ probes are deleted; the ~1135 GITIGNORED `Example/ZZ*` probes
+  (`.gitignore:33`) were not in that set and are untouched.
 
 Origin: TODOS.txt "arrv ghost-lemma bloat", items A (auto-open) and B
 (cursor arrays); PLAN-bv-arith-solver O5(b). Evidence: RsaMontymulOuter's

@@ -812,18 +812,6 @@ Module RiscvPmpIrisInstanceWithContracts.
       rewrite (@arrv_zip_length _ _ _ _ Hl1) arr_of_nat_add arr_ring_join_idx. done.
     Qed.
 
-    Lemma interp_arrv_lockstep `{sailGS2 Σ} (w : nat) (s : Z) (a1 n e1 a2 e2 : bv xlenbits) v1 v2 :
-      a1 = e1 ->
-      interp_arrv w s (SV a1) (SV n) (SV e1) v1 ∗ interp_arrv w s (SV a2) (SV n) (SV e2) v2
-      ⊢@{iPropI Σ} ⌜a2 = e2⌝.
-    Proof.
-      intros Ha. rewrite !interp_arrv_SV; unfold interp_arrv_body. iIntros "[(%He1 & _) (%He2 & _)]". iPureIntro.
-      subst e1 e2. assert (Hz : bv.mul (bv.of_Z s) n = bv.zero).
-      { transitivity (bv.add (bv.add a1 (bv.mul (bv.of_Z s) n)) (bv.negate a1)); [ring|].
-        rewrite -He1. ring. }
-      rewrite Hz. symmetry. ring.
-    Qed.
-
     Lemma arrv_app_split {σ} (vs : RelVal (ty.list σ)) (k : nat) :
       exists v1 v2, vs = bop.evalRel bop.append v1 v2 /\
         ty.projLeft v1 = take k (ty.projLeft vs) /\ ty.projRight v1 = take k (ty.projRight vs) /\
@@ -964,19 +952,6 @@ Module RiscvPmpIrisInstanceWithContracts.
       iDestruct (interp_arrv_count0 with "Harr") as %[HL HR].
       iFrame "Harr". iSplit; [|done]. iPureIntro.
       destruct vs as [vl vr]; cbn in *; subst; reflexivity.
-    Qed.
-
-    Lemma clem_arrv_lockstep_sound `{sailGS2 Σ} (w : nat) (s : Z) (t1 t2 : string) :
-      ValidLemma (clem_lemma (clem_arrv_lockstep w s t1 t2)).
-    Proof.
-      intros ι. destruct_syminstance ι.
-      destruct a1 as [a1 a1']; destruct n as [n n']; destruct e1 as [e1 e1'];
-        destruct a2 as [a2 a2']; destruct e2 as [e2 e2'];
-        cbn -[interp_arrv].
-      iIntros "[H1 [H2 [%Heq _]]]". arrv_sync "H1". arrv_sync "H2". pdup.
-      iAssert ⌜a2 = e2⌝%I as %He2.
-      { iApply (interp_arrv_lockstep with "[$H1 $H2]"). exact Heq. }
-      iFrame "H1 H2". iSplit; [|done]. iPureIntro. split; exact He2.
     Qed.
 
     Lemma clem_arrv_drop_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
@@ -1377,7 +1352,7 @@ Module RiscvPmpIrisInstanceWithContracts.
                   |apply clem_arrv_take_last_sound|apply clem_arrv_nonempty_sound
                   |apply clem_arrv_empty_sound|apply clem_arrv_empty_elim_sound
                   |apply clem_arrv_count0_sound
-                  |apply clem_arrv_lockstep_sound|apply clem_arrv_drop_sound
+                  |apply clem_arrv_drop_sound
                   |apply clem_arrv_flip_sound|apply clem_arrv_join_sound
                   |apply clem_arrv_split_sound
                   |apply clem_arrv_to_bytes_sound|apply clem_arrv_of_bytes_sound

@@ -19,9 +19,10 @@ VC") and `.claude/archive/loop-rule-2026-10-14.md`.
 > **On `issue/arrv-auto` (PLAN-arrv-auto), not yet merged.** The self-call
 > REPLACED PLAN-loop-rule's "stop at the head". Light side (R1) and heavy
 > side (R2, 2026-11-10) both build. P3 moves the loops to split
-> fixed/entry blocks in the suffix form: RsaCcopy and LoopN (with its users
-> Muladd's tail, RsaSpikeSub, RsaSpikeNest) are done; montymul and rv_chain
-> still use the re-pinned `selfBlk`, entry `[ctx]`.
+> fixed/entry blocks in the suffix form: RsaCcopy, LoopN (with its users
+> Muladd's tail, RsaSpikeSub, RsaSpikeNest) and montymul (mmt/mmq/mmb, and
+> the outer loop `mmoRec` in `RsaMontymulOuter.v`) are done; `rv_chain` is
+> deleted. P4 (2026-11-16) removed the user-less `clem_arrv_lockstep`.
 
 ## The loop contract
 

@@ -379,6 +379,8 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	  only, heavy side red until D4 + D6a); the close half is D4.
 	  STATUS (2026-11-10, D4): the CLOSE half is built too (Verifier.v auto_close at a loop-VC stop: fold the cells
 	  auto_open opened, count0 on shape-unique count-0 arrays), light side only; heavy side waits for D6a.
+	  STATUS (2026-11-16, PLAN-arrv-auto P4): DONE. Heavy side D6a green; every loop migrated to the suffix form
+	  (P3), where the self-call consumes the tail and no loop carries ghosts.
 	+ peval is NOT a normal form for bv sums (found by PLAN-arrv-auto D3's census, 2026-11-10):
 	  peval(4+(-c+nl+s)) = 4 +ᵇ (s +ᵇ nl -ᵇ c) but peval(4+(0xffffffff*c+nl+s)) = 4 +ᵇ (s +ᵇ nl +ᵇ 0xffffffff *ᵇ c),
 	  Term_eqb false. Every syntactic-modulo-peval match (auto_open's cell test, lookup_instr, is_exit, blk_code_in)
@@ -394,6 +396,10 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	  `rev yd ++ yr = rev yd' ++ yr'`) must then be chained by a stopgap closer (RsaMontymulOuter.rv_chain).
 	  With B, y stays `arrv y n VY` throughout and framing alone carries it. A take_first-style auto-open (A
 	  without B's index terms) would reproduce the same elimination.
+	  STATUS (2026-11-16, PLAN-arrv-auto P4): NOT built, mostly moot. The suffix form (block pre/post state only the
+	  unprocessed suffix; a read-only array keeps ONE value) removed the done/rest split inside loops, and
+	  rv_chain is deleted (7c0ca291). The glue CLems that keep users (empty_at, flip, empty_elim, take_last, join;
+	  Memmove (b), CheckScalar, Muladd, RsaMontymulOuter) stay; lockstep had none and is deleted.
 	Possibilities, only if needed:
 	+ Before planning A: a short feasibility probe of where it hooks in -- how mem_read/mem_write's contracts
 	  consume ptstomem, and whether a fallback can open an enclosing arrv chunk when no cell chunk matches.
