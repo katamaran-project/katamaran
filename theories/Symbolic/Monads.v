@@ -1530,6 +1530,46 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
         (fun w1 (θ1 : Acc w w1) (r : AgOut w1) =>
            let '(evs1, ag1) := r in assert_all ag1).
 
+    (* PINS FIRST (PLAN-consume-scheduler (D), Emiel 2026-11-15).  On entry
+       to a sep-spine (the top of a consume, an `asn.exist` body, a pattern
+       match branch, an `or` branch), assert every formula conjunct of that
+       spine that is a pin under the current `evs`, before any chunk of the
+       spine is consumed.  Without it a chunk whose input mentions an
+       evar that a LATER conjunct pins (`arrv (ln_back e c0) c0 ∗ c0 = 0`)
+       searches the heap with the evar unpinned: one angelic branch per
+       candidate chunk.  The pins stay in place, so each is asserted again
+       when consume' reaches it, as the trivial `t = t`.  Soundness: an
+       extra angelic assert only strengthens the symbolic side
+       (`refine_pins_first`). *)
+    Fixpoint spine_formulas {Σ} (asn : Assertion Σ) : list (Formula Σ) :=
+      match asn with
+      | asn.formula F => cons F nil
+      | asn.sep a1 a2 => spine_formulas a1 ++ spine_formulas a2
+      | _ => nil
+      end.
+
+    (* `p`: whether a rescan is due afterwards (set by every asserted pin). *)
+    Fixpoint pin_pass {Σ} (Fs : list (Formula Σ)) {w : World} (ζ : Sub Σ w)
+      (evs : EvList w) (ag : PathCondition w) (p : bool) : SHeapSpec RescanOut w :=
+      match Fs with
+      | nil => pure (A := RescanOut) (p, (evs, ag))
+      | cons F Fs =>
+          let F' := subst F ζ in
+          if is_pin evs F'
+          then bind (A := Unit) (B := RescanOut) (assert_ag F')
+                 (fun w1 (θ1 : Acc w w1) _ =>
+                    pin_pass Fs (persist ζ θ1) (persist_evs evs θ1)
+                      (persist (A := PathCondition) ag θ1) true)
+          else pin_pass Fs ζ evs ag p
+      end.
+
+    Definition pins_first {Σ} (asn : Assertion Σ) {w : World} (ζ : Sub Σ w)
+      (evs : EvList w) (ag : PathCondition w) (p : bool) : SHeapSpec AgOut w :=
+      bind (A := RescanOut) (B := AgOut) (pin_pass (spine_formulas asn) ζ evs ag p)
+        (fun w1 (θ1 : Acc w w1) (r : RescanOut w1) =>
+           let '(p1, (evs1, ag1)) := r in
+           if p1 then rescan evs1 ag1 else pure (A := AgOut) (evs1, ag1)).
+
     (* A precise chunk is consumed like an angelic one: exact match, then
        the precise (syntactic) match as a fast path, then the angelic search
        over the heap modulo the solver instead of `error`.  The shallow
@@ -1573,8 +1613,10 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
                         "SHeapSpec.consume.pattern_match";
                     |})
                  (subst s ζ)) ;;
+          (* rescan forced (p = true): the match may have pinned an evar *)
           bind (A := AgOut) (B := AgOut)
-            (rescan (persist_evs evs θ1) (persist (A := PathCondition) ag θ1))
+            (pins_first (rhs pc) (persist ζ θ1 ►► δpc)
+               (persist_evs evs θ1) (persist (A := PathCondition) ag θ1) true)
             (fun w2 (θ2 : Acc _ w2) (r : AgOut w2) =>
                let '(evs2, ag2) := r in
                consume' (rhs pc) (persist ζ (θ1 ∘ θ2) ►► persist δpc θ2) evs2 ag2)
@@ -1584,13 +1626,24 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
                let '(evs1, ag1) := r in
                consume' a2 (persist ζ θ1) evs1 ag1)
       | asn.or a1 a2 =>
-          angelic_binary (consume' a1 ζ evs ag) (consume' a2 ζ evs ag)
+          angelic_binary
+            (bind (A := AgOut) (B := AgOut) (pins_first a1 ζ evs ag false)
+               (fun w1 (θ1 : Acc w w1) (r : AgOut w1) =>
+                  let '(evs1, ag1) := r in consume' a1 (persist ζ θ1) evs1 ag1))
+            (bind (A := AgOut) (B := AgOut) (pins_first a2 ζ evs ag false)
+               (fun w1 (θ1 : Acc w w1) (r : AgOut w1) =>
+                  let '(evs1, ag1) := r in consume' a2 (persist ζ θ1) evs1 ag1))
       | asn.exist ς τ a =>
           bind (A := STerm τ) (B := AgOut) (angelic (Some ς) τ)
             (fun w1 (θ1 : Acc w w1) (t : STerm τ w1) =>
-               consume' a (env.snoc (persist ζ θ1) (ς∷τ) t)
-                 (@cons {σ & STerm σ w1} (existT τ t) (persist_evs evs θ1))
-                 (persist (A := PathCondition) ag θ1))
+               bind (A := AgOut) (B := AgOut)
+                 (pins_first a (env.snoc (persist ζ θ1) (ς∷τ) t)
+                    (@cons {σ & STerm σ w1} (existT τ t) (persist_evs evs θ1))
+                    (persist (A := PathCondition) ag θ1) false)
+                 (fun w2 (θ2 : Acc w1 w2) (r : AgOut w2) =>
+                    let '(evs2, ag2) := r in
+                    consume' a (env.snoc (persist ζ (θ1 ∘ θ2)) (ς∷τ) (persist t θ2))
+                      evs2 ag2))
       | asn.debug =>
           debug
             (fun h1 =>
@@ -1604,9 +1657,12 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
     (* `evs`: caller-created evars the scheduler may wait on (Q1(b)). *)
     Definition consume_ev {Σ} (asn : Assertion Σ) {w : World}
       (evs : EvList w) (ζ : Sub Σ w) : SHeapSpec Unit w :=
-      bind (A := AgOut) (B := Unit) (consume' asn ζ evs ctx.nil)
-        (fun w1 (θ1 : Acc w w1) (r : AgOut w1) =>
-           let '(evs1, ag1) := r in flush evs1 ag1).
+      bind (A := AgOut) (B := Unit) (pins_first asn ζ evs ctx.nil false)
+        (fun w0 (θ0 : Acc w w0) (r0 : AgOut w0) =>
+           let '(evs0, ag0) := r0 in
+           bind (A := AgOut) (B := Unit) (consume' asn (persist ζ θ0) evs0 ag0)
+             (fun w1 (θ1 : Acc w0 w1) (r : AgOut w1) =>
+                let '(evs1, ag1) := r in flush evs1 ag1)).
 
     Definition consume {Σ} (asn : Assertion Σ) {w : World} (ζ : Sub Σ w) :
       SHeapSpec Unit w :=
@@ -1835,6 +1891,24 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
       intros w1 th1 [evs1 ag1]. apply cext_assert_all.
     Qed.
 
+    Lemma cext_pin_pass {Sg : LCtx} (Fs : list (Formula Sg)) :
+      forall {w : World} (sub : Sub Sg w) (evs : EvList w) (ag : PathCondition w) (p : bool),
+        CExt (pin_pass Fs sub evs ag p).
+    Proof.
+      induction Fs as [|F Fs IH]; intros w sub evs ag p; cbn.
+      - apply cext_pure.
+      - destruct is_pin; [|apply IH].
+        apply cext_bind; [apply cext_assert_ag|]. intros w1 th1 _. apply IH.
+    Qed.
+
+    Lemma cext_pins_first {Sg : LCtx} (asn : Assertion Sg) {w : World}
+        (sub : Sub Sg w) (evs : EvList w) (ag : PathCondition w) (p : bool) :
+      CExt (pins_first asn sub evs ag p).
+    Proof.
+      unfold pins_first. apply cext_bind; [apply cext_pin_pass|].
+      intros w1 th1 [p1 [evs1 ag1]]. destruct p1; [apply cext_rescan|apply cext_pure].
+    Qed.
+
     Lemma cext_consume' {Sg : LCtx} (asn : Assertion Sg) :
       forall {w : World} (sub : Sub Sg w) (evs : EvList w) (ag : PathCondition w),
         CExt (consume' asn sub evs ag).
@@ -1850,11 +1924,14 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
       - apply cext_bind;
           [apply cext_lift_purespec, SPureSpec.pext_angelic_pattern_match|].
         intros w1 th1 [pc dpc].
-        apply cext_bind; [apply cext_rescan|]. intros w2 th2 [evs2 ag2].
+        apply cext_bind; [apply cext_pins_first|]. intros w2 th2 [evs2 ag2].
         apply H.
       - apply cext_bind; [apply IHasn1|]. intros w1 th1 [evs1 ag1]. apply IHasn2.
-      - apply cext_angelic_binary; [apply IHasn1|apply IHasn2].
-      - apply cext_bind; [apply cext_angelic|]. intros w1 th1 t. apply IHasn.
+      - apply cext_angelic_binary.
+        + apply cext_bind; [apply cext_pins_first|]. intros w1 th1 [evs1 ag1]. apply IHasn1.
+        + apply cext_bind; [apply cext_pins_first|]. intros w1 th1 [evs1 ag1]. apply IHasn2.
+      - apply cext_bind; [apply cext_angelic|]. intros w1 th1 t.
+        apply cext_bind; [apply cext_pins_first|]. intros w2 th2 [evs2 ag2]. apply IHasn.
       - apply cext_debug, cext_pure.
     Qed.
 
@@ -1862,7 +1939,9 @@ Module Type SymbolicMonadsOn (Import B : Base) (Import P : PredicateKit B)
         (evs : EvList w) (sub : Sub Sg w) :
       CExt (consume_ev asn evs sub).
     Proof.
-      unfold consume_ev. apply cext_bind; [apply cext_consume'|].
+      unfold consume_ev. apply cext_bind; [apply cext_pins_first|].
+      intros w0 th0 [evs0 ag0].
+      apply cext_bind; [apply cext_consume'|].
       intros w1 th1 [evs1 ag1]. apply cext_flush.
     Qed.
 

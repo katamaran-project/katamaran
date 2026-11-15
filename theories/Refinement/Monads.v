@@ -2094,6 +2094,47 @@ Module Type RefinementMonadsOn
       iPoseProof (refine_four with "HΦ") as "HΦ".
       iApply (refine_assert_all with "Hag1 HΦ Hh1").
     Qed.
+    (* Pins first (PLAN-consume-scheduler (D)): every asserted pin is an EXTRA
+       angelic assert, so the concrete side simply drops it (weakening); no
+       relation between the pins and the assertion is needed. *)
+    Lemma refine_pin_pass {Σ} (Fs : list (Formula Σ)) :
+      ∀ {w : World} (ι : Valuation Σ) (ζ : Sub Σ w) (evs : SHeapSpec.EvList w)
+        (ag : PathCondition w) (p : bool) cag (K : SCHeap -> Prop) sΦ h sh,
+        ℛ⟦RInst (Sub Σ) (Valuation Σ)⟧ ι ζ ⊢ agrel cag ag -∗
+        ℛ⟦□ᵣ(RRescanOut -> RHeap -> ℙ)⟧ (fun cag' h' => ctx_and cag' /\ K h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ (ctx_and cag /\ K h) (SHeapSpec.pin_pass Fs ζ evs ag p sΦ sh).
+    Proof.
+      induction Fs as [|F Fs IH]; intros w ι ζ evs ag p cag K sΦ h sh; cbn [SHeapSpec.pin_pass].
+      all: iIntros "#Hι Hag HΦ Hh".
+      - iApply (refine_cont_pure_weaken (RA := RRescanOut) _ cag with "HΦ [Hag] Hh"); [auto|]. now cbn.
+      - destruct SHeapSpec.is_pin.
+        + unfold SHeapSpec.bind.
+          iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula (instprop F ι)) _
+                    (fun _ h1 => ctx_and cag /\ K h1) with "[] [Hag HΦ] Hh").
+          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          { iApply HeapSpec.refine_assert_formula. now iApply refine_instprop_subst. }
+          iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1".
+          iPoseProof (refine_four with "HΦ") as "HΦ".
+          iApply (IH _ ι with "[] [Hag] HΦ Hh1").
+          * rsolve.
+          * now iApply agrel_persist.
+        + iApply (IH _ ι with "Hι Hag HΦ Hh").
+    Qed.
+    Lemma refine_pins_first {Σ} (asn : Assertion Σ) {w : World} (ι : Valuation Σ) (ζ : Sub Σ w)
+        (evs : SHeapSpec.EvList w) (ag : PathCondition w) (p : bool) cag (K : SCHeap -> Prop) sΦ h sh :
+        ℛ⟦RInst (Sub Σ) (Valuation Σ)⟧ ι ζ ⊢ agrel cag ag -∗
+        ℛ⟦□ᵣ(RAgOut -> RHeap -> ℙ)⟧ (fun cag' h' => ctx_and cag' /\ K h') sΦ -∗
+        ℛ⟦RHeap⟧ h sh -∗ ℛ⟦ℙ⟧ (ctx_and cag /\ K h) (SHeapSpec.pins_first asn ζ evs ag p sΦ sh).
+    Proof.
+      iIntros "#Hι Hag HΦ Hh". unfold SHeapSpec.pins_first, SHeapSpec.bind.
+      iApply (refine_pin_pass with "Hι Hag [HΦ] Hh").
+      iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
+      destruct r as [p1 [evs1 ag1]]. cbn [RSat RRescanOut snd].
+      iPoseProof (refine_four with "HΦ") as "HΦ".
+      destruct p1.
+      + iApply (refine_rescan with "Hag1 HΦ Hh1").
+      + iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag1 with "HΦ [Hag1] Hh1"); [auto|]. now cbn.
+    Qed.
     Lemma refine_consume' {Σ} (asn : Assertion Σ) :
       ∀ {w : World} (ι : Valuation Σ) (ζ : Sub Σ w) (evs : SHeapSpec.EvList w) (ag : PathCondition w)
         cag (cΦ : unit -> SCHeap -> Prop) sΦ h sh,
@@ -2153,7 +2194,9 @@ Module Type RefinementMonadsOn
         destruct mr as [pc δpc], smr as [spc sδpc].
         iDestruct "Hmr" as "(%e & #Hmr)"; subst; cbn [eq_rect].
         iPoseProof (refine_four with "HΦ") as "HΦ".
-        iApply (@refine_rescan _ _ _ _ (fun h => CHeapSpec.consume (rhs pc) (ι ►► δpc) cΦ h) with "[Hag] [HΦ] Hh1").
+        iApply (refine_pins_first (rhs pc) (ι ►► δpc) _ _ _ _ _
+                  (fun h => CHeapSpec.consume (rhs pc) (ι ►► δpc) cΦ h) with "[] [Hag] [HΦ] Hh1").
+        { rsolve. }
         { now iApply agrel_persist. }
         iIntros (w2 θ2) "!> %cag2 %r Hag2 %h2 %sh2 Hh2".
         destruct r as [evs2 ag2]. cbn [RSat RAgOut snd].
@@ -2169,12 +2212,22 @@ Module Type RefinementMonadsOn
         iApply (IHasn2 with "[] Hag1 HΦ Hh1"). rsolve.
       - (* or *)
         iDestruct "Hag" as "#Hag". iDestruct "HΦ" as "#HΦ". iDestruct "Hh" as "#Hh".
-        unfold SHeapSpec.angelic_binary.
+        unfold SHeapSpec.angelic_binary, SHeapSpec.bind.
         iApply (refine_prop_weaken ((ctx_and cag /\ CHeapSpec.consume asn1 ι cΦ h) \/ (ctx_and cag /\ CHeapSpec.consume asn2 ι cΦ h))).
         { unfold CHeapSpec.angelic_binary, CPureSpec.angelic_binary. cbn. tauto. }
         iApply refine_symprop_angelic_binary.
-        + iApply (IHasn1 with "Hι Hag HΦ Hh").
-        + iApply (IHasn2 with "Hι Hag HΦ Hh").
+        + iApply (refine_pins_first asn1 ι ζ _ _ _ _ (fun h => CHeapSpec.consume asn1 ι cΦ h)
+                    with "Hι Hag [HΦ] Hh").
+          iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
+          destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
+          iPoseProof (refine_four with "HΦ") as "HΦ'".
+          iApply (IHasn1 with "[] Hag1 HΦ' Hh1"). rsolve.
+        + iApply (refine_pins_first asn2 ι ζ _ _ _ _ (fun h => CHeapSpec.consume asn2 ι cΦ h)
+                    with "Hι Hag [HΦ] Hh").
+          iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
+          destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
+          iPoseProof (refine_four with "HΦ") as "HΦ'".
+          iApply (IHasn2 with "[] Hag1 HΦ' Hh1"). rsolve.
       - (* exist *)
         unfold SHeapSpec.bind.
         iApply (@refine_heapspec_weaken _ _ _ (RVal τ) _ (CHeapSpec.angelic τ) _
@@ -2184,9 +2237,14 @@ Module Type RefinementMonadsOn
         { iApply HeapSpec.refine_angelic. }
         iIntros (w1 θ1) "!> %t %st #Ht %h1 %sh1 Hh1".
         iPoseProof (refine_four with "HΦ") as "HΦ".
-        iApply (IHasn with "[] [Hag] HΦ Hh1").
-        + rsolve.
-        + now iApply agrel_persist.
+        iApply (refine_pins_first asn ι.[ς∷τ ↦ t] _ _ _ _ _
+                  (fun h => CHeapSpec.consume asn ι.[ς∷τ ↦ t] cΦ h) with "[] [Hag] [HΦ] Hh1").
+        { rsolve. }
+        { now iApply agrel_persist. }
+        iIntros (w2 θ2) "!> %cag2 %r Hag2 %h2 %sh2 Hh2".
+        destruct r as [evs2 ag2]. cbn [RSat RAgOut snd].
+        iPoseProof (refine_four with "HΦ") as "HΦ".
+        iApply (IHasn with "[] Hag2 HΦ Hh2"). rsolve.
       - (* debug *)
         unfold SHeapSpec.debug. iApply refine_symprop_debug.
         iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag with "HΦ [Hag] Hh").
@@ -2206,7 +2264,11 @@ Module Type RefinementMonadsOn
       iIntros (ι ζ) "#Hι %cΦ %sΦ HΦ %h %sh Hh".
       unfold SHeapSpec.consume_ev, SHeapSpec.bind.
       iApply (refine_prop_weaken (ctx_and [ctx] /\ CHeapSpec.consume asn ι cΦ h)); [cbn; tauto|].
-      iApply (refine_consume' with "Hι [] [HΦ] Hh"); [now cbn|].
+      iApply (refine_pins_first asn ι ζ _ _ _ _ (fun h => CHeapSpec.consume asn ι cΦ h)
+                with "Hι [] [HΦ] Hh"); [now cbn|].
+      iIntros (w0 θ0) "!> %cag0 %r0 Hag0 %h0 %sh0 Hh0". destruct r0 as [evs0 ag0]. cbn [RSat RAgOut snd].
+      iPoseProof (refine_four with "HΦ") as "HΦ".
+      iApply (refine_consume' with "[] Hag0 [HΦ] Hh0"); [rsolve|].
       iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1". destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
       iPoseProof (refine_four with "HΦ") as "HΦ".
       iPoseProof (refine_cont_unit_eta with "HΦ") as "HΦ".
