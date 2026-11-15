@@ -128,7 +128,8 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
     `join 4 4 "yq" "yt" "yv"` restores the caller's array. Proof body
     unchanged (tags are Iris-invisible).
   - **mmt/mmq/mmb converted** to SegSpecs in the suffix form;
-    `rv_chain`/`mb_search_ch` DELETED. Outer loop `mmoRec` still to do.
+    `rv_chain`/`mb_search_ch` DELETED. Outer loop `mmoRec`: DONE
+    2026-11-15, see the UPDATE "mmoRec GREEN" below.
   - Closer-cost fixes found on mmq (all shared, all GREEN, 2026-11-13):
     - Solver `ResimpSecLeak` (core-solver).
     - `bv_lin` single pass (`MuladdParamClose.v`; the unused
@@ -159,6 +160,34 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
 - Untracked `ZZ*.v` probes: R2's own (census `ZZLoopCall.v`,
   `ZZPinCensus.v`, the LoopI debugging `ZZLoopI*.v`) are deletable now that
   R2 is green -- ask Emiel which of the rest (RSA `ZZMmq*`, ...) to keep.
+- **UPDATE (2026-11-15): mmoRec GREEN** (after the side trips
+  PLAN-order-free-consume and PLAN-consume-scheduler, which removed the
+  ∗-order block):
+  - Probe `Example/Rsa/ZZMmo.v` (untracked), re-run after renaming
+    `clem_arrv_angelic` → `clem_arrv`: the mmb block's pre in the orders
+    X·Y·D·R, R·Y·D·X, D·Y·R·X all give no error (R·X·D used to fail). Its
+    census of the real mmoRec VC: merge prefix k = 0/2/4 → 2 errors, the
+    full merge (k = 6) → 0 errors, postprocessed to `block`; a `False` post
+    gives 1 error (mmo_pre is not vacuous).
+  - `RsaMontymulOuter.v` now ends with mmoRec: `mmo_pre` (mmb_post at
+    an := a, ∗ mmb_facts), `mmo_post_g`/`mmo_post`, `mmoSpec` (SegSpec,
+    `ExitOff 616`, fuel 20, entry `[ctx]`), `mmo_merge` (on the latch `sw`,
+    instr 2: dd add_last, empty_elim dw/dq/dt, join y and m; Emiel "Latch
+    joins"), `mmo_annot_g`/`mmo_annot` (mmbBlk at 5), `mmo_lint`,
+    `valid_mmo : cfg_vc_loop mmoBlk mmo_annot` by `solve_mb_vc`. Negative
+    controls: (c1) y/m values swapped in the post, (c2) no latch merge;
+    both `Fail`.
+  - Timing (`rocq_compile_file`, coqc, one file): `valid_mmo` tactic 4.4 s
+    (Qed < 9.8 s), c1 12.4 s, c2 10.3 s; `valid_mmb` 45.7 s + Qed 24.6 s
+    (was 44 + 21). File total ≈ 110 s. pet OOMs (> 7.6 GB) on
+    `rocq_start(theorem := valid_mmo)` in this file: use coqc.
+  - The file is still NOT in `_CoqProject` (build it by hand).
+  - NEXT (needs Emiel's go-ahead): P4 (below: delete CLems that lost their
+    users, docs, merge gate into KatamaranRel), then back to PLAN-rsa Phase
+    3c, "outer loop + the function" (its outer-loop half is this mmoRec;
+    the function remains; re-read the PLAN-rsa HANDOFF, written before
+    O5/arrv-auto, against the current files). Open: whether
+    `RsaMontymulOuter.v` joins `_CoqProject` now.
 
 Origin: TODOS.txt "arrv ghost-lemma bloat", items A (auto-open) and B
 (cursor arrays); PLAN-bv-arith-solver O5(b). Evidence: RsaMontymulOuter's

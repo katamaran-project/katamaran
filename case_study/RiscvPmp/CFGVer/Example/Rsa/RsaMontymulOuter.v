@@ -368,3 +368,78 @@ Example mmb_lint : (unbare_exists mmb_pre, unbare_exists mmb_post) = ([], []) :=
 
 Lemma valid_mmb : cfg_vc_loop mmbBlk mmb_annot.
 Proof. Time solve_mb_vc. Qed.
+
+(* ------------------------------------------------------------------------ *)
+(* mmoRec: the rotated outer LOOP (latch .LBB0_2 + the body as a block at 5) *)
+(* ------------------------------------------------------------------------ *)
+
+(* the latch's entry is the body's exit state: mmb_post with "an" read as
+   "a", plus the context facts the next body entry consumes again *)
+#[local] Existing Instance asn.sub_assertion.
+Definition mmo_pre: Assertion (mmbCtx ▻ "a"∷ty_xlenbits) :=
+  asn.sep
+    (subst mmb_post (sub_snoc (sub_id _) ("an"∷ty_xlenbits) (term_var "a")))
+    mmb_facts.
+
+(* at the exit (.LBB0_11, a0 = n): x fully consumed, y, m and d whole.
+   `_g`: y's and m's values as parameters (negative control (c1)) *)
+Definition mmo_post_g (vy vm : Term (mmbCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) (clemv_ty 4))
+    : Assertion (mmbCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+  ( asn.exist "u" ty_xlenbits (asn.exist "cx" ty_xlenbits
+    (asn.exist "xr" (clemv_ty 4) (asn.exist "xd" (clemv_ty 4)
+      ( x_state (term_var "x") (term_var "n") (term_var "VX")
+          (term_var "u") (term_var "cx") (term_var "xr") (term_var "xd")
+        ∗ asn.formula (formula_propeq (term_var "cx") (term_val ty_xlenbits bv.zero))
+        ∗ secLeakvar "u" ∗ secLeakvar "cx" ))))
+    ∗ clem_arrv 4 4 "yv" (t_add (term_var "y") 4) (term_var "n")
+        (t_off (term_var "y") (term_var "n") 4) vy
+    ∗ clem_arrv 4 4 "mv" (t_add (term_var "m") 4) (term_var "n")
+        (t_off (term_var "m") (term_var "n") 4) vm
+    ∗ asn.exist "dv" (clemv_ty 4)
+        (clem_arrv 4 4 "dd" (term_var "d") (t_add (term_var "n") 1)
+           (t_off (term_var "d") (term_var "n") 4) (term_var "dv"))
+    ∗ mmb_regs (term_var "x") (term_var "y") (term_var "m") (term_var "d")
+        (term_var "n") (term_var "L4") (term_var "sp") (term_var "m0i")
+    ∗ mmb_scratch )%asn.
+Definition mmo_post := mmo_post_g (term_var "VY") (term_var "VM").
+
+Definition mmoSpec : SegSpec mmbCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 616) mmo_instrs 20 [] mmo_pre mmo_post.
+Definition mmoRec : @CFGVerifierContract mmbCtx := ss_contract mmoSpec.
+Definition mmoBlk : BlkAnnot := ss_blk mmoSpec.
+
+(* after the latch's `sw` to d[n] (auto-open took the window cell "dw"):
+   the cell onto "dd", the emptied window and the two emptied rest pieces
+   eliminated (ZZMmD.v's merge); y and m joined back (Emiel "Latch joins") *)
+Definition mmo_merge : list Annot :=
+  [ cl (clem_arrv_add_last 4 4 "dd")
+  ; cl (clem_arrv_empty_elim 4 4 "dw")
+  ; cl (clem_arrv_empty_elim 4 4 "dq")
+  ; cl (clem_arrv_empty_elim 4 4 "dt")
+  ; cl (clem_arrv_join 4 4 "yq" "yt" "yv")
+  ; cl (clem_arrv_join 4 4 "mq" "mt" "mv") ].
+
+(* 2 the latch's `sw`: then the merge; 5 the body: a BLOCK.
+   `_g`: the merge as a parameter (negative control (c2)) *)
+Definition mmo_annot_g (mg : list Annot) : list AnnotInstr :=
+  List.map (fun '(i, ins) =>
+              {| ai_ghost_before := nil
+               ; ai_instr := ins
+               ; ai_ghost_after := if Nat.eqb i 2 then mg else nil
+               ; ai_block := if Nat.eqb i 5 then Some mmbBlk else None |})
+    (List.combine (List.seq 0 (length mmo_instrs)) mmo_instrs).
+Definition mmo_annot : list AnnotInstr := mmo_annot_g mmo_merge.
+
+Example mmo_lint : (unbare_exists mmo_pre, unbare_exists mmo_post) = ([], []) := eq_refl.
+
+Lemma valid_mmo : cfg_vc_loop mmoBlk mmo_annot.
+Proof. Time solve_mb_vc. Qed.
+
+(* negative controls *)
+(* (c1) y's and m's values swapped in the post *)
+Goal cfg_vc_loop (ss_blk (MkSegSpec (F := mmbCtx) (E := [ctx]) "q" (ExitOff 616) mmo_instrs 20 []
+                    mmo_pre (mmo_post_g (term_var "VM") (term_var "VY")))) mmo_annot.
+Proof. Time Fail solve [solve_mb_vc]. Abort.
+(* (c2) no latch merge: the body's end shape never becomes its start shape *)
+Goal cfg_vc_loop mmoBlk (mmo_annot_g []).
+Proof. Time Fail solve [solve_mb_vc]. Abort.
