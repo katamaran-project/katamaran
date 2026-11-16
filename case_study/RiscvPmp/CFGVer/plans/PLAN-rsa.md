@@ -1,25 +1,46 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, Phase 4 in progress) — 4a + 4b GREEN; 4c (muladd_small, hardened) is next
+## HANDOFF (2026-11-16, night) — 4c half done: segments of muladd_small GREEN (`1577da62`); the FUNCTION VC is next
 
-Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D8 and
-steps are in §4 Phase 4. Supersedes the "evening" block below for what is
-next; its Phase 3 notes stay accurate.
+Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
+steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1), 4c (2).
 
-**GREEN:**
+**GREEN (all built with make, -j1):**
 - `Example/Rsa/RsaDivrem.v` (4a, `ff0fe03a`): `valid_drl_loop`,
   `valid_divrem`; `divremBlk` is the call-site block (out-cell public `o`).
-- `Example/Rsa/RsaAdd.v` (4b): `valid_add_loop`, `valid_add`; `addBlk ta tb`
-  is tag-parametric like `subBlk`, and reuses RsaSpikeSub's `subCtx`,
-  `sub_mem`, `sub_mem_out`.
+- `Example/Rsa/RsaAdd.v` (4b, `952ef5ed`): `valid_add_loop`, `valid_add`;
+  `addBlk ta tb` is tag-parametric like `subBlk`.
+- `Example/Rsa/RsaMuladd.v` (4c, `1577da62`, 49.5 s / 5.5 GB): the linked
+  listing `ms_instrs` (function index = (addr-8)/4; divrem 171, memmove 221,
+  add 235, sub 264, with slice checks), `valid_q_loop` (LoopN `lnQ "va" "vb"`
+  at 105, exit 134), segment S (20, h <= 31, exit 156, divrem block),
+  segment T (134, exit 156, add/sub blocks) plus T's negative control.
+  Shared vocabulary: `ms_mlen`, `ms_mlen4`, `ms_limbs t p h V` (x = "va",
+  m = "vb"), `ms_cell sp k`.
+- `Example/Rsa/RsaMuladdM.v` (4c, `1577da62`, 169.5 s / 8.39 GB): segment M
+  (30..79, exit 80, 31 < h < 2^16, both shift paths, memmove (b) block at
+  221). Its stock closer OOMs: the local `solve_msM_vc` clears the RelVals
+  before rv_leaf (Emiel chose M whole over a per-path split).
 
-**NEXT: 4c** — the linked per-file hardened `muladd_small` (muladd + divrem
-+ memmove + add + sub), q-loop on `LoopN`, callees as blocks, light VC
-file + heavy validity file (`withBlksV`), as for montymul.
+**NEXT: 4c function VC** `Example/Rsa/RsaMuladdFn.v` (light, after
+RsaMuladdM in `_CoqProject`), modelled on `RsaMontymulFn.v`:
+- inline code 0..19 (prologue, the h <= 31 branch), 80..104 (the q
+  computation after M), 156..170 (epilogue);
+- blocks `msSBlk` at 20, `msMBlk` at 30, `lnBlk (lnQ "va" "vb") q_scratch`
+  at 105, `msTBlk` at 134;
+- the frame: cells at sp-80 (20 cells), as in RsaMontymulFn; S needs cell 20,
+  M cells 12 and 16, T cell 16 and the header word `x ↦ₘ h`;
+- M's post hands 80.. s2 = x+4, s4 = h+31, s5 = 0x7fffffff, s6 = mlen<<2.
+Then the heavy validity file (`withBlksV`, as `RsaMontymulValid.v`), §5
+rows, commit; then 4d (rejection: `bne s8,s3` and `beq a4,a7`, two
+pinpointed Fails), 4e to_monty, 4f from_monty, GATE 4.
+
+**Waiting on Emiel:** nothing.
 
 **Uncommitted, deliberately (do not commit; do not delete without Emiel):**
 `Example/Rsa/ZZArrvOfBytesAl.v`, `ZZMontymulFnEqs.v`, `ZZMontymulFnDbg.v`,
-`plans/PLAN-triple-shape.md`.
+`plans/PLAN-triple-shape.md`. The 4c probes (ZZMuladdMDbg/Path0/Path1/Whole,
+ZZMuladdTCtl) were deleted after use; their numbers are in §5 4c (2).
 
 ## HANDOFF (2026-11-16, evening) — Phase 3 DONE: GATE 3 passed (`fn_valid : blkValid fnBlk`); Phase 4 is next
 
