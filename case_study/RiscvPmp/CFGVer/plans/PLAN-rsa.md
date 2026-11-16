@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, 22:50) — 4d DONE: both secret branches of the unmodified build rejected (`RsaMuladdReject.v`); 4e (to_monty) is next
+## HANDOFF (2026-11-16, 22:50) — 4d DONE: both secret branches of the unmodified build rejected (`RsaMuladdReject.v`, `d9410fe5`); 4e (to_monty) is next
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
 steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4).
