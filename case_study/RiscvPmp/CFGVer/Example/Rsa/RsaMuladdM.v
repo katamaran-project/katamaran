@@ -70,7 +70,9 @@ Definition msM_post : Assertion (msMCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
     ∗ ms_cell (term_var "sp") 12 ∗ ms_cell (term_var "sp") 16
     ∗ asn.exist "VX'" (clemv_ty 4)
         (ms_limbs "va" (term_var "x") (term_var "h") (term_var "VX'"))
-    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM") )%asn.
+    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM")
+    (* the scratch back, any value: the caller (RsaMuladdFn) keeps it *)
+    ∗ gen_regs_at (term_var "a") msM_regs )%asn.
 
 Definition msMSpec : SegSpec msMCtx [ctx] :=
   MkSegSpec "q" (ExitOff 200) msM_instrs 60 msM_regs msM_pre msM_post.

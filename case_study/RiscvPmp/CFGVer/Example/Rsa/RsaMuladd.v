@@ -448,7 +448,9 @@ Definition msS_post : Assertion (msSCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
     ∗ ms_cell (term_var "sp") 20
     ∗ asn.exist "VX'" (clemv_ty 4)
         (ms_limbs "va" (term_var "x") (term_var "h") (term_var "VX'"))
-    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM") )%asn.
+    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM")
+    (* the scratch back, any value: the caller (RsaMuladdFn) keeps it *)
+    ∗ gen_regs_at (term_var "a") msS_regs )%asn.
 
 Definition msSSpec : SegSpec msSCtx [ctx] :=
   MkSegSpec "q" (ExitOff 544) msS_instrs 20 msS_regs msS_pre msS_post.
@@ -506,7 +508,8 @@ Definition msT_post : Assertion (msTCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
     ∗ term_var "x" ↦ₘ term_var "h"
     ∗ asn.exist "VX'" (clemv_ty 4)
         (ms_limbs "va" (term_var "x") (term_var "h") (term_var "VX'"))
-    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM") )%asn.
+    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM")
+    ∗ gen_regs_at (term_var "a") msT_regs )%asn.
 
 Definition msTSpec : SegSpec msTCtx [ctx] :=
   MkSegSpec "q" (ExitOff 88) msT_instrs 30 msT_regs msT_pre msT_post.
@@ -533,7 +536,8 @@ Definition msT_post_same : Assertion (msTCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty
     ∗ ms_cell (term_var "sp") 16
     ∗ term_var "x" ↦ₘ term_var "h"
     ∗ ms_limbs "va" (term_var "x") (term_var "h") (term_var "VX")
-    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM") )%asn.
+    ∗ ms_limbs "vb" (term_var "m") (term_var "h") (term_var "VM")
+    ∗ gen_regs_at (term_var "a") msT_regs )%asn.
 Definition msTSameSpec : SegSpec msTCtx [ctx] :=
   MkSegSpec "q" (ExitOff 88) msT_instrs 30 msT_regs msT_pre msT_post_same.
 

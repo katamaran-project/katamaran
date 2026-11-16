@@ -1,39 +1,41 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, night) — 4c half done: segments of muladd_small GREEN (`1577da62`); the FUNCTION VC is next
+## HANDOFF (2026-11-16, 16:00) — 4c DONE: br_i31_muladd_small is a valid block (`ms_fn_valid`); 4d (rejection demo) is next
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
-steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1), 4c (2).
+steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4).
 
 **GREEN (all built with make, -j1):**
-- `Example/Rsa/RsaDivrem.v` (4a, `ff0fe03a`): `valid_drl_loop`,
-  `valid_divrem`; `divremBlk` is the call-site block (out-cell public `o`).
-- `Example/Rsa/RsaAdd.v` (4b, `952ef5ed`): `valid_add_loop`, `valid_add`;
-  `addBlk ta tb` is tag-parametric like `subBlk`.
-- `Example/Rsa/RsaMuladd.v` (4c, `1577da62`, 49.5 s / 5.5 GB): the linked
-  listing `ms_instrs` (function index = (addr-8)/4; divrem 171, memmove 221,
-  add 235, sub 264, with slice checks), `valid_q_loop` (LoopN `lnQ "va" "vb"`
-  at 105, exit 134), segment S (20, h <= 31, exit 156, divrem block),
-  segment T (134, exit 156, add/sub blocks) plus T's negative control.
-  Shared vocabulary: `ms_mlen`, `ms_mlen4`, `ms_limbs t p h V` (x = "va",
-  m = "vb"), `ms_cell sp k`.
-- `Example/Rsa/RsaMuladdM.v` (4c, `1577da62`, 169.5 s / 8.39 GB): segment M
-  (30..79, exit 80, 31 < h < 2^16, both shift paths, memmove (b) block at
-  221). Its stock closer OOMs: the local `solve_msM_vc` clears the RelVals
-  before rv_leaf (Emiel chose M whole over a per-path split).
+- `Example/Rsa/RsaDivrem.v` (4a): `valid_drl_loop`, `valid_divrem`;
+  `divremBlk` is the call-site block (out-cell public `o`).
+- `Example/Rsa/RsaAdd.v` (4b): `valid_add_loop`, `valid_add`; `addBlk ta tb`.
+- `Example/Rsa/RsaMuladd.v` (4c, 5.5 GB): the linked listing `ms_instrs`
+  (function index = (addr-8)/4; divrem 171, memmove 221, add 235, sub 264),
+  `valid_q_loop`, segments S (20) and T (134) plus T's negative control;
+  vocabulary `ms_mlen`, `ms_mlen4`, `ms_limbs t p h V`, `ms_cell sp k`.
+- `Example/Rsa/RsaMuladdM.v` (4c, 8.4 GB): segment M (30..79), local closer
+  `solve_msM_vc` (clears the RelVals before rv_leaf).
+- `Example/Rsa/RsaMuladdFn.v` (4c, 267 s / 9.56 GB): the function,
+  `fnSpec`/`fnBlk`/`valid_fn` (stock `solve_mb_vc`, no ghosts). Blocks S 20,
+  M 30, q-loop 105, T 134, divrem 171 (the jal at 85). NOTE: these names
+  clash with `RsaMontymulFn`'s; a file importing both writes
+  `RsaMuladdFn.fnBlk` (as RsaMuladdValid does).
+- `Example/Rsa/RsaMuladdValid.v` (4c, heavy, 19.5 s / 7.46 GB): every block
+  valid, ending in `ms_fn_valid : blkValid RsaMuladdFn.fnBlk`.
 
-**NEXT: 4c function VC** `Example/Rsa/RsaMuladdFn.v` (light, after
-RsaMuladdM in `_CoqProject`), modelled on `RsaMontymulFn.v`:
-- inline code 0..19 (prologue, the h <= 31 branch), 80..104 (the q
-  computation after M), 156..170 (epilogue);
-- blocks `msSBlk` at 20, `msMBlk` at 30, `lnBlk (lnQ "va" "vb") q_scratch`
-  at 105, `msTBlk` at 134;
-- the frame: cells at sp-80 (20 cells), as in RsaMontymulFn; S needs cell 20,
-  M cells 12 and 16, T cell 16 and the header word `x ↦ₘ h`;
-- M's post hands 80.. s2 = x+4, s4 = h+31, s5 = 0x7fffffff, s6 = mlen<<2.
-Then the heavy validity file (`withBlksV`, as `RsaMontymulValid.v`), §5
-rows, commit; then 4d (rejection: `bne s8,s3` and `beq a4,a7`, two
-pinpointed Fails), 4e to_monty, 4f from_monty, GATE 4.
+pet cannot open RsaMuladdFn.v (its RSS cap is 7656 MB): build it with one
+`make` in the background plus the CPU/RSS watchdog.
+
+**Open question for Emiel (not blocking):** `fn_pre` has the premise
+`unsigned x + 8 <= maxAddr` (segment M's memmove needs s < s + 4 at
+s = x + 4). D9 said callers need no extra premise; whether it can be derived
+from the limbs' ownership instead is untested.
+
+**NEXT: 4d** (rejection demo, D4): on the UNMODIFIED listing show the two
+secret-dependent branches rejected, each a pinpointed `Fail`: `bne s8,s3`
+and `beq a4,a7`. Recipe: the debug leaf of `ZZMontymulFnDbg.v`
+(`mb_search_dbg` prints LEAF/HYP/GOAL). Then 4e to_monty, 4f from_monty,
+GATE 4.
 
 **Waiting on Emiel:** nothing.
 
@@ -1280,6 +1282,8 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | 4b `RsaAdd.v`: br_i31_add, the twin of sub (LoopN x ptr A3, carry A0, regs A2..A6, no A7), tag-parametric `addSpec`, Fail control (a unchanged) | 14:19 | 14:23 | ~4 | ~0.5 (make 25.1 s + interactive ~7 s) | ~3.5 | loop 2.1 s / fn 2.0 s interactive; make: 20.0 s user, 4.85 GB (loop 6.4 s, fn 1.8 s) | 75 (excl. 32 instr lines) | 0 | green first try; control rejected (No applicable tactic, 2.7 s) |
 | 2026-11-16 | 4c (1) `RsaMuladd.v`: muladd_small listing (linked, memmove at 0x37c), D9 full domain 0<h<2^16, D10 segment blocks; segments S (0..19), q-loop (105..), T (134..) | not stamped | not stamped | — | — | — | q-loop 8.4 s, S 4.1 s, T 8.2 s; make 49.5 s wall, 45.3 s user, 5.54 GB | — | — | T control (x's limbs unchanged) rejected, 13.6 s |
 | 2026-11-16 | 4c (2) `RsaMuladdM.v`: segment M (30..79, both shift paths L0/L1, memmove (b) block at the callee entry 221); stock `solve_mb_vc` OOM (>8.5 GB, rv_leaf bounds ~30 destructed RelVals incl. the 6560-bit code word, ~18 s/leaf); diagnosed by per-path ZZ probes (L0 8+40 s / 5.7 GB, L1 15+86 s / 7.1 GB, whole 18+120 s / 7.8 GB, clearing leaf); Emiel: keep M whole → local `solve_msM_vc` (clears RelVals before rv_leaf) | not stamped | not stamped | — | ~8 coqc probes, 2–5 min each | several probe-syntax slips (`all: Time`, `Show` in Ltac) | `valid_msM` 138 s; make 169.5 s wall, 163.6 s user, 8.39 GB | 136 | 1 (OOM) | green; MuladdParamClose.v untouched |
+| 2026-11-16 | 4c (3) `RsaMuladdFn.v`: br_i31_muladd_small as a function (`fnSpec`, ExitRet, fuel 80; blocks S 20, M 30, q-loop 105, T 134, divrem 171; frame 20 secret cells at sp-80; segment posts S/T/M gained `gen_regs_at a msX_regs` so the function keeps the scratch) | not stamped | not stamped | — | 1 make, 4:36 wall (pet cannot open the file: RSS cap 7656 MB) | — | `valid_fn` 169.2 s (stock `solve_mb_vc`); make 267 s user, 9.56 GB | ~120 (0 ghosts) | 0 | green first try; `fn_pre` carries `unsigned x + 8 <= maxAddr` (from M's memmove), not tested whether droppable (D9) |
+| 2026-11-16 | 4c (4) `RsaMuladdValid.v` (heavy): blkValid of drl, divrem, mwl, mwf, add loop, add, q-loop, S, M, T, fn (`ms_fn_valid`), each one `blkValid_of_spec` with `eq_refl` code/erase | not stamped | 16:00 | — | 1 make, 31 s wall | — | make 19.5 s user, 7.46 GB | ~100 | 0 | green first try; reuses `withBlksV`/`blkAt`/`noBlk` of RsaMontymulValid and `sub_valid` of RsaSpikeSubResult |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
