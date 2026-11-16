@@ -157,6 +157,7 @@ case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladd.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdM.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdFn.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdValid.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdReject.v
 case_study/RiscvPmp/CFGVer/Example/Aes/InvMixColumnsResult.v
 case_study/RiscvPmp/CFGVer/Results.v
 # case_study/RiscvPmp/BinaryBlockVer/Spec.v

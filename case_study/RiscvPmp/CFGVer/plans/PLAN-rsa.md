@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, 16:00) — 4c DONE: br_i31_muladd_small is a valid block (`ms_fn_valid`, `58e14d0d`); 4d (rejection demo) is next
+## HANDOFF (2026-11-16, 22:50) — 4d DONE: both secret branches of the unmodified build rejected (`RsaMuladdReject.v`); 4e (to_monty) is next
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
 steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4).
@@ -31,11 +31,13 @@ pet cannot open RsaMuladdFn.v (its RSS cap is 7656 MB): build it with one
 s = x + 4). D9 said callers need no extra premise; whether it can be derived
 from the limbs' ownership instead is untested.
 
-**NEXT: 4d** (rejection demo, D4): on the UNMODIFIED listing show the two
-secret-dependent branches rejected, each a pinpointed `Fail`: `bne s8,s3`
-and `beq a4,a7`. Recipe: the debug leaf of `ZZMontymulFnDbg.v`
-(`mb_search_dbg` prints LEAF/HYP/GOAL). Then 4e to_monty, 4f from_monty,
-GATE 4.
+- `Example/Rsa/RsaMuladdReject.v` (4d, light, ~25 s): the unmodified
+  listing `msu_instrs`; `reject_bne_s8_s3` / `valid_uq_pub` (q-step
+  127..140) and `reject_beq_a4_a7` / `valid_ul_pub` (q-loop 141..165, head
+  at the latch half). Residuals: §4 step 4d.
+
+**NEXT: 4e** `to_monty` (a loop calling muladd_small: the block is
+`RsaMuladdFn.fnBlk`, valid by `ms_fn_valid`), then 4f `from_monty`, GATE 4.
 
 **Waiting on Emiel:** nothing.
 
@@ -1118,8 +1120,16 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
   memmove + add + sub), the q-loop on `LoopN`, the function contract with
   callees as blocks, callee VCs at its tags, and the blkValid chain
   (`withBlksV`). Split light VC / heavy validity files as for montymul.
-- **4d rejection** (D7): the unmodified listing. One `Fail` per branch,
-  with its residual recorded here.
+- **4d rejection** (D7): DONE (`Example/Rsa/RsaMuladdReject.v`, light).
+  One `Fail` per branch on the unmodified linked listing, each with an
+  ACCEPTED public twin over the same code, and each with exactly ONE
+  failing leaf (debug-leaf recipe):
+  - `bne s8, s3` (function index 127): `secLeak (bop.neq hi b0)`, hi =
+    x's top limb (S8), b0 = m's (S3), both secret RelVals.
+  - `beq a4, a7` (160): `secLeak (bop.eq m[u] ((x[u] - ((cc + lo(m[u]*q))
+    & s5)) & s5))`, the m limb against the limb just stored.
+  The q-loop is rotated in this build, so its block's head is the latch
+  half (141) and its exit (91) lies before the block.
 - **4e `to_monty`** (a loop calling muladd_small) and **4f `from_monty`**
   (montymul-like loops + two sub calls, one a tail call).
 - GATE 4: every function contract valid (blkValid), both rejections
@@ -1284,6 +1294,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | 4c (2) `RsaMuladdM.v`: segment M (30..79, both shift paths L0/L1, memmove (b) block at the callee entry 221); stock `solve_mb_vc` OOM (>8.5 GB, rv_leaf bounds ~30 destructed RelVals incl. the 6560-bit code word, ~18 s/leaf); diagnosed by per-path ZZ probes (L0 8+40 s / 5.7 GB, L1 15+86 s / 7.1 GB, whole 18+120 s / 7.8 GB, clearing leaf); Emiel: keep M whole → local `solve_msM_vc` (clears RelVals before rv_leaf) | not stamped | not stamped | — | ~8 coqc probes, 2–5 min each | several probe-syntax slips (`all: Time`, `Show` in Ltac) | `valid_msM` 138 s; make 169.5 s wall, 163.6 s user, 8.39 GB | 136 | 1 (OOM) | green; MuladdParamClose.v untouched |
 | 2026-11-16 | 4c (3) `RsaMuladdFn.v`: br_i31_muladd_small as a function (`fnSpec`, ExitRet, fuel 80; blocks S 20, M 30, q-loop 105, T 134, divrem 171; frame 20 secret cells at sp-80; segment posts S/T/M gained `gen_regs_at a msX_regs` so the function keeps the scratch) | not stamped | not stamped | — | 1 make, 4:36 wall (pet cannot open the file: RSS cap 7656 MB) | — | `valid_fn` 169.2 s (stock `solve_mb_vc`); make 267 s user, 9.56 GB | ~120 (0 ghosts) | 0 | green first try; `fn_pre` carries `unsigned x + 8 <= maxAddr` (from M's memmove), not tested whether droppable (D9) |
 | 2026-11-16 | 4c (4) `RsaMuladdValid.v` (heavy): blkValid of drl, divrem, mwl, mwf, add loop, add, q-loop, S, M, T, fn (`ms_fn_valid`), each one `blkValid_of_spec` with `eq_refl` code/erase | not stamped | 16:00 | — | 1 make, 31 s wall | — | make 19.5 s user, 7.46 GB | ~100 | 0 | green first try; reuses `withBlksV`/`blkAt`/`noBlk` of RsaMontymulValid and `sub_valid` of RsaSpikeSubResult |
+| 2026-11-16 | 4d `RsaMuladdReject.v`: the UNMODIFIED build rejected (D7). Listing `listings/linked/muladd_small_unmodified_linked.{dis,v}` (RsaMuladd's recipe on `unmodified/i31_muladd.s`; the recipe first reproduced the hardened `.dis` byte for byte). Q-step 127..140 (exit 152): `reject_bne_s8_s3`, one failing leaf `secLeak (hi ≠ b0)`; twin `valid_uq_pub` (hi, b0 public). Q-loop 141..165, rotated (latch half first), head 141, exit 91 = offset 2^32-200, invariant with the pointers one cell behind the n cells to do (n may be 0), LoopN's post: `reject_beq_a4_a7`, one failing leaf `secLeak (m[u] = new x[u])`; twin `valid_ul_pub` (both arrays + q, carry, half-trip values, mask public) | not stamped | 22:46 | — | pet only, ~10 compiles of ≤ 20 s | — | twins 1.9 s + 3.6 s, Fails 4.8 s + ~1.5 s; file ~25 s | ~75 | 2 | attempt 1: LoopN's own ln_pre at the head (cursor ON the first cell) died at a bare `False` in BOTH versions — after the latch's += 4 the load reads the suffix's 2nd cell, auto-open takes only the head cell; found by the debug leaf. The two pieces do not compose (the code enters the loop at 152, not at its head 141): a rejection needs no composition |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
