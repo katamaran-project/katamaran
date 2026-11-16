@@ -73,7 +73,8 @@ Kill any file that runs past 1.5× its baseline CPU and investigate before conti
 `scripts/gate.sh` builds `Results.vo`'s closure only. Files in `_CoqProject` outside it
 are checked by step 1 or by nothing. As of 2026-11-04 these are `RsaMemcpy.v`,
 `RsaMemset.v`, `RsaMemmove.v`, `RsaSpikeSb.v`, `RsaSpikeArrv.v`, `RsaSpikeNest.v`
-and `RsaSpikeNestValid.v` (in `Example/Rsa/`). To refresh the list, compare `_CoqProject` with the `COQC` lines of a
+and `RsaSpikeNestValid.v` (in `Example/Rsa/`); since 2026-11-16 also `RsaMontymul.v`
+(~550 s, ~11 GB) and `RsaMontymulOuter.v` (~110 s). To refresh the list, compare `_CoqProject` with the `COQC` lines of a
 full gate build log. `make -n` is no substitute: it lists only out-of-date files. When a
 change touches what they use, build them explicitly.
 

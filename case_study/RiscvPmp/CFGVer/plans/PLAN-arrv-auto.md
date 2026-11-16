@@ -194,8 +194,19 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   every other `clem_arrv_*` keeps an Example user). Scope: archive + delete
   lockstep, deferred doc edits, `RsaMontymulOuter.v` into `_CoqProject`, one
   full rebuild (the merge gate), merge into KatamaranRel. The 67 untracked
-  ZZ probes are deleted; the ~1135 GITIGNORED `Example/ZZ*` probes
-  (`.gitignore:33`) were not in that set and are untouched.
+  ZZ probes are deleted, and then (Emiel "Delete them") the ~1135
+  GITIGNORED `Example/ZZ*` probes too; the 15 TRACKED ZZ probes stay (the
+  skills cite `ZZArrvCatalogue.v`, `ZZArrvWords.v`).
+- **P4 RESULT (2026-11-16): DONE, GREEN.** Edits e5c4532b. Full
+  `make -f Makefile.coq -j1 TIMED=1 -k` of `_CoqProject` (now including
+  `RsaMontymulOuter.v`): EXIT 0, 91 files, 3104 s wall / 2588 s user,
+  peak 10.55 GB (RsaMontymul 551.9 s, = baseline; MuladdParamVC 283 s;
+  Outer 111.8 s / 6.57 GB). No watchdog kill (1.5x of the Phase-3 build
+  of PLAN-consume-scheduler). One outlier, BearSSLCheckScalarLoop1Result
+  1.84x, re-timed alone at 1.16x: contention. Every `Fail` control still
+  fails (the build is green). Hole scan clean. NEXT: merge `--no-ff` into
+  KatamaranRel (gate hook disabled), push needs Emiel; then PLAN-rsa
+  Phase 3c, the function half (re-read its HANDOFF against the files).
 
 Origin: TODOS.txt "arrv ghost-lemma bloat", items A (auto-open) and B
 (cursor arrays); PLAN-bv-arith-solver O5(b). Evidence: RsaMontymulOuter's
