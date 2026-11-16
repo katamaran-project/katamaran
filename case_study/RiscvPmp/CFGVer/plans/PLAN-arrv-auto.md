@@ -1,5 +1,15 @@
 # PLAN: loops as non-tail self-calls (VeriFast/Tuerk loop contracts) + automatic array access
 
+**CLOSED (2026-11-16): MERGED into KatamaranRel as d6deaac0** (docs
+cb9f2107; NOT pushed, push needs Emiel). Full `-j1` rebuild of
+`_CoqProject` green before the merge (see "P4 RESULT" at the end of the
+HANDOFF list). Nothing is left in this plan. NEXT WORK: PLAN-rsa Phase 3c,
+the function half -- read `PLAN-rsa.md`'s HANDOFF (2026-11-05) and check it
+against the files first (montymul's outer loop `mmoRec` is done here, in
+`Example/Rsa/RsaMontymulOuter.v`). It needs Emiel's go-ahead and a new
+topic branch off KatamaranRel (KatamaranRel is checked out in the worktree
+`katamaran-relval-rsa`; the main worktree is still on `issue/arrv-auto`).
+
 Status (2026-11-10): v3, R1 + R2 GREEN. Branch `issue/arrv-auto` off `issue/rsa-montymul`
 3a60a935. Phase S's "second mode" is SUPERSEDED by "Real deal: one rule"
 below. The census is done (all green pinned); R1 (light side of the one
