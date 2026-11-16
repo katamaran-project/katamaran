@@ -204,9 +204,12 @@ Load **cfgver-loop-vc** first (content-gated), then rocq-implementation.
   Outer 111.8 s / 6.57 GB). No watchdog kill (1.5x of the Phase-3 build
   of PLAN-consume-scheduler). One outlier, BearSSLCheckScalarLoop1Result
   1.84x, re-timed alone at 1.16x: contention. Every `Fail` control still
-  fails (the build is green). Hole scan clean. NEXT: merge `--no-ff` into
-  KatamaranRel (gate hook disabled), push needs Emiel; then PLAN-rsa
-  Phase 3c, the function half (re-read its HANDOFF against the files).
+  fails (the build is green). Hole scan clean.
+- **MERGED (2026-11-16):** into KatamaranRel as d6deaac0 (`--no-ff`, in the
+  worktree `katamaran-relval-rsa`, where KatamaranRel is checked out), after
+  Emiel's comprehension check. NOT pushed (push needs Emiel). PLAN-arrv-auto
+  is CLOSED. NEXT: PLAN-rsa Phase 3c, the function half (re-read its
+  HANDOFF against the files; needs Emiel's go-ahead).
 
 Origin: TODOS.txt "arrv ghost-lemma bloat", items A (auto-open) and B
 (cursor arrays); PLAN-bv-arith-solver O5(b). Evidence: RsaMontymulOuter's
