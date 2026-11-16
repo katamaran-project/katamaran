@@ -153,6 +153,8 @@ case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulCallees.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulValid.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaDivrem.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaAdd.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladd.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdM.v
 case_study/RiscvPmp/CFGVer/Example/Aes/InvMixColumnsResult.v
 case_study/RiscvPmp/CFGVer/Results.v
 # case_study/RiscvPmp/BinaryBlockVer/Spec.v

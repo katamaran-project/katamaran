@@ -1075,6 +1075,14 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
   recipe (`ZZMontymulFnDbg.v`).
 - **D8 — no montymul end theorem and no merge before Phase 4.** Work
   continues on `issue/rsa-muladd`.
+- **D9 — muladd_small's domain: FULL, 0 < h < 2^16** (as sub/montymul).
+  The 1-limb path (h ≤ 31: divrem with its out-cell at sp+20, x[1]
+  written) is covered, not refuted; callers need no extra premise.
+- **D10 — muladd_small as SEGMENT BLOCKS**, not one monolithic VC
+  (montymul's valid_fn was 422 s and a debug run cost the whole VC). The
+  straight-line code is cut into `ExitOff` segment blocks (entry → divrem
+  per path; the post-loop ctl + add + sub tail), each a small VC; the
+  function VC composes blocks.
 
 **Steps.**
 - **4a `br_divrem`** (`Example/Rsa/RsaDivrem.v`). A function contract via
@@ -1249,6 +1257,8 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | **GATE 3** cost per VC (br_i31_montymul and callees): `valid_mmt_loop` 29.8 s; `valid_mmq_loop` 361 s (RsaMontymul file 577 s / 10.2 GB); `valid_mmb` + `valid_mmo` together RsaMontymulOuter 111–118 s / 6.4 GB (not split); `valid_fn` 422 s (file 10.5 min / 10.6 GB); callees at montymul's tags 8 s total; validity chain 18 s | — | — | — | — | — | as listed | — | — | callee contract valid (`fn_valid`). GATE 3 PASSED; no end theorem yet |
 | 2026-11-16 | Phase 4 survey + plan (D6–D8, Emiel ~3 min) + 4a `RsaDivrem.v`: br_divrem k-loop (G renamed, d secret) + function contract `ExitRet "r"`, 2 Fail controls | ~14:03 | 14:19 | ~16 | ~0.6 (make 29.5 s + interactive ~5 s) | ~12 | loop 2.0 s / fn 2.7 s interactive; make: 25.2 s user, 5.08 GB (loop 5.4 s, fn 2.6 s) | 82 (non-comment, excl. 54 instr lines) | 1 (vos: inline MkSegSpec could not infer F/E → typed builder `drlSpec_with`) | both controls rejected (A7 pinned to 1; secret out-pointer) |
 | 2026-11-16 | 4b `RsaAdd.v`: br_i31_add, the twin of sub (LoopN x ptr A3, carry A0, regs A2..A6, no A7), tag-parametric `addSpec`, Fail control (a unchanged) | 14:19 | 14:23 | ~4 | ~0.5 (make 25.1 s + interactive ~7 s) | ~3.5 | loop 2.1 s / fn 2.0 s interactive; make: 20.0 s user, 4.85 GB (loop 6.4 s, fn 1.8 s) | 75 (excl. 32 instr lines) | 0 | green first try; control rejected (No applicable tactic, 2.7 s) |
+| 2026-11-16 | 4c (1) `RsaMuladd.v`: muladd_small listing (linked, memmove at 0x37c), D9 full domain 0<h<2^16, D10 segment blocks; segments S (0..19), q-loop (105..), T (134..) | not stamped | not stamped | — | — | — | q-loop 8.4 s, S 4.1 s, T 8.2 s; make 49.5 s wall, 45.3 s user, 5.54 GB | — | — | T control (x's limbs unchanged) rejected, 13.6 s |
+| 2026-11-16 | 4c (2) `RsaMuladdM.v`: segment M (30..79, both shift paths L0/L1, memmove (b) block at the callee entry 221); stock `solve_mb_vc` OOM (>8.5 GB, rv_leaf bounds ~30 destructed RelVals incl. the 6560-bit code word, ~18 s/leaf); diagnosed by per-path ZZ probes (L0 8+40 s / 5.7 GB, L1 15+86 s / 7.1 GB, whole 18+120 s / 7.8 GB, clearing leaf); Emiel: keep M whole → local `solve_msM_vc` (clears RelVals before rv_leaf) | not stamped | not stamped | — | ~8 coqc probes, 2–5 min each | several probe-syntax slips (`all: Time`, `Show` in Ltac) | `valid_msM` 138 s; make 169.5 s wall, 163.6 s user, 8.39 GB | 136 | 1 (OOM) | green; MuladdParamClose.v untouched |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
