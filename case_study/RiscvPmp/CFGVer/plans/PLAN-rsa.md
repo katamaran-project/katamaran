@@ -5,7 +5,7 @@
 Branch `issue/rsa-montymul-fn`. Supersedes the "late" block below; its file
 notes on `RsaMontymulFn.v` stay accurate.
 
-**GREEN (this commit):**
+**GREEN (committed `ae3c7611`):**
 - `Example/Rsa/RsaMontymulCallees.v` (light, 22 s): the four callee VCs at
   montymul's tags, `valid_msl_loop_dd`, `valid_mfs_dd`, `valid_sub_loop_dd`,
   `valid_sub_dd`.
