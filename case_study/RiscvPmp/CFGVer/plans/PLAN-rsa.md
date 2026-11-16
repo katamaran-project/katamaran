@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, 16:00) — 4c DONE: br_i31_muladd_small is a valid block (`ms_fn_valid`); 4d (rejection demo) is next
+## HANDOFF (2026-11-16, 16:00) — 4c DONE: br_i31_muladd_small is a valid block (`ms_fn_valid`, `58e14d0d`); 4d (rejection demo) is next
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
 steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4).
