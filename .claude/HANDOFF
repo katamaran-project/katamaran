@@ -1,6 +1,5 @@
-PLAN-rsa 3c (2026-11-16): blocker resolved by the new CLem clem_arrv_of_bytes_al
-(Emiel: "Go with the cheap of_bytes CLem"), committed 4fab91db, phase check green,
-probe Example/Rsa/ZZArrvOfBytesAl.v (uncommitted, keep) confirms it on memset's
-real count. Next: RsaMontymulFn.v (prologue + mfsBlk + of_bytes_al + mmoBlk +
-epilogue + subBlk), then RsaMontymulValid.v, GATE 3. See
-case_study/RiscvPmp/CFGVer/plans/PLAN-rsa.md, HANDOFF (2026-11-16).
+PLAN-rsa Phase 3 DONE (2026-11-16): GATE 3 passed. RsaMontymulCallees.v (callee
+VCs at montymul's tags) + RsaMontymulValid.v (blkValid chain ending in
+fn_valid : blkValid fnBlk), both green, on issue/rsa-montymul-fn (not merged).
+Next: Phase 4 (Montgomery helpers + rejection demo); ask Emiel on design first.
+See case_study/RiscvPmp/CFGVer/plans/PLAN-rsa.md, HANDOFF (2026-11-16, evening).

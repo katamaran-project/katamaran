@@ -1,6 +1,37 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, late) — 3c: the FUNCTION CONTRACT is GREEN; RsaMontymulValid.v is next
+## HANDOFF (2026-11-16, evening) — Phase 3 DONE: GATE 3 passed (`fn_valid : blkValid fnBlk`); Phase 4 is next
+
+Branch `issue/rsa-montymul-fn`. Supersedes the "late" block below; its file
+notes on `RsaMontymulFn.v` stay accurate.
+
+**GREEN (this commit):**
+- `Example/Rsa/RsaMontymulCallees.v` (light, 22 s): the four callee VCs at
+  montymul's tags, `valid_msl_loop_dd`, `valid_mfs_dd`, `valid_sub_loop_dd`,
+  `valid_sub_dd`.
+- `Example/Rsa/RsaMontymulValid.v` (heavy, 30 s / 7.45 GB): the blkValid
+  chain, innermost first, ending in `fn_valid : blkValid fnBlk`.
+  - Typed lists come from one helper, `withBlksV f l`. It re-tags each
+    instruction of `l` with `f i`, built from `blkAt j b Hb` and `noBlk`.
+    `_erase` and `_code` are both `reflexivity`.
+  - It is reusable for any block-carrying annotation. `RsaSpikeNestValid`'s
+    per-file `withBlkV` is the one-block case.
+- GATE 3 cost row: §5, "Phase 3c (6)" and "GATE 3".
+
+**NEXT: Phase 4** (Montgomery helpers + the rejection demo, §4). It has
+design choices (re-cutting D/G/I/K/M/N with callees as blocks; which helper
+first), so ask Emiel before writing a PLAN step. A montymul end theorem
+(`blkValid` → noninterferent) was not asked for at GATE 3. It is a cheap
+option if Emiel wants one: the `CountdownRecResult` pattern.
+
+**Merge:** this branch is not merged into KatamaranRel. Ask Emiel
+(branch-workflow).
+
+**Uncommitted, deliberately (do not commit; do not delete without Emiel):**
+`Example/Rsa/ZZArrvOfBytesAl.v`, `ZZMontymulFnEqs.v`, `ZZMontymulFnDbg.v`,
+`plans/PLAN-triple-shape.md`. No background jobs are running.
+
+## HANDOFF (2026-11-16, late) — 3c: the FUNCTION CONTRACT is GREEN; RsaMontymulValid.v is next (DONE, see above)
 
 Branch `issue/rsa-montymul-fn`. Commit `e1213c32`. Supersedes the
 "function is next" block below; that block's design notes stay accurate.
@@ -1140,6 +1171,9 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | Phase 3c (2): function design (linked listing, prologue/epilogue ghost sequence) → BLOCKER: memset's byte count is pinned to A2's `land (shiftr (h+31) 3) -4` spelling; of_bytes needs `4 *ᵇ k` syntactically | not stamped | not stamped | — | 0 | — | — | none | — | 3 user decisions: d's shape "most natural"; no register-reading CLem; ghost-variable machinery (framework change, planned separately; montymul waits) |
 | 2026-11-16 | Phase 3c (3): Emiel chose the cheap CLem over ghost vars → `clem_arrv_of_bytes_al t` (`arrv 1 1 a c e vs ∗ c & 3 = 0 ⊢ ∃ v, arrv 4 4 a (c>>2) e v ∗ vs = regroup v`, no `<u 2^30` premise; soundness via a shared `interp_arrv_of_bytes_ex`, which also shortens `of_bytes_any_sound`). Phase check -j1 under the watchdog: Verifier 18 s, SpecIris 82 s / 7.9 GB, RsaCcopy 52 s, RsaCcopyGate 26 s, RsaSpikeSub 21 s, Sub2 28 s, Memset 13 s, RsaMontymul 562 s / 10.1 GB, Outer 115 s / 6.4 GB, InvLint 7 s; 17:46 wall, no KILL. Probe `ZZArrvOfBytesAl.v` (uncommitted): memset's real count → words at mmb's n `(h+31)>>5` GREEN 2.9 s (the existing closer does the count equation and `c & 3 = 0`; exact `cnt>>2` 2.5 s); controls (no ghost, unaligned `(h+31)>>3`) FAIL | not stamped | not stamped | — | as listed | 3 (2 probe-setup typing errors, 1 preamble) | green | none | — | 1 user decision (cheap CLem) |
 | 2026-11-16 | Phase 3c (4): `RsaMontymulFn.v`, the function contract (linked listing inline, slice checks, ghost/block tables from probes ZZMontymulFnEqs A–H2); 1st run FAILED at one leaf (401 s / 10.5 GB), found by a printing mb_search (`ZZMontymulFnDbg.v`, 2 × 7.5 min): missing `asn_in_range_at m` for the bare m[0] load; fixed → `valid_fn` GREEN, `e1213c32` | not stamped | not stamped | — | VC 422 s, file 10.5 min wall, 10.6 GB | 2 (ElemOf inference on a context-generic helper → notation; the missing range) | green | none | — | — |
+| 2026-11-16 | Phase 3c (5): callee VCs at montymul's tags, light `RsaMontymulCallees.v` (msl "dd", mfs "dd", sub loop ("dd","mv"), sub ("dd","mv")) | not stamped | 13:49 | — | stale heavy chain after the SpecIris rebuild: TablesRel, VerifierRel, Adequacy, Validity, GenCompose, EndToEnd, GenProg, RsaSpikeSubResult 5:45 wall, 299 s user, 7.6 GB | — | msl 0.23 s, mfs 0.13 s, sub loop 5.8 s, sub 1.8 s; file 22.3 s / 4.8 GB | 33 | 1 | the same proofs as at "dv" / ("va","vb"), unchanged. RsaMontymulFn.vo had only a comment newer than the .vo (glob offsets identical up to fn_annot) → touched instead of a 10.5-min rebuild |
+| 2026-11-16 | Phase 3c (6): heavy `RsaMontymulValid.v`, the blkValid chain mmt, mmq → mmb (16, 122) → mmo (5); msl → mfs (2); sub (`sub_valid_g`); fn (48, 53, 230, 237) = `fn_valid : blkValid fnBlk` | 13:54 | 13:58 | ~4 | 0.5 | ~3 | rocq-mcp: whole chain 0.5 s (fn_erase 0.11 s); make: 29.8 s wall, 18.2 s user, 7.45 GB (imports) | 174 (helpers `withBlksV`/`noBlk`/`blkAt` = 11) | 1 | green first try |
+| 2026-11-16 | **GATE 3** cost per VC (br_i31_montymul and callees): `valid_mmt_loop` 29.8 s; `valid_mmq_loop` 361 s (RsaMontymul file 577 s / 10.2 GB); `valid_mmb` + `valid_mmo` together RsaMontymulOuter 111–118 s / 6.4 GB (not split); `valid_fn` 422 s (file 10.5 min / 10.6 GB); callees at montymul's tags 8 s total; validity chain 18 s | — | — | — | — | — | as listed | — | — | callee contract valid (`fn_valid`). GATE 3 PASSED; no end theorem yet |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
