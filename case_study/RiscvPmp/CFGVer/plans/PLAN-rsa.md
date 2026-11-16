@@ -1021,6 +1021,58 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
   see `secret-data-walls`).
 - GATE 4.
 
+**Survey (2026-11-16, branch `issue/rsa-muladd` off `2c48ea93`).**
+- "Re-cut" is not literal. `Example/Muladd/*` verifies the LTO build: 301
+  instructions with every callee inlined, m's limbs PUBLIC, mlen ≥ 3.
+  RSA's per-file `muladd_small` (`listings/hardened/i31_muladd.s`) is
+  different code: 166 instructions, its own register allocation, and the
+  callees as real calls. The mapping is:
+  - D/D0 → two `memmove` calls (contract (b), overlapping shift, exists);
+  - G → `br_divrem` (50 instructions, a leaf, one loop of G's shape), at
+    two call sites;
+  - K → `br_i31_add` (new, the twin of sub);
+  - M → `br_i31_sub` (tag-parametric `subSpec`, exists).
+
+  Only I, the q-step loop, stays inline, on the `LoopN` template. New files
+  go in `Example/Rsa/`; `Muladd/*` is left as it is.
+- In RSA, m is the PRIME: its limbs are secret and its header is public. The
+  muladd_small contract takes m that way. A public-m caller still satisfies
+  it, and framing keeps the caller's publicness.
+- The unmodified per-file build has TWO secret branches, and the hardened
+  build has neither:
+  - `bne s8, s3`: the q-step's `EQ(hi, b0)`, Table 11;
+  - `beq a4, a7`: inside the q-loop, tb's compare.
+
+  `br_divrem`, `to_monty`, `from_monty`, add and sub are byte-identical in
+  the two builds (add and sub differ only by empty `#APP` markers).
+
+**Decisions (Emiel, 2026-11-16).**
+- **D6 — order: riskiest first.** The order is: divrem + add →
+  muladd_small (hardened) → rejection → to_monty → from_monty.
+- **D7 — rejection demo: BOTH branches, pinpointed.** Each branch's VC
+  fails under `Fail`. The failing residual is recorded via the debug-leaf
+  recipe (`ZZMontymulFnDbg.v`).
+- **D8 — no montymul end theorem and no merge before Phase 4.** Work
+  continues on `issue/rsa-muladd`.
+
+**Steps.**
+- **4a `br_divrem`** (`Example/Rsa/RsaDivrem.v`). A function contract via
+  `gen_seg_contract_at … (ExitRet "r")`, register-only, with its k-loop as
+  a loop block (MuladdParamLoopG's invariant as the model). `hi`, `lo` and
+  `d` are secret, and the `*r` out-cell is secret.
+- **4b `br_i31_add`** (`Example/Rsa/RsaAdd.v`). Mirrors `RsaSpikeSub.v`'s
+  tag-parametric `subSpec`.
+- **4c `muladd_small`, hardened**: the linked listing (muladd + divrem +
+  memmove + add + sub), the q-loop on `LoopN`, the function contract with
+  callees as blocks, callee VCs at its tags, and the blkValid chain
+  (`withBlksV`). Split light VC / heavy validity files as for montymul.
+- **4d rejection** (D7): the unmodified listing. One `Fail` per branch,
+  with its residual recorded here.
+- **4e `to_monty`** (a loop calling muladd_small) and **4f `from_monty`**
+  (montymul-like loops + two sub calls, one a tail call).
+- GATE 4: every function contract valid (blkValid), both rejections
+  recorded, and the §5 cost rows.
+
 ### Phase 5 — `br_i31_modpow_opt` (main milestone, publishable alone)
 - Six loops, nesting depth 3 in its own code once callees are blocks
   (`while` → {squaring `for i<k`, lookup `for u` → `for v`}), window table
