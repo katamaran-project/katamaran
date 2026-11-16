@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, 23:05) — 4e DONE: `br_i31_to_monty` is a valid block (`RsaTmont.v`, `RsaTmontValid.v`); 4f (from_monty) is next
+## HANDOFF (2026-11-16, 23:05) — 4e DONE: `br_i31_to_monty` is a valid block (`RsaTmont.v`, `RsaTmontValid.v`, `e87039ca`); 4f (from_monty) is next
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
 steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4).
@@ -64,7 +64,9 @@ or public). Then GATE 4.
 
 **Uncommitted, deliberately (do not commit; do not delete without Emiel):**
 `Example/Rsa/ZZArrvOfBytesAl.v`, `ZZMontymulFnEqs.v`, `ZZMontymulFnDbg.v`,
-`plans/PLAN-triple-shape.md`. The 4c probes (ZZMuladdMDbg/Path0/Path1/Whole,
+`plans/PLAN-triple-shape.md`, `plans/PLAN-cleanup.md`; `tools/reach.py`
+(appeared 2026-11-16 22:59, NOT made by the 4e session — Emiel's or another
+session's). The 4c probes (ZZMuladdMDbg/Path0/Path1/Whole,
 ZZMuladdTCtl) were deleted after use; their numbers are in §5 4c (2).
 
 ## HANDOFF (2026-11-16, evening) — Phase 3 DONE: GATE 3 passed (`fn_valid : blkValid fnBlk`); Phase 4 is next
