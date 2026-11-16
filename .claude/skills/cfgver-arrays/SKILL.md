@@ -80,6 +80,7 @@ re-split into `secLeak x`, `secLeak r`. The solver also decomposes
 | `regroup_cons t` | `regroup (x :: r)` ⊢ `x₀ :: x₁ :: x₂ :: x₃ :: regroup r` (slices `clem_word_bytes`, exactly `le_bytes`' take/drop), so a callee taking named header bytes matches |
 | `word_of_bytes1 t` | `arrv 1 1 a 4 e [x₀;…;x₃]` ⊢ `arrv 4 4 a 1 e [x]`, a pattern on the slices |
 | `of_bytes_any t` | bytes whose value is NOT syntactically `regroup v` (a callee's unnamed output) back to words, with a fresh `v` and `vs = regroup v`; needs `k <u 2^30` |
+| `of_bytes_al t` | the same for a count `c` that is NOT syntactically `4 *ᵇ k` but is 4-ALIGNED: `arrv 1 1 a c e vs ∗ c & 3 = 0 ⊢ ∃ v, arrv 4 4 a (c >> 2) e v ∗ vs = regroup v`; no bound premise. For a compiler's `(…) & -4` byte count (montymul's memset, PLAN-rsa 3c) |
 
 When to use which:
 - **`empty_at` instead of `empty`** when the seed is also made on a path that

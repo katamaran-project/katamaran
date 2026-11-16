@@ -182,7 +182,12 @@ Inductive CLem : Set :=
   (* bytes whose value is NOT syntactically `regroup v` (a callee's
      unnamed output) back to words, with a fresh value:
        arrv 1 1 a (4·k) e vs ∗ k <u 2^30 ⊢ ∃ v, arrv 4 4 a k e v ∗ ⌜vs = regroup v⌝ *)
-  | clem_arrv_of_bytes_any (t : string).
+  | clem_arrv_of_bytes_any (t : string)
+  (* the same, for a byte count that is not syntactically `4·k` but is
+     4-aligned (memset's `(h+31)>>3 & -4`, PLAN-rsa 3c); the word count is
+     `c >> 2`, so no `<u 2^30` premise:
+       arrv 1 1 a c e vs ∗ c & 3 = 0 ⊢ ∃ v, arrv 4 4 a (c >> 2) e v ∗ ⌜vs = regroup v⌝ *)
+  | clem_arrv_of_bytes_al (t : string).
 
 Definition clem_off {Σ} (t : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd t (term_val ty_xlenbits (bv.of_Z z)).
@@ -374,6 +379,17 @@ Definition clem_lemma (k : CLem) : Lemma [ctx] :=
               (term_val ty_xlenbits (bv.of_N 0x40000000)))))
         (asn.exist "v" (clemv_ty 4)
            (asn.sep (clem_arrv 4 4 t (term_var "a") (term_var "k") (term_var "e") (term_var "v"))
+              (asn.formula (formula_propeq (term_var "vs") (term_unop uop.regroup (term_var "v"))))))
+  | clem_arrv_of_bytes_al t =>
+      MkLemma [ctx] ["a"∷ty_xlenbits; "c"∷ty_xlenbits; "e"∷ty_xlenbits; "vs"∷clemv_ty 1] [env]
+        (asn.sep (clem_arrv 1 1 t (term_var "a") (term_var "c") (term_var "e") (term_var "vs"))
+           (asn.formula (formula_relop bop.eq
+              (term_binop bop.bvand (term_var "c") (term_val ty_xlenbits (bv.of_N 3)))
+              (term_val ty_xlenbits bv.zero))))
+        (asn.exist "v" (clemv_ty 4)
+           (asn.sep (clem_arrv 4 4 t (term_var "a")
+                       (term_binop bop.shiftr (term_var "c") (term_val (ty.bvec 5) (bv.of_N 2)))
+                       (term_var "e") (term_var "v"))
               (asn.formula (formula_propeq (term_var "vs") (term_unop uop.regroup (term_var "v"))))))
   end.
 

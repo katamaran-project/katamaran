@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16) — 3c FUNCTION HALF BLOCKED on ghost-variable machinery (NEEDS-EMIEL)
+## HANDOFF (2026-11-16) — 3c FUNCTION HALF: blocker resolved by `clem_arrv_of_bytes_al`; the function is next
 
 Supersedes the "PAUSED 2026-11-05" banner and the status line below: O5 and
 PLAN-arrv-auto are DONE and merged (KatamaranRel `d6deaac0`). Branch
@@ -39,18 +39,36 @@ Rejected alternatives:
 - a peval rewrite of `land (shiftr …) -4` into `4 * …`. It is
   program-specific spelling.
 
-**Chosen: "Ghost-variable machinery".** Annotations can name a logic term
-(a ghost variable), and a CLem can take it, e.g. as the word count k. This
-is a FRAMEWORK change (Verifier.v annotation/CLem plus SpecIris soundness),
-so it is STUCK territory. It needs a design discussion with Emiel FIRST
-(memory feedback_involve_in_planning), then its own PLAN on a branch off
-KatamaranRel. Montymul waits for it.
+~~**Chosen: "Ghost-variable machinery".**~~ First chosen, then dropped once
+it was costed (est. 1–2 weeks: annotation syntax, executor, refinement,
+soundness).
+
+**RESOLVED (Emiel, 2026-11-16: "Go with the cheap of_bytes CLem").** The
+new CLem `clem_arrv_of_bytes_al t` (Verifier.v, appended after
+`of_bytes_any`) is
+`arrv 1 1 t a c e vs ∗ ⌜c & 3 = 0⌝ ⊢ ∃ v, arrv 4 4 t a (c >> 2) e v ∗ ⌜vs = regroup v⌝`.
+- The count is ANY 4-aligned term, with no syntactic `4 *ᵇ k`, and no
+  `<u 2^30` premise (c >> 2 < 2^30 by construction).
+- Soundness: `clem_arrv_of_bytes_al_sound` in SpecIris (helpers `al_count`,
+  `al_bound`, `al_shiftr2_bin`). Its body and of_bytes_any's share the new
+  `interp_arrv_of_bytes_ex`, so of_bytes_any_sound is shorter, with an
+  unchanged statement.
+- Downstream, the word count `(land (shiftr (h+31) 3) -4) >> 2` must meet
+  mmb's n `(h+31) >> 5` through the closer (`rw_land_negpow`, with the
+  MuladdParamClose.v:229 Example as precedent).
+- CONFIRMED by probe `Example/Rsa/ZZArrvOfBytesAl.v` (uncommitted): with
+  memset's real count `((h+31)>>3) & -4`, `h <u 65536`, one NOP and the
+  ghost, the post at mmb's n `(h+31)>>5` closes under `solve_mb_vc` in
+  2.9 s. Both the count equation and `c & 3 = 0` are handled by the existing
+  closer. Controls: no ghost FAILS; unaligned count `(h+31)>>3` FAILS.
+- Phase check green (§5 row "3c (3)"); committed together with this note.
 
 **Function design notes (for when it resumes)**, function-relative indices:
 - `.LBB0_2` = 48, `.LBB0_3` = 53, memset call = 230, sub calls 237 + the
   tail.
-- Linked listing: job tmp `mm.dis` / `mmf.v` (268 instrs) is gone with the
-  job. Regenerate from `tools/bearssl` (montymul + memset + sub linked).
+- Linked listing (montymul + memset + sub linked, 268 instrs): saved as
+  `tools/bearssl/listings/linked/montymul_memset_sub.{dis,v}` (objdump +
+  asm_to_ast output; montymul at byte 8, memset 928, br_i31_sub 956).
 - d's pre is the natural sub_mem-like layout: a header cell at d, limbs at
   d+4 (Emiel: "whatever is most natural").
 - Prologue ghosts: `to_bytes` on d's limbs before the jal, then `mfsBlk "dd"`
@@ -1055,6 +1073,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | Phase 3c: `& -2^k` closer (`unsigned_land_negpow`, `rw_land_negpow` after `rw_land_ones`, 4 regression Examples) | not stamped | not stamped | — | interactive only | — | — | MuladdParamClose +71 | ~3 interactive (SSReflect `rewrite A, B`/`by`, `0%N`, explicit implicit args) | Emiel chose the closer route |
 | 2026-11-16 | Phase 3c: br_i31_sub tag-parametric (Emiel: tag-parametric subSpec) + generic blkValid chain; phase check under the watchdog, `8413d8ae` | not stamped | not stamped | — | -j1 batch user: LoopN 9, Sub 20, Sub2 27, SubResult 19 (7.3 GB), Sub2Result 20, LoopI 43, CSL1 12, CSL2 11, RsaCcopy 49, RsaMemset 13, RsaMontymul 577 (10.2 GB), Outer 111 s (6.4 GB) | — | LoopI / RsaCcopy within PLAN-consume-scheduler §9 baselines (40.0 / 51.3 s) | Sub ±32, SubResult ±43, Sub2 / Sub2Result ±3 | 0 | all negative controls still fail |
 | 2026-11-16 | Phase 3c (2): function design (linked listing, prologue/epilogue ghost sequence) → BLOCKER: memset's byte count is pinned to A2's `land (shiftr (h+31) 3) -4` spelling; of_bytes needs `4 *ᵇ k` syntactically | not stamped | not stamped | — | 0 | — | — | none | — | 3 user decisions: d's shape "most natural"; no register-reading CLem; ghost-variable machinery (framework change, planned separately; montymul waits) |
+| 2026-11-16 | Phase 3c (3): Emiel chose the cheap CLem over ghost vars → `clem_arrv_of_bytes_al t` (`arrv 1 1 a c e vs ∗ c & 3 = 0 ⊢ ∃ v, arrv 4 4 a (c>>2) e v ∗ vs = regroup v`, no `<u 2^30` premise; soundness via a shared `interp_arrv_of_bytes_ex`, which also shortens `of_bytes_any_sound`). Phase check -j1 under the watchdog: Verifier 18 s, SpecIris 82 s / 7.9 GB, RsaCcopy 52 s, RsaCcopyGate 26 s, RsaSpikeSub 21 s, Sub2 28 s, Memset 13 s, RsaMontymul 562 s / 10.1 GB, Outer 115 s / 6.4 GB, InvLint 7 s; 17:46 wall, no KILL. Probe `ZZArrvOfBytesAl.v` (uncommitted): memset's real count → words at mmb's n `(h+31)>>5` GREEN 2.9 s (the existing closer does the count equation and `c & 3 = 0`; exact `cnt>>2` 2.5 s); controls (no ghost, unaligned `(h+31)>>3`) FAIL | not stamped | not stamped | — | as listed | 3 (2 probe-setup typing errors, 1 preamble) | green | none | — | 1 user decision (cheap CLem) |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
