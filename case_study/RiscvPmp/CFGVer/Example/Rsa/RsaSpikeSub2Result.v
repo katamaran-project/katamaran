@@ -68,7 +68,7 @@ Import IrisModelBinary.RiscvPmpIrisBase2.
 Definition sub2_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) =>
               MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 20 then Some (MkBlkAnnotV subBlk sub_valid) else None))
+                (if Nat.eqb i 20 then Some (MkBlkAnnotV (subBlk "va" "vb") sub_valid) else None))
     (List.combine (List.seq 0 (length sub2_instrs)) sub2_instrs).
 
 Lemma sub2_erase : List.map eraseV sub2_annotV = sub2_annot.

@@ -70,52 +70,67 @@ Lemma map_snd_combine_seq {A} (l : list A) k :
   List.map snd (List.combine (List.seq k (length l)) l) = l.
 Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
 
+(* Steps 1-2 are GENERIC in the tags (ta, tb) of a's and b's limb arrays,
+   given the two VCs at those tags: a caller (PLAN-rsa 3c, br_i31_montymul)
+   runs the VCs at its own tags and reuses this chain. *)
+
 (* ---- 1. THE WORD LOOP IS A VALID BLOCK ------------------------------------ *)
 
-Lemma sub_loop_valid : blkValid (lnBlk lnSub (@sub_scratch)).
+Lemma sub_loop_valid_g ta tb
+  (Hvc : cfg_vc_loop (lnBlk (lnSub ta tb) (@sub_scratch)) (ln_annot (lnSub ta tb))) :
+  blkValid (lnBlk (lnSub ta tb) (@sub_scratch)).
 Proof.
-  exact (blkValid_of_spec (lnSpec lnSub (@sub_scratch))
-           (List.map liftV (ln_annot lnSub)) _
-           eq_refl eq_refl valid_sub_loop).
+  exact (blkValid_of_spec (lnSpec (lnSub ta tb) (@sub_scratch))
+           (List.map liftV (ln_annot (lnSub ta tb))) _
+           eq_refl eq_refl Hvc).
 Qed.
 
 (* ---- 2. br_i31_SUB IS A VALID BLOCK -------------------------------------- *)
 
 (* sub_annot, typed: the loop block at index 11 carries its validity *)
-Definition sub_annotV : list (AnnotInstrV blkValid) :=
+Definition sub_annotV_g ta tb (Hl : blkValid (lnBlk (lnSub ta tb) (@sub_scratch)))
+  : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) =>
               MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 11 then Some (MkBlkAnnotV _ sub_loop_valid) else None))
+                (if Nat.eqb i 11 then Some (MkBlkAnnotV _ Hl) else None))
     (List.combine (List.seq 0 (length sub_instrs)) sub_instrs).
 
-Lemma sub_erase : List.map eraseV sub_annotV = sub_annot.
+Lemma sub_erase_g ta tb Hl : List.map eraseV (sub_annotV_g ta tb Hl) = sub_annot ta tb.
 Proof.
-  unfold sub_annotV, sub_annot. rewrite List.map_map. apply List.map_ext.
+  unfold sub_annotV_g, sub_annot. rewrite List.map_map. apply List.map_ext.
   intros [i ins]. unfold eraseV. cbn.
   repeat (destruct (Nat.eqb i _)); reflexivity.
 Qed.
 
-Lemma sub_code : List.map aiv_instr sub_annotV = sub_instrs.
+Lemma sub_code_g ta tb Hl : List.map aiv_instr (sub_annotV_g ta tb Hl) = sub_instrs.
 Proof.
-  unfold sub_annotV. rewrite List.map_map.
+  unfold sub_annotV_g. rewrite List.map_map.
   transitivity (List.map snd (List.combine (List.seq 0 (length sub_instrs)) sub_instrs)).
   - apply List.map_ext. intros [i ins]. reflexivity.
   - apply map_snd_combine_seq.
 Qed.
 
 (* the exit r is public: the leading secLeak r of the precondition *)
-Lemma sub_valid : blkValid subBlk.
+Lemma sub_valid_g ta tb
+  (Hloop : cfg_vc_loop (lnBlk (lnSub ta tb) (@sub_scratch)) (ln_annot (lnSub ta tb)))
+  (Hsub : cfg_vc_loop (selfBlk (subRec ta tb)) (sub_annot ta tb)) :
+  blkValid (subBlk ta tb).
 Proof.
-  exact (blkValid_of_spec subSpec sub_annotV _
-           sub_code sub_erase valid_sub).
+  set (Hl := sub_loop_valid_g ta tb Hloop).
+  exact (blkValid_of_spec (subSpec ta tb) (sub_annotV_g ta tb Hl) _
+           (sub_code_g ta tb Hl) (sub_erase_g ta tb Hl) Hsub).
 Qed.
+
+(* at S1a's own tags *)
+Lemma sub_valid : blkValid (subBlk "va" "vb").
+Proof. exact (sub_valid_g "va" "vb" valid_sub_loop valid_sub). Qed.
 
 (* ---- 3. THE WHOLE PROGRAM'S CONTRACT IS VALID ---------------------------- *)
 
 Definition s1a_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) =>
               MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 2 then Some (MkBlkAnnotV subBlk sub_valid) else None))
+                (if Nat.eqb i 2 then Some (MkBlkAnnotV (subBlk "va" "vb") sub_valid) else None))
     (List.combine (List.seq 0 (length s1a_instrs)) s1a_instrs).
 
 Lemma s1a_erase : List.map eraseV s1a_annotV = s1a_annot.

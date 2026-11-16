@@ -3,7 +3,8 @@
 (* residuals angelic block entries leave .                   *)
 (*                                                                            *)
 (*   bv_lin    a bitvector (in)equation -> Z via bv.unsigned (add, shiftl,    *)
-(*             shiftr, land-with-ones-mask, same-width sext), every variable  *)
+(*             shiftr, land with a ones-mask or a -2^k mask, same-width      *)
+(*             sext), every variable                                          *)
 (*             bounded, then Z.to_euclidean_division_equations; lia.  Mod and *)
 (*             div by constants are what lia can then take.                   *)
 (*   rv_leaf   a residual formula over RelVals: destruct the public ones      *)
@@ -60,12 +61,59 @@ Ltac rw_land_ones :=
       rewrite (unsigned_land_ones a c n); [|vm_compute; reflexivity]
   end.
 
+(* `a & c` for a literal mask c = 2^m - 2^k, i.e. -2^k (`x & -4`: br_i31_montymul's
+   memset byte count `((h+31)>>3) & -4` and unrolled split `len & -4`, PLAN-rsa
+   3c, 2026-11-16).  The solver leaves it alone (its range layer is deferred,
+   PLAN-bv-arith-solver), so the closer rewrites it to `a - a mod 2^k`; k read
+   off c, the side conditions reject any other mask.  Placed AFTER rw_land_ones
+   in bv_lin_rw: no earlier VC had a non-ones constant mask, so every proof that
+   closed before takes exactly the same rewrites. *)
+Lemma unsigned_land_negpow {m} (a c : bv m) (k : N) :
+  (k <= N.of_nat m)%N -> bv.bin c = (N.ones (N.of_nat m) - N.ones k)%N ->
+  bv.unsigned (bv.land a c) = (bv.unsigned a - bv.unsigned a mod 2 ^ Z.of_N k)%Z.
+Proof.
+  intros Hk Hc. unfold bv.land, bv.unsigned. rewrite Hc.
+  pose proof (bv.unsigned_bounds a) as B. unfold bv.unsigned in B.
+  assert (Ha : (bv.bin a < 2 ^ N.of_nat m)%N).
+  { apply N2Z.inj_lt. rewrite N2Z.inj_pow. rewrite nat_N_Z. lia. }
+  assert (L0 : N.ldiff (N.ones k) (N.ones (N.of_nat m)) = 0%N).
+  { apply N.bits_inj; intros i. rewrite N.ldiff_spec. rewrite N.bits_0.
+    destruct (N.lt_ge_cases i k).
+    - rewrite (N.ones_spec_low k i); [|lia]. rewrite (N.ones_spec_low (N.of_nat m) i); [|lia]. reflexivity.
+    - rewrite (N.ones_spec_high k i); [|lia]. reflexivity. }
+  assert (E : N.land (bv.bin a) (N.ones (N.of_nat m) - N.ones k)
+              = N.ldiff (bv.bin a) (N.ones k)).
+  { rewrite (N.sub_nocarry_ldiff _ _ L0).
+    apply N.bits_inj; intros i. rewrite N.land_spec. rewrite N.ldiff_spec. rewrite N.ldiff_spec.
+    destruct (N.lt_ge_cases i (N.of_nat m)).
+    - rewrite (N.ones_spec_low (N.of_nat m) i); [|lia]. reflexivity.
+    - rewrite (N.ones_spec_high (N.of_nat m) i); [|lia].
+      destruct (N.eq_dec (bv.bin a) 0%N) as [Hz|Hn].
+      + rewrite Hz. reflexivity.
+      + rewrite (N.bits_above_log2 (bv.bin a) i). { reflexivity. }
+        apply N.lt_le_trans with (N.of_nat m); [|lia].
+        apply N.log2_lt_pow2; [lia|]. exact Ha. }
+  rewrite E. rewrite N.ldiff_ones_r. rewrite N.shiftl_mul_pow2. rewrite N.shiftr_div_pow2.
+  rewrite bv.bin_of_N_small.
+  - rewrite N2Z.inj_mul. rewrite N2Z.inj_div. rewrite N2Z.inj_pow.
+    rewrite (Z.mod_eq (Z.of_N (bv.bin a))); [|apply Z.pow_nonzero; lia]. lia.
+  - pose proof (N.Div0.mul_div_le (bv.bin a) (2 ^ k)). rewrite N.mul_comm. lia.
+Qed.
+
+Ltac rw_land_negpow :=
+  match goal with
+  | |- context [ bv.unsigned (@bv.land ?w ?a ?c) ] =>
+      let k := eval vm_compute in (N.log2 (bv.exp2 w - bv.bin c)%N) in
+      rewrite (@unsigned_land_negpow w a c k); [| vm_compute; congruence | vm_compute; reflexivity]
+  end.
+
 Ltac bv_lin_rw :=
   repeat first
     [ rewrite bv.unsigned_add | rewrite bv.unsigned_mul | rewrite unsigned_shiftl_c | rewrite unsigned_shiftr_c
     | rewrite (unsigned_land_ones _ _ 30); [|reflexivity]
     | rewrite (unsigned_land_ones _ _ 31); [|reflexivity]
     | rw_land_ones
+    | rw_land_negpow
     | rewrite sext_id32 ].
 
 Ltac bv_consts :=
@@ -171,6 +219,27 @@ Example bv_lin_cong_exit (c R L4 : bv 32) :
   bv.ule c (bv.add L4 R) ->
   bv.ule L4 (bv.add (bv.add L4 R) (bv.mul (bv.of_N 0xffffffff) (bv.add c (bv.of_N 0xfffffffc)))) ->
   bv.add c (bv.of_N 0xfffffffc) = R.
+Proof. intros. bv_lin. Qed.
+
+(* The four `& -4` facts br_i31_montymul's prologue needs -- regression tests
+   for rw_land_negpow (each FAILS without it): memset's byte count, the
+   remainder R = n - (n & -4) is < 4, the unrolled loop's congruence, and
+   n = L4 + R. *)
+Example bv_lin_negmask_count (x : bv 32) : bv.ult x (bv.of_N 65536) ->
+  bv.land (bv.shiftr (bv.add x (bv.of_N 31)) (bv.of_N (n:=5) 3)) (bv.of_N 0xfffffffc)
+  = bv.shiftl (bv.shiftr (bv.add x (bv.of_N 31)) (bv.of_N (n:=5) 5)) (bv.of_N (n:=5) 2).
+Proof. intros. bv_lin. Qed.
+Example bv_lin_negmask_rem (n : bv 32) :
+  bv.ult (bv.add n (bv.mul (bv.of_N 0xffffffff) (bv.land n (bv.of_N 0xfffffffc)))) (bv.of_N 4).
+Proof. intros. bv_lin. Qed.
+Example bv_lin_negmask_cong (n : bv 32) :
+  bv.land (bv.add n (bv.mul (bv.of_N 0xffffffff)
+            (bv.add n (bv.mul (bv.of_N 0xffffffff) (bv.land n (bv.of_N 0xfffffffc))))))
+    (bv.of_N 3) = bv.zero.
+Proof. intros. bv_lin. Qed.
+Example bv_lin_negmask_split (n : bv 32) :
+  n = bv.add (bv.land n (bv.of_N 0xfffffffc))
+        (bv.add n (bv.mul (bv.of_N 0xffffffff) (bv.land n (bv.of_N 0xfffffffc)))).
 Proof. intros. bv_lin. Qed.
 
 (* A pair equation whose two sides are each public needs only its LEFT
