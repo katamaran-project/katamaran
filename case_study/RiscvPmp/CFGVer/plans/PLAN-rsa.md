@@ -61,7 +61,7 @@ new CLem `clem_arrv_of_bytes_al t` (Verifier.v, appended after
   ghost, the post at mmb's n `(h+31)>>5` closes under `solve_mb_vc` in
   2.9 s. Both the count equation and `c & 3 = 0` are handled by the existing
   closer. Controls: no ghost FAILS; unaligned count `(h+31)>>3` FAILS.
-- Phase check green (§5 row "3c (3)"); committed together with this note.
+- Phase check green (§5 row "3c (3)"); committed `4fab91db`.
 
 **Function design notes (for when it resumes)**, function-relative indices:
 - `.LBB0_2` = 48, `.LBB0_3` = 53, memset call = 230, sub calls 237 + the
