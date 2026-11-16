@@ -87,6 +87,35 @@ Definition s2_tests :=
 Lemma s2_tests_ok : s2_tests = (Some 0, Some 0, Some 0, Some 1, Some 2).
 Proof. vm_compute. reflexivity. Qed.
 
+(* ---- S2 choice: only a variable with NO publicness fact (PLAN-rsa O5) ----
+   With k and c known public, `T = k + c` must eliminate T, not the innermost
+   k: eliminating a public variable leaves the bare one unsplit by the
+   closer's rv_leaf and turns bounds into wrap-around differences (mmq
+   361 s -> >750 s).  If every candidate is public S2 falls back to the
+   innermost one (2026-11-09, O6: declining left RsaMontymulOuter's mmq-block
+   entry `n = L4 + R`, R angelic and already public, unsolved).  ALSO a
+   candidate whose rest is a constant: `c = 1` is a pin, not an elimination
+   in terms of other variables, so a public c is taken (RsaCcopy's loop
+   exit; declining it cost valid_ccl_loop 7.5 s -> 19.2 s).  The [ctx]
+   rows are the same equations with no facts: innermost, as before. *)
+Definition Ckc : PathCondition ΣT := [ctx] ▻ formula_secLeak vk ▻ formula_secLeak vc.
+Definition Call : PathCondition ΣT := Ckc ▻ formula_secLeak vT.
+Definition s2_pref_tests :=
+  ( iso_lhs (sf Ckc (peq vT (vk ⊕ vc)))             (* k, c public     : T (1) *)
+  , iso_lhs (sf [ctx] (peq vT (vk ⊕ vc)))           (* no facts        : k (0) *)
+  , iso_lhs (sf Ckc (peq (vx ⊕ vq) (vk ⊕ vc)))      (* x, q non-public : x (3) *)
+  , option_map (fun '(a, _) => term_var_at a)
+      (lin_iso (fun _ => true) vT (vk ⊕ vc))        (* all public, raw : k (0) *)
+  , iso_lhs (sf Call (peq (vk ⊕ vc) (vT ⊕ tz 1)))    (* all public, sf  : k (0) *)
+  , option_map (fun '(a, _) => term_var_at a)
+      (lin_iso (fun _ => true) (vc ⊕ tz 4) (tz 5))   (* public, rest constant : c (2) *)
+  , iso_lhs (sf Ckc (peq (tz 5 ⊕ tz (-1) ⊗ vc ⊕ vk) (tz 4 ⊕ vk)))
+                                                     (* RsaCcopy exit, k cancels : c (2) *)
+  ).
+Lemma s2_pref_tests_ok :
+  s2_pref_tests = (Some 1, Some 0, Some 3, Some (Some 0), Some 0, Some (Some 2), Some 2).
+Proof. vm_compute. reflexivity. Qed.
+
 (* ---- S2 over a SUBTRACTION: the variable to isolate sits under a bvsub ----
    canon_term prints a negative coefficient as `bvsub`, so the difference of
    `q = T + (k - x)` comes back as a chain like `q -ᵇ T -ᵇ k +ᵇ x`.  Before
@@ -108,7 +137,7 @@ Fixpoint sub_free (f : nat) (t : Term ΣT ty_xlenbits) : bool :=
            end
   end.
 Definition iso_raw (t1 t2 : Term ΣT ty_xlenbits) : option (option nat * bool) :=
-  option_map (fun '(a, b) => (term_var_at a, sub_free 64 b)) (lin_iso t1 t2).
+  option_map (fun '(a, b) => (term_var_at a, sub_free 64 b)) (lin_iso (fun _ => false) t1 t2).
 Definition s2_sub_tests :=
   ( iso_raw vq (vT ⊕ (vk ⊖ vx))                     (* k only under a bvsub : k (0) *)
   , iso_raw (vx ⊖ vk) (vT ⊖ vc)                     (* both sides bvsub      : k (0) *)
@@ -171,4 +200,67 @@ Definition s3_neg :=
   , classify (sf Cx (rule (tz 3) vx))                 (* nor about 3 <=u x *)
   ).
 Lemma s3_neg_ok : s3_neg = (Open, Open, Open).
+Proof. vm_compute. reflexivity. Qed.
+
+(* ---- S3 M1-M4: seeds on linear forms (PLAN-bv-arith-solver REVISION
+   2026-11-12) ----
+   The RsaCcopy suffix-loop shape: X := q - T (the offset), with
+     c <> 0,  4 <=u X,  X <u c + q - T,  c <u 0x80000005
+   (CM0) and, in CM, also 1 + q <> c + q (so c <> 1).
+   M1: a fact on a FORM (c + q, q - T) seeds that form, matched up to an
+       offset (1 + q vs c + q is c <> 1) or a sign (-c).
+   M2: c <> 0 and c <> 1 trim c's interval to [2, ..].
+   M3: X <u c + q - T bounds X by the other side's upper bound (m - 1).
+   M4: from X <u c + q - T, 1 + X <u c + q - T holds exactly when no wrap
+       occurs (both sides inside [0, m)). *)
+Definition vX : Term ΣT ty_xlenbits := vq ⊖ vT.
+Definition CM0 : PathCondition ΣT :=
+  [ctx] ▻ formula_relop bop.neq vc (tz 0) ▻ rule (tz 4) vX ▻ rult vX (vc ⊕ vq ⊖ vT)
+        ▻ rult vc (tz 0x80000005).
+Definition CM : PathCondition ΣT := CM0 ▻ formula_relop bop.neq (tz 1 ⊕ vq) (vc ⊕ vq).
+(* WRAP: no lower bound on X, so 1 + X may wrap to 0 *)
+Definition CMW : PathCondition ΣT :=
+  [ctx] ▻ rult vX (vc ⊕ vq ⊖ vT) ▻ rule vX (tz 0xffffffff).
+
+Definition s3m_pos :=
+  ( rng_eqb CM (tz 0xffffffff ⊕ vc) (tz 0)         (* M1 offset: c <> 1  : Some false *)
+  , rng_uleb CM (tz 4) (tz 1 ⊕ vX)                 (* M3 no wrap         : Some true *)
+  , rng_ultb CM (tz 1 ⊕ vX) (vc ⊕ vq ⊖ vT)         (* M4                 : Some true *)
+  , rng_eqb CM (tz 1 ⊕ vT) (vc ⊕ vT)               (* M1 offset          : Some false *)
+  , rng_eqb CM (tz 2 ⊕ vT) (tz 1 ⊕ (vc ⊕ vT))      (* M1 offset          : Some false *)
+  , rng_ultb CM (tz 4) (tz 3 ⊕ vc)                 (* M2 c >= 2          : Some true *)
+  ).
+Lemma s3m_pos_ok : s3m_pos =
+  (Some false, Some true, Some true, Some false, Some false, Some true).
+Proof. vm_compute. reflexivity. Qed.
+
+(* controls: without c <> 1 (D0), and without a lower bound on X (WRAP) *)
+Definition s3m_d0 :=
+  ( rng_eqb CM0 (tz 1 ⊕ vT) (vc ⊕ vT)
+  , rng_ultb CM0 (tz 1 ⊕ vX) (vc ⊕ vq ⊖ vT)
+  , rng_eqb CM0 (tz 0xffffffff ⊕ vc) (tz 0) ).
+Lemma s3m_d0_ok : s3m_d0 = (None, None, None).
+Proof. vm_compute. reflexivity. Qed.
+Definition s3m_wrap :=
+  ( rng_uleb CMW (tz 4) (tz 1 ⊕ vX)
+  , rng_eqb CMW (tz 1 ⊕ vX) (tz 0)                 (* X <=u m - 2 by M3  : Some false *)
+  , rng_ultb CMW (tz 2 ⊕ vX) (vc ⊕ vq ⊖ vT) ).
+Lemma s3m_wrap_ok : s3m_wrap = (None, Some false, None).
+Proof. vm_compute. reflexivity. Qed.
+(* SIGN: c in [2, 0x80000004], so -c in [m - 0x80000004, m - 2] *)
+Definition s3m_sign :=
+  ( rng_ultb CM (tz 0 ⊖ vc) (tz 0x7ffffffc)
+  , rng_ultb CM (tz 0 ⊖ vc) (tz 0x7ffffffd)
+  , rng_uleb CM (tz 0 ⊖ vc) (tz 0xfffffffe)
+  , rng_ultb CM (tz 3 ⊕ vc) (tz 4)
+  , rng_ultb CM (vc ⊕ vq ⊖ vT) (tz 1 ⊕ vX) ).
+Lemma s3m_sign_ok : s3m_sign = (Some false, None, Some true, Some false, None).
+Proof. vm_compute. reflexivity. Qed.
+(* the same verdicts through simplify_formula *)
+Definition s3m_tests :=
+  ( classify (sf CM (rult (tz 1 ⊕ vX) (vc ⊕ vq ⊖ vT)))   (* M4         : Valid *)
+  , classify (sf CM (req (tz 0xffffffff ⊕ vc) (tz 0)))    (* M1         : Refuted *)
+  , classify (sf CM0 (rult (tz 1 ⊕ vX) (vc ⊕ vq ⊖ vT)))  (* D0 control : Open *)
+  ).
+Lemma s3m_tests_ok : s3m_tests = (Valid, Refuted, Open).
 Proof. vm_compute. reflexivity. Qed.

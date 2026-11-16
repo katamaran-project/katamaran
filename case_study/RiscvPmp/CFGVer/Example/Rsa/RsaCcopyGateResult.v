@@ -61,30 +61,26 @@ Import RiscvPmpIrisAdeqParams2.
 Import SmallStepNotations.
 Import IrisModelBinary.RiscvPmpIrisBase2.
 
-(* A block-free annotation as a typed list; erases back by conversion. *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
-
 Lemma map_snd_combine_seq {A} (l : list A) k :
   List.map snd (List.combine (List.seq k (length l)) l) = l.
 Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
 
-(* ---- 1. br_ccopy's LOOP IS A VALID BLOCK --------------------------------- *)
+(* ---- 1. br_ccopy's LOOP IS A VALID BLOCK ---------------------------------
+   A SPLIT block (PLAN-arrv-auto P3: fixed cclF, entry cclE) with no
+   annotations; its placement q is a FIXED parameter, so destroying the two
+   entry valuations shows it does not depend on them. *)
 
 Lemma ccl_loop_valid : blkValid (cclBlk "vs" "dv").
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q")
-           ccl_instrs 40 14 [] (ccl_inv "vs" "dv") (ccl_post "vs" "dv")
-           (List.map liftV (ccl_annot "vs" "dv"))
-           (fun v iota => eq_refl) eq_refl valid_ccl_loop).
+  exact (blkValid_of_spec (cclSpec "vs" "dv") (List.map AST_AnnotInstrV ccl_instrs) _
+           (map_aiv_instr_AST _) eq_refl valid_ccl_loop).
 Qed.
 
 (* ---- 2. br_ccopy IS A VALID BLOCK ---------------------------------------- *)
 
 Definition ccf_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) =>
-              MkAnnotInstrV (if Nat.eqb i 13 then ccf_glue "vs" "dv" else nil) ins
-                (if Nat.eqb i 2 then ccf_seeds "vs" "dv" else nil)
+              MkAnnotInstrV nil ins nil
                 (if Nat.eqb i 3 then Some (MkBlkAnnotV _ ccl_loop_valid) else None))
     (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs).
 
@@ -106,13 +102,8 @@ Qed.
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma ccf_valid : blkValid (ccfBlk "vs" "dv").
 Proof.
-  exact (blkValid_of_seg_at (term_var "q") (term_var "q") (term_var "r") ccopy_instrs 12 ccf_regs
-           _ (ccf_post "vs" "dv") ccf_annotV (fun v iota => eq_refl)
-           (fun Σ GS v iota =>
-              seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
-                ccopy_instrs 12 ccf_regs (ccf_pre "vs" "dv") (ccf_post "vs" "dv") iota v eq_refl)
-           ccf_code
-           (eq_ind_r (fun l => cfg_vc_loop (ccfRec "vs" "dv") l) valid_ccf ccf_erase)).
+  exact (blkValid_of_spec (ccfSpec_g false "vs" "dv") ccf_annotV _
+           ccf_code ccf_erase valid_ccf).
 Qed.
 
 (* ---- 3. THE HARNESS'S CONTRACT IS VALID ----------------------------------- *)

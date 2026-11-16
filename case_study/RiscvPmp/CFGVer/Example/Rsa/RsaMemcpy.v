@@ -12,10 +12,9 @@
 (* to the destination by framing (memory feedback-framing-keeps-info).       *)
 (*                                                                           *)
 (* Tags (PLAN-arrv D14-D17): the contracts take the caller's two tags ts,   *)
-(* td as Coq parameters.  The destination's DONE array carries td too (a     *)
-(* join cannot rename a tag without also appending the emptied remainder's  *)
-(* unknown value), so two td arrays are live in the loop; the executor's    *)
-(* angelic match tells them apart by address and count.                     *)
+(* td as Coq parameters.  Since PLAN-arrv-auto P3 the loop is a non-tail    *)
+(* self-call over the SUFFIXES: no done arrays and no ghosts; auto-open     *)
+(* and auto-close (cfgver-arrays) take and fold the cursor cells.           *)
 (*                                                                           *)
 (* Instructions: tools/bearssl/picolibc.sh (memcpy-asm.o) +                 *)
 (* tools/bearssl/spike/harness_memcpy.s, `ld.lld --relax -Ttext=0`,         *)
@@ -48,72 +47,80 @@ Definition mcl_instrs : list AST := List.firstn 6 (List.skipn 2 memcpy_instrs).
 Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd a n.
 
-(* the source's DONE array: a tag of memcpy's own, no caller array has it *)
-Definition mc_sd : string := "memcpy.sd".
-
 (* ------------------------------------------------------------------------ *)
-(* 1. THE BYTE LOOP                                                         *)
+(* 1. THE BYTE LOOP (PLAN-arrv-auto P3: a non-tail self-call)                *)
 (* ------------------------------------------------------------------------ *)
-(* Invariant: the source is DONE ++ REST, the destination DONE ++ (old), vs = *)
-(* done ++ rest, and k + c = n (so the caller's count comes back).  One     *)
-(* step: take rest's first cell, load it, add it to the source's done; take *)
-(* the destination's next cell, store, add it to the destination's done.    *)
-Definition mlCtx : LCtx :=
-  ["q"∷ty_xlenbits; "s"∷ty_xlenbits; "d"∷ty_xlenbits; "e"∷ty_xlenbits;
-   "f"∷ty_xlenbits; "n"∷ty_xlenbits; "vs"∷clemv_ty 1].
+(* The contract states only the unprocessed SUFFIX.  FIXED: the code base q *)
+(* and the two arrays' ends e, f.  ENTRY: the cursors p (source), r (dest),  *)
+(* the count c and the two suffix values.  No ghosts: auto-open takes the   *)
+(* cell at each cursor, the back edge calls the loop on the rest, and       *)
+(* auto-close folds the two cells onto the arrays the call returned.  The   *)
+(* do-while shape (the guard is memcpy's beqz, outside the loop) puts       *)
+(* c <> 0 in the precondition.                                              *)
+Definition mlF : LCtx := ["q"∷ty_xlenbits; "e"∷ty_xlenbits; "f"∷ty_xlenbits].
+Definition mlE : LCtx :=
+  ["p"∷ty_xlenbits; "r"∷ty_xlenbits; "c"∷ty_xlenbits;
+   "rest"∷clemv_ty 1; "drest"∷clemv_ty 1].
+Definition mlCtx : LCtx := mlF ▻▻ mlE.
 
-Definition ml_annot (ts td : string) : list AnnotInstr :=
-  [ {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 ts) ]
-     ; ai_instr := LOAD (bv.of_Z 0) A1 A4 true BYTE
-     ; ai_ghost_after := [ AnnotCLemma (clem_arrv_add_last 1 1 mc_sd) ]; ai_block := None |}
-  ; {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 td) ]
-     ; ai_instr := STORE (bv.of_Z 0) A4 A3 BYTE
-     ; ai_ghost_after := [ AnnotCLemma (clem_arrv_add_last 1 1 td) ]; ai_block := None |}
-  ; AST_AnnotInstr (ITYPE (bv.of_Z (-1)) A2 A2 RISCV_ADDI)
-  ; AST_AnnotInstr (ITYPE (bv.of_Z 1) A3 A3 RISCV_ADDI)
-  ; AST_AnnotInstr (ITYPE (bv.of_Z 1) A1 A1 RISCV_ADDI)
-  ; AST_AnnotInstr (BTYPE (bv.of_Z (-20)) X0 A2 RISCV_BNE) ].
+Definition ml_pre (ts td : string) : Assertion (mlCtx ▻ "a"∷ty_xlenbits) :=
+  ( A1 ↦ᵣ term_var "p" ∗ A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c"
+    ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4")
+    ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
+    ∗ clem_nonzero (term_var "c")
+    ∗ clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
+    ∗ clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn.
 
-(* the loop state with c bytes to go, k done, cursors p (source) r (dest) *)
-Definition ml_state {Σ} (ts td : string) (s d e f n c k p r : Term Σ ty_xlenbits)
-    (done rest drest : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 mc_sd s k p done ∗ clem_arrv_angelic 1 1 ts p c e rest
-    ∗ clem_arrv_angelic 1 1 td d k r done ∗ clem_arrv_angelic 1 1 td r c f drest
-    ∗ A1 ↦ᵣ p ∗ A3 ↦ᵣ r ∗ A2 ↦ᵣ c
-    ∗ asn.formula (formula_relop bop.eq (term_binop bop.bvadd k c) n) )%asn.
-
-Definition ml_inv (ts td : string) : Assertion (mlCtx ▻ "a"∷ty_xlenbits) :=
-  ( asn.exist "c" ty_xlenbits (asn.exist "k" ty_xlenbits
-    (asn.exist "p" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 1) (asn.exist "rest" (clemv_ty 1)
-    (asn.exist "drest" (clemv_ty 1)
-      ( ml_state ts td (term_var "s") (term_var "d") (term_var "e") (term_var "f")
-          (term_var "n") (term_var "c") (term_var "k") (term_var "p") (term_var "r")
-          (term_var "done") (term_var "rest") (term_var "drest")
-        ∗ secLeakvar "c" ∗ secLeakvar "p" ∗ secLeakvar "r"
-        ∗ clem_nonzero (term_var "c")
-        ∗ asn.formula (formula_propeq (term_var "vs")
-            (term_binop bop.append (term_var "done") (term_var "rest"))))))))))
-    ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4") )%asn.
-
+(* the source suffix unchanged, the destination suffix holding it *)
 Definition ml_post (ts td : string) : Assertion (mlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "k" ty_xlenbits
-    (asn.exist "p" ty_xlenbits (asn.exist "r" ty_xlenbits
-    (asn.exist "done" (clemv_ty 1) (asn.exist "rest" (clemv_ty 1)
-    (asn.exist "drest" (clemv_ty 1)
-      ( ml_state ts td (term_var "s") (term_var "d") (term_var "e") (term_var "f")
-          (term_var "n") (term_val ty_xlenbits bv.zero) (term_var "k") (term_var "p")
-          (term_var "r") (term_var "done") (term_var "rest") (term_var "drest")
-        ∗ asn.formula (formula_propeq (term_var "vs")
-            (term_binop bop.append (term_var "done") (term_var "rest")))))))))
-    ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4") )%asn.
+  ( clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
+    ∗ clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "f") (term_var "rest")
+    ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
+    ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
+    ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
+    ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4") )%asn.
 
-Definition mlRec (ts td : string) : @CFGVerifierContract mlCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") mcl_instrs 24 16 [] (ml_inv ts td) (ml_post ts td).
-Definition mlBlk (ts td : string) : BlkAnnot := {| blk_ctx := mlCtx ; blk_contract := mlRec ts td |}.
+Definition mlSpec (ts td : string) : SegSpec mlF mlE :=
+  MkSegSpec "q" (ExitOff 24) mcl_instrs 16 [] (ml_pre ts td) (ml_post ts td).
+Definition mlRec (ts td : string) : @CFGVerifierContract mlCtx := ss_contract (mlSpec ts td).
+Definition mlBlk (ts td : string) : BlkAnnot := ss_blk (mlSpec ts td).
 
-Lemma valid_ml_loop : cfg_vc_loop (mlRec "vs" "dv") (ml_annot "vs" "dv").
+Definition ml_annot : list AnnotInstr := List.map AST_AnnotInstr mcl_instrs.
+
+Lemma valid_ml_loop : cfg_vc_loop (mlBlk "vs" "dv") ml_annot.
 Proof. Time solve_mb_vc. Qed.
+
+(* NEGATIVE CONTROLS for the ghost-free loop (each must FAIL) *)
+Definition ml_blk_with (pre : Assertion (mlCtx ▻ "a"∷ty_xlenbits))
+    (post : Assertion (mlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : BlkAnnot :=
+  {| blk_fixed := mlF; blk_entry := mlE;
+     blk_contract := gen_seg_contract (term_var "q") (term_var "q") mcl_instrs 24 16 [] pre post |}.
+Definition mlP : LCtx := mlCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits.
+Definition ml_post_vals (sv dv : Term mlP (clemv_ty 1)) : Assertion mlP :=
+  ( clem_arrv 1 1 "vs" (term_var "p") (term_var "c") (term_var "e") sv
+    ∗ clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") dv
+    ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
+    ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
+    ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
+    ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4") )%asn.
+Definition rest_ : Term mlP (clemv_ty 1) := term_var "rest".
+Definition drest_ : Term mlP (clemv_ty 1) := term_var "drest".
+
+(* (c1) the destination keeps its old value *)
+Goal cfg_vc_loop (ml_blk_with (ml_pre "vs" "dv") (ml_post_vals rest_ drest_)) ml_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
+(* (c2) the source claimed to hold the destination's old value *)
+Goal cfg_vc_loop (ml_blk_with (ml_pre "vs" "dv") (ml_post_vals drest_ rest_)) ml_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
+(* (c3) no `c <> 0`: auto-open's take_first cannot fire *)
+Goal cfg_vc_loop (ml_blk_with
+  ( A1 ↦ᵣ term_var "p" ∗ A3 ↦ᵣ term_var "r" ∗ A2 ↦ᵣ term_var "c"
+    ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4")
+    ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "c"
+    ∗ clem_arrv 1 1 "vs" (term_var "p") (term_var "c") (term_var "e") (term_var "rest")
+    ∗ clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "f") (term_var "drest") )%asn
+  (ml_post "vs" "dv")) ml_annot.
+Proof. Fail solve [solve_mb_vc]. Abort.
 
 (* ------------------------------------------------------------------------ *)
 (* 2. memcpy, ITS EXIT THE RETURN ADDRESS                                   *)
@@ -147,38 +154,22 @@ Definition mf_post (ts td : string) : Assertion (mfCtx ▻ "a"∷ty_xlenbits ▻
 
 Definition mf_regs : list reg_spec_rel := [ (A3, Secret); (A4, Secret) ].
 
-Definition mfRec (ts td : string) : @CFGVerifierContract mfCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    memcpy_instrs 12 mf_regs (secLeakvar "r" ∗ mf_pre ts td)%asn (mf_post ts td).
-Definition mfBlk (ts td : string) : BlkAnnot := {| blk_ctx := mfCtx ; blk_contract := mfRec ts td |}.
+Definition mfSpec (ts td : string) : SegSpec mfCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") memcpy_instrs 12 mf_regs (mf_pre ts td) (mf_post ts td).
+Definition mfRec (ts td : string) : @CFGVerifierContract mfCtx := ss_contract (mfSpec ts td).
+Definition mfBlk (ts td : string) : BlkAnnot := ss_blk (mfSpec ts td).
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
-
-(* Entry: seed the two DONE arrays AFTER the beqz -- the next instruction
-   carries the loop block, which runs INSTEAD of it, ghosts included.  The
-   seeds are made on the n = 0 path too, so they must sit at a KNOWN address:
-   empty_at puts each at its array's start (clem_arrv_empty's address is an
-   existential only the loop's entry would pin, and on the n = 0 path the
-   exit join then looks for the source at that unknown address).
-   Exit, before the ret (both paths): the source's emptied remainder holds
-   [] (count0: rest = [], so vs = done ++ []), the source's done and
-   remainder join back into one array (done ++ rest), and the destination's
-   emptied remainder goes (empty_elim). *)
-Definition mf_seeds (ts td : string) : list Annot :=
-  [ cl (clem_arrv_empty_at 1 1 ts mc_sd); cl (clem_arrv_empty_at 1 1 td td) ].
-Definition mf_glue (ts td : string) : list Annot :=
-  [ cl (clem_arrv_count0 1 1 ts); cl (clem_arrv_join 1 1 mc_sd ts ts)
-  ; cl (clem_arrv_empty_elim 1 1 td) ].
-
+(* No ghosts: the loop block on instruction 2 takes the whole arrays as its
+   suffixes and returns them.  On the n = 0 path (beqz taken) auto-close's
+   count0 empties both arrays at the stop (their tags differ, so each shape
+   is unique), and vs = [] = dv. *)
 Definition mf_annot (ts td : string) : list AnnotInstr :=
   List.map (fun '(i, ins) =>
-              {| ai_ghost_before := if Nat.eqb i 8 then mf_glue ts td else nil
-               ; ai_instr := ins
-               ; ai_ghost_after := if Nat.eqb i 1 then mf_seeds ts td else nil
+              {| ai_ghost_before := nil ; ai_instr := ins ; ai_ghost_after := nil
                ; ai_block := if Nat.eqb i 2 then Some (mlBlk ts td) else None |})
     (List.combine (List.seq 0 (length memcpy_instrs)) memcpy_instrs).
 
-Lemma valid_mf : cfg_vc_loop (mfRec "vs" "dv") (mf_annot "vs" "dv").
+Lemma valid_mf : cfg_vc_loop (selfBlk (mfRec "vs" "dv")) (mf_annot "vs" "dv").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -230,9 +221,9 @@ Goal cfg_vc (mcfRec false) mcf_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* memcpy really copies: a post keeping the destination's OLD value fails *)
-Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+Goal cfg_vc_loop (selfBlk (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     memcpy_instrs 12 mf_regs (secLeakvar "r" ∗ mf_pre "vs" "dv")%asn
     ( X1 ↦ᵣ term_var "r"
-      ∗ clem_arrv 1 1 "dv" (term_var "d") (term_var "n") (t_end (term_var "d") (term_var "n")) (term_var "dv") )%asn)
+      ∗ clem_arrv 1 1 "dv" (term_var "d") (term_var "n") (t_end (term_var "d") (term_var "n")) (term_var "dv") )%asn))
   (mf_annot "vs" "dv").
 Proof. Fail solve_mb_vc. Abort.

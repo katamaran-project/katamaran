@@ -90,6 +90,7 @@ case_study/RiscvPmp/CFGVer/Example/TwoLoopsComposed.v
 case_study/RiscvPmp/CFGVer/Example/PaddedLoop.v
 case_study/RiscvPmp/CFGVer/Example/CountdownRec.v
 case_study/RiscvPmp/CFGVer/Example/Muladd/MuladdParamInstrs.v
+case_study/RiscvPmp/CFGVer/Example/InvLint.v
 case_study/RiscvPmp/CFGVer/Example/Muladd/MuladdParamClose.v
 case_study/RiscvPmp/CFGVer/Example/Muladd/MuladdParamLoopD.v
 case_study/RiscvPmp/CFGVer/Example/Muladd/MuladdParamLoopDAng.v
@@ -112,6 +113,7 @@ case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMemset.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMemmove.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaCcopy.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaCcopyGate.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaSpikeNest.v
 case_study/RiscvPmp/CFGVer/Example/CheckScalar/CheckScalarParamInstrs.v
 case_study/RiscvPmp/CFGVer/Example/CheckScalar/CheckScalarParamLoop1.v
 case_study/RiscvPmp/CFGVer/Example/CheckScalar/CheckScalarParamLoop2.v
@@ -143,6 +145,9 @@ case_study/RiscvPmp/CFGVer/Example/CheckScalar/CheckScalarPtrResult.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaSpikeSubResult.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaSpikeSub2Result.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaCcopyGateResult.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaSpikeNestValid.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymul.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulOuter.v
 case_study/RiscvPmp/CFGVer/Example/Aes/InvMixColumnsResult.v
 case_study/RiscvPmp/CFGVer/Results.v
 # case_study/RiscvPmp/BinaryBlockVer/Spec.v

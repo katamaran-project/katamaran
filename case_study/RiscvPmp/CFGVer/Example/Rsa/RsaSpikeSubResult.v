@@ -74,11 +74,9 @@ Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal
 
 Lemma sub_loop_valid : blkValid (lnBlk lnSub (@sub_scratch)).
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q")
-           (ln_instrs lnSub) (ln_exit lnSub) (ln_fuel lnSub) []
-           (ln_inv lnSub (@sub_scratch)) (ln_post lnSub (@sub_scratch))
-           (List.map liftV (ln_annot lnSub))
-           (fun v iota => eq_refl) eq_refl valid_sub_loop).
+  exact (blkValid_of_spec (lnSpec lnSub (@sub_scratch))
+           (List.map liftV (ln_annot lnSub)) _
+           eq_refl eq_refl valid_sub_loop).
 Qed.
 
 (* ---- 2. br_i31_SUB IS A VALID BLOCK -------------------------------------- *)
@@ -86,8 +84,7 @@ Qed.
 (* sub_annot, typed: the loop block at index 11 carries its validity *)
 Definition sub_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) =>
-              MkAnnotInstrV (if Nat.eqb i 25 then sub_hand_back else nil) ins
-                (if Nat.eqb i 10 then sub_seeds else nil)
+              MkAnnotInstrV nil ins nil
                 (if Nat.eqb i 11 then Some (MkBlkAnnotV _ sub_loop_valid) else None))
     (List.combine (List.seq 0 (length sub_instrs)) sub_instrs).
 
@@ -109,13 +106,8 @@ Qed.
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma sub_valid : blkValid subBlk.
 Proof.
-  exact (blkValid_of_seg_at (term_var "q") (term_var "q") (term_var "r") sub_instrs 30 sub_regs
-           _ sub_post sub_annotV (fun v iota => eq_refl)
-           (fun Σ GS v iota =>
-              seg_exit_sync_pub (term_var "q") (term_var "q") (term_var "r") (term_var "r")
-                sub_instrs 30 sub_regs sub_pre sub_post iota v eq_refl)
-           sub_code
-           (eq_ind_r (fun l => cfg_vc_loop subRec l) valid_sub sub_erase)).
+  exact (blkValid_of_spec subSpec sub_annotV _
+           sub_code sub_erase valid_sub).
 Qed.
 
 (* ---- 3. THE WHOLE PROGRAM'S CONTRACT IS VALID ---------------------------- *)

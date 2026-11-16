@@ -65,12 +65,6 @@ Definition interp_mem_with_public_memory `{sailGS2 Σ} (μ1 μ2 : Memory)
            (NonSyncVal (get_word μ1 a) (get_word μ2 a)).
 ```
 
-The old `mem_spec := Val ty_word * bool` pair is gone (PLAN-spec-layer D18);
-`cell_addr`/`cell_pub` are its two projections.
-
-```coq
-```
-
 Note this body **ignores the list index** (and, in the public branch, `μ2`). Both
 facts are load-bearing for the classed-existential path: index-independence is what
 lets `big_opL_permutation` re-associate the resource list by publicness class, and
@@ -92,7 +86,7 @@ types, since Iris environments are Coq terms).
 
 ## `instrsAndDataMemory_at` (data ANYWHERE) and `instrsAndDataMemory`
 
-`instrsAndDataMemory_at` (2026-10-02) is the general form: its data premise is
+`instrsAndDataMemory_at` is the general form: its data premise is
 `data_layout_ok start (length instrs) data_specs` — every cell in range, clear
 of the code `[start, start+4|instrs|)`, cells pairwise disjoint
 (`ForallOrdPairs data_cell_sep`). Proof: code bytes ++ data bytes are NoDup and
@@ -104,9 +98,8 @@ an array behind a pointer), rewrite the cells to `GenProg.data_runs` with
 `concretize_run_map` and apply `GenProg.data_layout_runs` — interval
 conditions, closed by `lia` (worked example: `CheckScalarPtrResult.v`).
 
-**The contiguity restriction was never in the trusted statement**
-(`noninterferent_strong` takes a `mem_layout` of blocks at arbitrary addresses)
-— only in this lemma's old premise. Real pointer arguments need no trusted change.
+The trusted statement never required contiguity (`noninterferent_strong` takes a
+`mem_layout` of blocks at arbitrary addresses).
 
 The contiguous form: data words occupy the `4*|data_specs|` bytes immediately
 following the instruction region.
@@ -125,7 +118,7 @@ Lemma instrsAndDataMemory `{sailGS2 Σ} {μ1 μ2} ws_instrs data_specs instrs :
 
 ## `cfg_instrs_verified_with_mem` / `cfg_instrs_safe_with_mem`
 
-Memory-aware variants of the (deleted 2026-10-02) register-only `cfg_instrs_verified` / `cfg_instrs_safe`; with `data_specs = []` they cover that case. The `ImplPre`
+Memory-aware variants of the (deleted) register-only `cfg_instrs_verified` / `cfg_instrs_safe` (deleted); with `data_specs = []` they cover that case. The `ImplPre`
 parameter also receives `interp_mem_with_public_memory μ1 μ2 data_specs` — they
 exist because `ImplPre`'s Iris spatial context starts empty, so memory ownership
 must be threaded through as a conjunct rather than framed from outside.

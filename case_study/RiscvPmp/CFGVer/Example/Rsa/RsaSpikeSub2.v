@@ -144,10 +144,11 @@ Definition sub2_post : Assertion (sub2Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xl
     ∗ asn.exist "w6" ty_xlenbits (A6 ↦ᵣ term_var "w6")
     ∗ asn.exist "w7" ty_xlenbits (A7 ↦ᵣ term_var "w7") )%asn.
 
-Definition sub2Rec : @CFGVerifierContract sub2Ctx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    sub2_instrs 40 sub2_regs (secLeakvar "r" ∗ sub2_pre)%asn sub2_post.
-Definition sub2Blk : BlkAnnot := {| blk_ctx := sub2Ctx ; blk_contract := sub2Rec |}.
+Definition sub2Spec : SegSpec sub2Ctx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") sub2_instrs 40 sub2_regs sub2_pre sub2_post.
+
+Definition sub2Rec : @CFGVerifierContract sub2Ctx := ss_contract sub2Spec.
+Definition sub2Blk : BlkAnnot := ss_blk sub2Spec.
 
 (* br_i31_sub is a block on ITS first instruction, index 20 *)
 Definition sub2_annot : list AnnotInstr :=
@@ -156,7 +157,7 @@ Definition sub2_annot : list AnnotInstr :=
                ; ai_block := if Nat.eqb i 20 then Some subBlk else None |})
     (List.combine (List.seq 0 (length sub2_instrs)) sub2_instrs).
 
-Lemma valid_sub2 : cfg_vc_loop sub2Rec sub2_annot.
+Lemma valid_sub2 : cfg_vc_loop (selfBlk sub2Rec) sub2_annot.
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -223,7 +224,7 @@ Proof. Time solve_mb_vc. Qed.
 (* NEGATIVE CONTROLS: valid_sub2 is not vacuous. *)
 
 (* s0 handed back as v1, not v0: rejected -- the pinning is checked. *)
-Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+Goal cfg_vc_loop (selfBlk (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     sub2_instrs 40 sub2_regs (secLeakvar "r" ∗ sub2_pre)%asn
     ( X1 ↦ᵣ term_var "r"
       ∗ sub2_saved (term_var "sp") (term_var "v1") (term_var "v1") (term_var "v2")
@@ -236,12 +237,12 @@ Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r
       ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
       ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5")
       ∗ asn.exist "w6" ty_xlenbits (A6 ↦ᵣ term_var "w6")
-      ∗ asn.exist "w7" ty_xlenbits (A7 ↦ᵣ term_var "w7") )%asn)
+      ∗ asn.exist "w7" ty_xlenbits (A7 ↦ᵣ term_var "w7") )%asn))
   sub2_annot.
 Proof. Fail solve_mb_vc. Abort.
 
 (* a's SECRET limbs claimed public: rejected. *)
-Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
+Goal cfg_vc_loop (selfBlk (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
     sub2_instrs 40 sub2_regs (secLeakvar "r" ∗ sub2_pre)%asn
     ( X1 ↦ᵣ term_var "r"
       ∗ sub2_saved (term_var "sp") (term_var "v0") (term_var "v1") (term_var "v2")
@@ -259,6 +260,6 @@ Goal cfg_vc_loop (gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r
       ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
       ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5")
       ∗ asn.exist "w6" ty_xlenbits (A6 ↦ᵣ term_var "w6")
-      ∗ asn.exist "w7" ty_xlenbits (A7 ↦ᵣ term_var "w7") )%asn)
+      ∗ asn.exist "w7" ty_xlenbits (A7 ↦ᵣ term_var "w7") )%asn))
   sub2_annot.
 Proof. Fail solve_mb_vc. Abort.

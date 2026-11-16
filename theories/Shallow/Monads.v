@@ -362,6 +362,23 @@ Module Type ShallowMonadsOn (Import B : Base) (Import P : PredicateKit B)
         end.
       #[global] Arguments demonic_pattern_match {σ} pat v.
 
+      (* Produce only (PLAN-consume-scheduler Phase 2, Emiel's decision (a),
+         2026-11-15): a scrutinee whose two projections take DIFFERENT
+         branches (`pattern_match_relval = None`; possible only for a
+         NonSyncVal, so `secLeak` of it is false) BLOCKS instead of failing.
+         Its interpretation is False (asn.interpret), so produce may assume
+         anything there.  Blocking makes produce commute with an assumed
+         `secLeak` that is hoisted ahead of the match: on None the hoisted
+         assumption is false, and (False -> block) = block.  The Some case is
+         unchanged (a secret scrutinee whose sides agree still matches). *)
+      Definition demonic_pattern_match_blk {σ} (pat : Pattern (N:=N) σ)
+        (v : RelVal σ) : CPureSpec (MatchResultRel pat) :=
+        match pattern_match_relval pat v with
+        | Some r => pure r
+        | None   => block
+        end.
+      #[global] Arguments demonic_pattern_match_blk {σ} pat v.
+
       (* The sync-only variants mirror the current symbolic executor's structure
          exactly: assert the scrutinee is fully synchronized, then match with a
          raw (un-canonicalized) payload. They entail the canonicalizing versions
@@ -648,6 +665,9 @@ Module Type ShallowMonadsOn (Import B : Base) (Import P : PredicateKit B)
     #[export] Instance mon_demonic_pattern_match {N σ} (pat : Pattern (N:=N) σ) v :
       Monotonic (MPureSpec eq) (@demonic_pattern_match _ _ pat v).
     Proof. unfold demonic_pattern_match. destruct (pattern_match_relval pat v); typeclasses eauto. Qed.
+    #[export] Instance mon_demonic_pattern_match_blk {N σ} (pat : Pattern (N:=N) σ) v :
+      Monotonic (MPureSpec eq) (@demonic_pattern_match_blk _ _ pat v).
+    Proof. unfold demonic_pattern_match_blk. destruct (pattern_match_relval pat v); typeclasses eauto. Qed.
 
     (* #[export] Instance mon_new_pattern_match {N σ} (pat : Pattern (N:=N) σ) v : *)
     (*   Monotonic (MPureSpec eq) (@new_pattern_match _ _ pat v). *)
@@ -860,6 +880,22 @@ Module Type ShallowMonadsOn (Import B : Base) (Import P : PredicateKit B)
     Proof.
       unfold demonic_pattern_match. destruct (pattern_match_relval pat v) as [r|];
         [rewrite option.wp_some | rewrite option.wp_none]; reflexivity.
+    Qed.
+
+    Lemma wp_demonic_pattern_match_blk {N σ} (pat : Pattern (N:=N) σ) v
+      (Φ : MatchResultRel pat -> Prop) :
+      demonic_pattern_match_blk pat v Φ <-> option.wlp Φ (pattern_match_relval pat v).
+    Proof.
+      unfold demonic_pattern_match_blk. rewrite option.wlp_match.
+      destruct (pattern_match_relval pat v); reflexivity.
+    Qed.
+
+    Lemma demonic_pattern_match_blk_entails {N σ} (pat : Pattern (N:=N) σ) v
+      (Φ : MatchResultRel pat -> Prop) :
+      demonic_pattern_match pat v Φ -> demonic_pattern_match_blk pat v Φ.
+    Proof.
+      unfold demonic_pattern_match, demonic_pattern_match_blk.
+      destruct (pattern_match_relval pat v); cbv; auto.
     Qed.
 
     (* The sync-only variants are characterized by the same wp, strengthened
@@ -1181,7 +1217,7 @@ Module Type ShallowMonadsOn (Import B : Base) (Import P : PredicateKit B)
           produce_chunk (inst c ι)
       | asn.pattern_match s pat rhs =>
           '(existT pc δpc) <-
-            lift_purespec (CPureSpec.demonic_pattern_match pat (inst s ι)) ;;
+            lift_purespec (CPureSpec.demonic_pattern_match_blk pat (inst s ι)) ;;
           produce (rhs pc) (ι ►► δpc)
       | asn.sep a1 a2 =>
           _ <- produce a1 ι ;;
@@ -1366,6 +1402,21 @@ Module Type ShallowMonadsOn (Import B : Base) (Import P : PredicateKit B)
       Monotonic (MHeapSpec eq) (call_lemma lem vs).
     Proof. destruct lem; typeclasses eauto. Qed.
 
+    (* A constant conjunct commutes out of an angelic chunk consumption
+       (PLAN-consume-scheduler: the refinement of the agenda-threading
+       symbolic consume moves the deferred agenda out of each primitive's
+       continuation). *)
+    Lemma consume_chunk_and_l c (P : Prop) (Φ : unit -> SCHeap -> Prop) h :
+      consume_chunk c (fun u h' => P /\ Φ u h') h -> P /\ consume_chunk c Φ h.
+    Proof.
+      unfold consume_chunk, CPureSpec.consume_chunk, CPureSpec.bind.
+      rewrite !CPureSpec.wp_angelic_list.
+      intros ([c' h'] & HIn & H). rewrite CPureSpec.wp_assert_eq_chunk in H.
+      destruct H as [Heq [HP HΦ]]. split; [exact HP|].
+      exists (c', h'). split; [exact HIn|].
+      rewrite CPureSpec.wp_assert_eq_chunk. now split.
+    Qed.
+
     #[global] Typeclasses Opaque produce consume call_contract call_lemma.
 
     Section WithBI.
@@ -1413,10 +1464,10 @@ Module Type ShallowMonadsOn (Import B : Base) (Import P : PredicateKit B)
         - iIntros (HΦ) "Hh [%Hfml _]". iExists h. auto.
         - intros ->%CPureSpec.wp_produce_chunk; now rewrite interpret_scchunk_inst.
         - intros ->%CPureSpec.wp_produce_chunk; now rewrite interpret_scchunk_inst.
-        - rewrite CPureSpec.wp_demonic_pattern_match.
+        - rewrite CPureSpec.wp_demonic_pattern_match_blk.
           destruct pattern_match_relval as [mr|].
           + destruct mr as [pc δpc]. intro wpSome. inversion wpSome. auto.
-          + intro wpNone. inversion wpNone.
+          + intros _. iIntros "_ []".
         - iIntros (Hprod1) "H [Hasn1 Hasn2]".
           iPoseProof (IHasn1 _ _ _ Hprod1 with "H Hasn1") as "(%h2 & H & %Hprod2)".
           iPoseProof (IHasn2 _ _ _ Hprod2 with "H Hasn2") as "(%h3 & H & %HΦ)".

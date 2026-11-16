@@ -61,7 +61,7 @@ Proof. Fail solve_mb_vc. Abort.
 (* ---- empty: a seed holding [] (its address is bound by a later ANGELIC
    match, as at a loop block's entry) ---- *)
 Definition em_pre : zpre := secLeakvar "p".
-Definition em_post : zpost := clem_arrv_angelic 1 1 (V "p") (term_val ty_xlenbits bv.zero) (V "p") nil1.
+Definition em_post : zpost := clem_arrv 1 1 (V "p") (term_val ty_xlenbits bv.zero) (V "p") nil1.
 Lemma zz_empty : zvc [AnnotCLemma (clem_arrv_empty 1 1)] em_pre em_post.
 Proof. solve_mb_vc. Qed.
 Goal zvc [] em_pre em_post.

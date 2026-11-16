@@ -244,10 +244,10 @@ Section Template.
   Definition ln_state {Σ} (cnt : Term Σ ty_xlenbits) (done : Term Σ ty_xlenbits)
       (eM eX mE xE : Term Σ ty_xlenbits) (latch : Term Σ ty_xlenbits)
       (rM rX dM dX : Term Σ (clemv_ty 4)) : Assertion Σ :=
-    ( clem_arrv_angelic 4 4 (ln_back eM cnt 0) cnt eM rM
-      ∗ clem_arrv_angelic 4 4 (ln_back eX cnt 0) cnt eX rX
-      ∗ clem_arrv_angelic 4 (-4) (ln_back eM cnt (-4)) done mE dM
-      ∗ clem_arrv_angelic 4 (-4) (ln_back eX cnt (-4)) done xE dX
+    ( clem_arrv 4 4 (ln_back eM cnt 0) cnt eM rM
+      ∗ clem_arrv 4 4 (ln_back eX cnt 0) cnt eX rX
+      ∗ clem_arrv 4 (-4) (ln_back eM cnt (-4)) done mE dM
+      ∗ clem_arrv 4 (-4) (ln_back eX cnt (-4)) done xE dX
       ∗ ln_rx L ↦ᵣ ln_back eX cnt 0
       ∗ ln_rm L ↦ᵣ ln_back eM cnt 0
       ∗ ln_rlatch L ↦ᵣ latch )%asn.

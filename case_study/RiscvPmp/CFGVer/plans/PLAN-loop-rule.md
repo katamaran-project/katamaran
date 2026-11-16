@@ -1,5 +1,9 @@
 # PLAN — loops by an invariant rule: no `stepped`, no self-block (2026-10-14)
 
+Pointer (2026-11-16): its "stop at the head" was REPLACED by
+PLAN-arrv-auto's self-call (a non-tail call at the head; skill
+cfgver-loop-vc). Read this PLAN as history for that part.
+
 Status: **DRAFT for Emiel's review.** Design decided by Emiel in a VibeWise
 session (2026-10-14, `.vibe-wise/progress.md`); nothing implemented. Spike
 declined by Emiel ("Don't bother with the spikes, just draft the plan"), so

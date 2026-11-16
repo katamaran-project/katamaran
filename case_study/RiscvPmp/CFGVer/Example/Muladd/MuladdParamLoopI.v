@@ -49,8 +49,52 @@ Definition k_scratch {Σ} : Assertion Σ :=
     ∗ asn.exist "v7" ty_xlenbits (T5 ↦ᵣ term_var "v7") )%asn.
 
 Definition lnIN : LoopN :=
-  (* tags: m, the moved x (loop D's done array), I's own done arrays *)
-  MkLoopN A1 A7 T1 true k_instrs 15 116 40 "vm" "Dx" "Im" "Ix".
+  (* tags: m, and the moved x (loop D's done array); K and M read the
+     same two arrays under the same tags *)
+  MkLoopN A1 A7 T1 true k_instrs 116 40 "vm" "Dx".
 
-Lemma valid_in : cfg_vc_loop (lnRec lnIN (@k_scratch)) (ln_annot lnIN).
+Lemma valid_in : cfg_vc_loop (lnBlk lnIN (@k_scratch)) (ln_annot lnIN).
 Proof. Time solve_mb_vc. Qed.
+
+(* NEGATIVE CONTROLS for the ghost-free suffix-form loop (each must FAIL) *)
+Definition lnP : LCtx := lnCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits.
+Definition in_post_vals (mv xv : Term lnP (clemv_ty 4)) : Assertion lnP :=
+  ( clem_arrv 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
+      (term_var "n") (term_var "eM") mv
+    ∗ clem_arrv 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
+        (term_var "n") (term_var "eX") xv
+    ∗ A1 ↦ᵣ term_var "eX" ∗ A7 ↦ᵣ term_var "eM" ∗ T1 ↦ᵣ term_var "eX"
+    ∗ k_scratch )%asn.
+Definition rM_ : Term lnP (clemv_ty 4) := term_var "rM".
+Definition rX_ : Term lnP (clemv_ty 4) := term_var "rX".
+
+(* (c1) x claimed unchanged: the loop overwrites it *)
+Goal cfg_vc_loop (ln_blk_with lnIN (ln_pre lnIN (@k_scratch)) (in_post_vals rM_ rX_))
+  (ln_annot lnIN).
+Proof. Fail solve [solve_mb_vc]. Abort.
+(* (c2) m claimed to hold x's old value *)
+Goal cfg_vc_loop (ln_blk_with lnIN (ln_pre lnIN (@k_scratch))
+  ( clem_arrv 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
+      (term_var "n") (term_var "eM") (term_var "rX")
+    ∗ asn.exist "xs" (clemv_ty 4)
+        (clem_arrv 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
+           (term_var "n") (term_var "eX") (term_var "xs"))
+    ∗ A1 ↦ᵣ term_var "eX" ∗ A7 ↦ᵣ term_var "eM" ∗ T1 ↦ᵣ term_var "eX"
+    ∗ k_scratch )%asn)
+  (ln_annot lnIN).
+Proof. Fail solve [solve_mb_vc]. Abort.
+(* (c3) no `n <> 0`: auto-open's take_first cannot fire *)
+Goal cfg_vc_loop (ln_blk_with lnIN
+  ( clem_arrv 4 4 "vm" (ln_back (term_var "eM") (term_var "n") 0)
+      (term_var "n") (term_var "eM") (term_var "rM")
+    ∗ clem_arrv 4 4 "Dx" (ln_back (term_var "eX") (term_var "n") 0)
+        (term_var "n") (term_var "eX") (term_var "rX")
+    ∗ A1 ↦ᵣ ln_back (term_var "eX") (term_var "n") 0
+    ∗ A7 ↦ᵣ ln_back (term_var "eM") (term_var "n") 0
+    ∗ T1 ↦ᵣ term_var "eX"
+    ∗ secLeakvar "eM" ∗ secLeakvar "eX" ∗ secLeakvar "n"
+    ∗ asn.formula (formula_relop bop.bvult (term_var "n")
+        (term_val ty_xlenbits (bv.of_N 0x40000000)))
+    ∗ k_scratch )%asn
+  (ln_post lnIN (@k_scratch))) (ln_annot lnIN).
+Proof. Fail solve [solve_mb_vc]. Abort.

@@ -71,7 +71,7 @@ registers it uses `regPstsTo_sync_is_nonsync` to unify `NonSyncVal v v` into
 induction — extensions should reuse it (cf. the concretize trick in the `_rel`
 bridge) rather than re-prove it.
 
-## The segment generator: one generator, the exit a TERM (2026-10-22)
+## The segment generator: one generator, the exit a TERM
 
 `GenSegment.gen_seg_contract_at base base_a ex code fl regs extra_pre post`
 is the ONE block generator — loops, straight segments and FUNCTIONS alike.
@@ -80,13 +80,46 @@ is the ONE block generator — loops, straight segments and FUNCTIONS alike.
 A function is `gen_seg_contract_at … (term_var "r") … (secLeakvar "r" ∗ pre) …`
 with `X1 ↦ᵣ term_var "r"` in pre: the block is entered from every call site
 with whatever X1 holds and resumes at `subst cfg_exit`. Validity:
-`GenCompose.blkValid_of_seg_at`, whose ONLY exit-specific premise `Hex` is
-"the precondition makes the exit a SyncVal" (`etable_rel`), discharged by
-`seg_exit_sync_off` (offset exit, from the placement) or `seg_exit_sync_pub`
-(a leading `secLeak ex_a` in extra_pre). `blkValid_of_loop_seg` is the offset
-corollary. Worked case: `Example/Rsa/RsaSpikeSub.v` (`br_i31_sub`). The
+state the block as a `GenSegment.SegSpec` (`MkSegSpec "q" (ExitOff t |
+ExitRet "r") code fuel regs pre post`; `ss_contract`/`ss_blk`; for `ExitRet`
+the `secLeakvar "r" ∗` is added by `ss_contract`, so `pre` omits it) and
+prove it with `GenCompose.blkValid_of_spec`. Inside, `blkValid_of_seg_at_blk`'s
+ONLY exit-specific premise `Hex` is "the precondition makes the exit a
+SyncVal" (`etable_rel`), discharged by `hex_of_offset_exit` (via
+`seg_exit_sync_off`, from the placement) or `seg_exit_sync_pub` (the leading
+`secLeak r`). Worked case: `Example/Rsa/RsaSpikeSub.v` (`br_i31_sub`). The
 model's JALR is `pc := rs1 + imm` (no `& ~1`), and `is_exit` is syntactic, so
 a function's VC needs no "return address outside the code" premise.
+
+**`asn_canon` fixes the conjunct order of every generated pre and post**
+(`GenSegment.v` §2b, PLAN-order-free-consume T2). `gen_seg_contract_at`
+flattens the assertion to a telescope, hoists every `∃` through `∗`, and
+stable-sorts the conjuncts by `Canon.fcls`. "Bound" means the conjunct
+mentions a hoisted `∃` binder (`Canon.fm_bound`; a tuple, record, user
+predicate or `formula_prop` counts as bound):
+
+| class | conjuncts |
+|---|---|
+| 0 | `secLeak` over free variables only |
+| 1 | equation with a bare-variable side, free only; or a PIN `x = t` (x a bare ∃ binder, t binder-free, `Canon.is_pin`) |
+| 2 | chunks, `asn.or`, `pattern_match` |
+| 3 | `secLeak` mentioning a binder |
+| 4 | equation with a bare-variable side, mentioning a binder, not a pin |
+| 5 | other pure, debug |
+
+Since PLAN-consume-scheduler this order is only a HINT. The consume scheduler
+(**core-monads**) defers an atom until its evars are pinned and runs pins
+first, at run time, so the class order no longer decides success. It still
+sets the chunk order, and the written order that breaks ties between
+deferred atoms. That is why "publicness before equations" (classes 0/3
+before 1/4) still pays: S2's `pick_pref` decides from the facts already known
+(**core-solver**). Retiring `asn_canon` is a separate, measured step (PLAN-consume-scheduler
+Q5). An assertion containing a `pattern_match` is returned
+UNCHANGED (`has_pm`). Soundness: `asn_canon_interp` (`⊣⊢`) and
+`asn_canon_interp_ext` (under `extend_to_minimal_pre`). A proof that reads the
+shape of a generated contract does
+`cbn -[… asn_canon]. rewrite asn_canon_interp. cbn …` (worked cases:
+`GenCompose.blkValid_of_spec`, `loop_one_trip`, `Example/CountdownRecResult.v`).
 
 A NON-LEAF function (worked case `Example/Rsa/RsaSpikeSub2.v`, a caller with
 a frame and a tail call): its `code` is ITSELF AND ITS CALLEES as linked —
@@ -99,7 +132,7 @@ generator's cell form, so a whole-program `gen_prog_contract` stating
 `DPtr (sp − 16)` + the same cells hands them over unchanged. A tail call's
 block exit is the caller's own `r` reloaded by `lw ra`; that only matches
 the caller's exit because `peval` drops the same-width `sext` every `lw`
-produces (`PartialEvaluation.peval_sext`, 2026-10-22). Without it the
+produces (`PartialEvaluation.peval_sext`). Without it the
 symptom is `"sexec_cfg_addr: no instruction key matches this pc term"` with
 `secLeak (sext r)` in the dumped path condition.
 

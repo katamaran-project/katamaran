@@ -72,7 +72,8 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 (* computes as a0+klen), A2 = 0.  The loop-exit test is a POINTER COMPARE on *)
 (* two base-relative addresses, not a counter-vs-zero test -- clang's own    *)
 (* choice, and exactly the driver (B) pointer-compare cost PLAN-check-       *)
-(* scalar-full.md's Phase 1 (try_bvadd_cancel_spec) closed.                  *)
+(* scalar-full.md's Phase 1 (try_bvadd_cancel, since 2026-11-09 subsumed by *)
+(* the linear decider lin_decide, PLAN-bv-arith-solver O6) closed.           *)
 (* ------------------------------------------------------------------------ *)
 
 (* -12 in 13-bit two's complement: the BNE sits at byte offset 12 and jumps

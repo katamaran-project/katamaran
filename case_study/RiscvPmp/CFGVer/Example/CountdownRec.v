@@ -77,14 +77,14 @@ Definition cd_rec_post
    loop), fuel 4.  The code bound (8 bytes) is derived by gen_seg_contract.
    The code base is the variable q, so the VCs hold at every load address at
    once, with no vm_compute on it. *)
-Definition cdRec : @CFGVerifierContract cdRecCtx :=
-  gen_seg_contract (term_var "q") (term_var "q")
-    cd_instrs 8 4 [] cd_rec_inv cd_rec_post.
+Definition cdSpec : SegSpec cdRecCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 8) cd_instrs 4 [] cd_rec_inv cd_rec_post.
 
-Definition cdRecBlk : BlkAnnot :=
-  {| blk_ctx := cdRecCtx ; blk_contract := cdRec |}.
+Definition cdRec : @CFGVerifierContract cdRecCtx := ss_contract cdSpec.
 
-Lemma valid_cd_rec : cfg_vc_loop cdRec (list_AST_AnnotInstr cd_instrs).
+Definition cdRecBlk : BlkAnnot := ss_blk cdSpec.
+
+Lemma valid_cd_rec : cfg_vc_loop (selfBlk cdRec) (list_AST_AnnotInstr cd_instrs).
 Proof. solve_param_vc. Qed.
 
 (* NEGATIVE CONTROLS: the VC is not vacuous. *)
@@ -101,8 +101,8 @@ Goal let bad := asn.exist "k" ty_xlenbits
                   (X1 ↦ᵣ term_var "k" ∗ secLeakvar "k"
                    ∗ asn.formula (formula_relop bop.neq (term_var "k")
                                     (term_val ty_xlenbits (bv.of_N 1))))%asn in
-     cfg_vc_loop (gen_seg_contract (term_var "q") (term_var "q")
-                    cd_instrs 8 4 [] bad cd_rec_post)
+     cfg_vc_loop (selfBlk (gen_seg_contract (term_var "q") (term_var "q")
+                    cd_instrs 8 4 [] bad cd_rec_post))
        (list_AST_AnnotInstr cd_instrs).
 Proof. intros bad. Fail solve_param_vc. Abort.
 

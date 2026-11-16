@@ -43,7 +43,7 @@ Definition asn_arr {Σ} (w : nat) (s : Z) (t : string) (a n e : Term Σ ty_xlenb
 Definition asn_arr_angelic {Σ} (w : nat) (s : Z) (t : string) (a n e : Term Σ ty_xlenbits)
     : Assertion Σ :=
   asn.exist "vs" (clemv_ty w)
-    (clem_arrv_angelic w s t (subst a sub_wk1) (subst n sub_wk1) (subst e sub_wk1)
+    (clem_arrv w s t (subst a sub_wk1) (subst n sub_wk1) (subst e sub_wk1)
        (@term_var _ "vs" _ ctx.in_zero)).
 
 Definition asn_in_range {Σ} (x : Term Σ ty_xlenbits) : Assertion Σ :=
@@ -106,10 +106,12 @@ Definition d_post
         ∗ asn.exist "v1" ty_xlenbits (S1 ↦ᵣ term_var "v1")
         ∗ asn.exist "v2" ty_xlenbits (S2 ↦ᵣ term_var "v2") ) )%asn.
 
-Definition dRec : @CFGVerifierContract dCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") d_instrs 24 10 [] d_inv d_post.
+Definition dSpec : SegSpec dCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 24) d_instrs 10 [] d_inv d_post.
 
-Definition dRecBlk : BlkAnnot := {| blk_ctx := dCtx ; blk_contract := dRec |}.
+Definition dRec : @CFGVerifierContract dCtx := ss_contract dSpec.
+
+Definition dRecBlk : BlkAnnot := ss_blk dSpec.
 
 Definition d_annot : list AnnotInstr :=
   [ {| ai_ghost_before := [AnnotCLemma (clem_arrv_take_first 4 (-4) "vx")]
@@ -125,7 +127,7 @@ Definition d_annot : list AnnotInstr :=
   ; AST_AnnotInstr (ITYPE (bv.of_Z 0) S2 S0 RISCV_ADDI)
   ; AST_AnnotInstr (BTYPE (bv.of_Z (-20)) X0 T6 RISCV_BNE) ].
 
-Lemma valid_d_rec : cfg_vc_loop dRec d_annot.
+Lemma valid_d_rec : cfg_vc_loop (selfBlk dRec) d_annot.
 Proof. solve_param_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -147,7 +149,7 @@ Definition d_inv_nodest : Assertion (dCtx ▻ "a"∷ty_xlenbits) := asn_trip
     ∗ asn_arr 4 4 "Dx" (t_off (term_var "dp") 4) (term_var "k") (term_var "T") )%asn.
 
 Goal let c := d_contract_of d_inv_nodest d_post in
-     cfg_vc_loop c d_annot.
+     cfg_vc_loop (selfBlk c) d_annot.
 Proof. intros c. Fail solve_param_vc. Abort.
 
 (* (2) A false post: the counter is 0 at exit, not 1. *)
@@ -163,7 +165,7 @@ Definition d_post_bad
             (term_val ty_xlenbits bv.zero) (term_var "E") ) )%asn.
 
 Goal let c := d_contract_of d_inv d_post_bad in
-     cfg_vc_loop c d_annot.
+     cfg_vc_loop (selfBlk c) d_annot.
 Proof. intros c. Fail solve_param_vc. Abort.
 
 (* (3) An invariant the body does NOT preserve: with `c <> 1`, at c = 2 the
@@ -174,7 +176,7 @@ Definition d_inv_not1 : Assertion (dCtx ▻ "a"∷ty_xlenbits) := asn_trip
                                 (term_val ty_xlenbits (bv.of_N 1))) )%asn.
 
 Goal let c := d_contract_of d_inv_not1 d_post in
-     cfg_vc_loop c d_annot.
+     cfg_vc_loop (selfBlk c) d_annot.
 Proof. intros c. Fail solve_param_vc. Abort.
 
 (* ------------------------------------------------------------------------ *)

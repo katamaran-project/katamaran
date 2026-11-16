@@ -812,18 +812,6 @@ Module RiscvPmpIrisInstanceWithContracts.
       rewrite (@arrv_zip_length _ _ _ _ Hl1) arr_of_nat_add arr_ring_join_idx. done.
     Qed.
 
-    Lemma interp_arrv_lockstep `{sailGS2 Σ} (w : nat) (s : Z) (a1 n e1 a2 e2 : bv xlenbits) v1 v2 :
-      a1 = e1 ->
-      interp_arrv w s (SV a1) (SV n) (SV e1) v1 ∗ interp_arrv w s (SV a2) (SV n) (SV e2) v2
-      ⊢@{iPropI Σ} ⌜a2 = e2⌝.
-    Proof.
-      intros Ha. rewrite !interp_arrv_SV; unfold interp_arrv_body. iIntros "[(%He1 & _) (%He2 & _)]". iPureIntro.
-      subst e1 e2. assert (Hz : bv.mul (bv.of_Z s) n = bv.zero).
-      { transitivity (bv.add (bv.add a1 (bv.mul (bv.of_Z s) n)) (bv.negate a1)); [ring|].
-        rewrite -He1. ring. }
-      rewrite Hz. symmetry. ring.
-    Qed.
-
     Lemma arrv_app_split {σ} (vs : RelVal (ty.list σ)) (k : nat) :
       exists v1 v2, vs = bop.evalRel bop.append v1 v2 /\
         ty.projLeft v1 = take k (ty.projLeft vs) /\ ty.projRight v1 = take k (ty.projRight vs) /\
@@ -880,6 +868,27 @@ Module RiscvPmpIrisInstanceWithContracts.
       iSplit; [iPureIntro; rewrite length_drop; apply R2|].
       iApply (big_sepL_mono with "Hc2"). intros i lr _. cbv beta.
       rewrite (@arrv_zip_length _ _ _ _ (eq_trans HtL (eq_sym HtR))) HtL arr_of_nat_add EK arr_ring_split_idx. done.
+    Qed.
+
+    (* interp_arrv_split at a bv count K, in the term shape clem_arrv_split's
+       post interprets to (clem_split_at / clem_split_rest, Verifier.v) *)
+    Lemma interp_arrv_split_bv `{sailGS2 Σ} (w : nat) (s : Z) (K a n e : bv xlenbits) vs :
+      (bv.bin K <= bv.bin n)%N ->
+      interp_arrv w s (SV a) (SV n) (SV e) vs ⊢@{iPropI Σ}
+      ∃ v1 v2, ⌜vs = bop.evalRel bop.append v1 v2⌝ ∗
+        interp_arrv w s (SV a) (SV K) (SV (bv.add a (bv.mul (bv.of_Z s) K))) v1 ∗
+        interp_arrv w s (SV (bv.add a (bv.mul (bv.of_Z s) K)))
+          (SV (bv.add n (bv.mul (bv.of_Z (-1)) K))) (SV e) v2.
+    Proof.
+      intros Hk. rewrite -(bv.of_N_bin K) in Hk |- *.
+      iIntros "Harr".
+      iDestruct (interp_arrv_split w s (bv.bin K) with "Harr") as (v1 v2) "(%Hvs & H1 & H2)"; [exact Hk|].
+      assert (EsK : @bv.of_Z xlenbits (s * Z.of_N (bv.bin K)) = bv.mul (bv.of_Z s) (bv.of_N (bv.bin K))).
+      { rewrite -bv.of_Z_N bv.of_Z_mul. reflexivity. }
+      assert (EnK : bv.add n (@bv.of_Z xlenbits (- Z.of_N (bv.bin K))) =
+                    bv.add n (bv.mul (bv.of_Z (-1)) (bv.of_N (bv.bin K)))).
+      { rewrite arr_neg1 -bv.of_Z_negate bv.of_Z_N. f_equal. ring. }
+      rewrite EsK EnK. iExists v1, v2. iFrame "H1 H2". done.
     Qed.
 
     Lemma clem_arrv_take_last_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
@@ -945,19 +954,6 @@ Module RiscvPmpIrisInstanceWithContracts.
       destruct vs as [vl vr]; cbn in *; subst; reflexivity.
     Qed.
 
-    Lemma clem_arrv_lockstep_sound `{sailGS2 Σ} (w : nat) (s : Z) (t1 t2 : string) :
-      ValidLemma (clem_lemma (clem_arrv_lockstep w s t1 t2)).
-    Proof.
-      intros ι. destruct_syminstance ι.
-      destruct a1 as [a1 a1']; destruct n as [n n']; destruct e1 as [e1 e1'];
-        destruct a2 as [a2 a2']; destruct e2 as [e2 e2'];
-        cbn -[interp_arrv].
-      iIntros "[H1 [H2 [%Heq _]]]". arrv_sync "H1". arrv_sync "H2". pdup.
-      iAssert ⌜a2 = e2⌝%I as %He2.
-      { iApply (interp_arrv_lockstep with "[$H1 $H2]"). exact Heq. }
-      iFrame "H1 H2". iSplit; [|done]. iPureIntro. split; exact He2.
-    Qed.
-
     Lemma clem_arrv_drop_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_drop w s t)).
     Proof. intros ι. cbn -[interp_arrv]. iIntros "_". iSplit; done. Qed.
@@ -981,15 +977,17 @@ Module RiscvPmpIrisInstanceWithContracts.
       iIntros "[H1 H2]". arrv_sync "H1". arrv_sync "H2". pdup. iApply (interp_arrv_join with "[$H1 $H2]").
     Qed.
 
-    Lemma clem_arrv_split_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) (k : N) :
-      ValidLemma (clem_lemma (clem_arrv_split w s t k)).
+    Lemma clem_arrv_split_sound `{sailGS2 Σ} (w : nat) (s : Z) (t t1 t2 : string) (r : RegIdx) :
+      ValidLemma (clem_lemma (clem_arrv_split w s t t1 t2 r)).
     Proof.
       intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv].
-      iIntros "[Harr [%Hle _]]". arrv_sync "Harr". pdup.
-      iDestruct (interp_arrv_split w s k with "Harr") as (v1 v2) "(%Hvs & H1 & H2)"; [exact Hle|].
-      iExists v1, v2. iFrame "H1 H2". auto.
+      destruct a as [a a']; destruct n as [n n']; destruct e as [e e']; destruct k as [k k'];
+        cbn -[interp_arrv RiscvPmpCFGVerifSpec.asn_reg_ptsto].
+      (* secLeak k: a NonSyncVal count is ruled out (arrv is False there) *)
+      iIntros "[Harr [Hr [[%Hk _] [[%Hle _] _]]]]". hnf in Hk. cbn in Hk. subst k'.
+      arrv_sync "Harr". pdup.
+      iDestruct (interp_arrv_split_bv w s k with "Harr") as (v1 v2) "(%Hvs & H1 & H2)"; [exact Hle|].
+      iFrame "Hr". iExists v1, v2. iFrame "H1 H2". auto.
     Qed.
 
     (* ---- arrv, PLAN-arrv Phase B: the word ⇄ byte view of a VALUE
@@ -1354,7 +1352,7 @@ Module RiscvPmpIrisInstanceWithContracts.
                   |apply clem_arrv_take_last_sound|apply clem_arrv_nonempty_sound
                   |apply clem_arrv_empty_sound|apply clem_arrv_empty_elim_sound
                   |apply clem_arrv_count0_sound
-                  |apply clem_arrv_lockstep_sound|apply clem_arrv_drop_sound
+                  |apply clem_arrv_drop_sound
                   |apply clem_arrv_flip_sound|apply clem_arrv_join_sound
                   |apply clem_arrv_split_sound
                   |apply clem_arrv_to_bytes_sound|apply clem_arrv_of_bytes_sound

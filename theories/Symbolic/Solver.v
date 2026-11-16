@@ -243,7 +243,7 @@ Module Type GenericSolverOn
        it is a literal, its operands are accepted, or the path condition says
        so of the exact term.  Before, only the last two: `(31 + sext b) >> 5`
        over a public `b` was NOT public to the solver, which kept every rule
-       guarded by secLeakT (try_bvadd_cancel, Term_eqb_relval) from firing
+       guarded by secLeakT (Term_eqb_relval, then also try_bvadd_cancel) from firing
        on it.  Cost: one wco scan per node that falls back. *)
     Fixpoint secLeakT_noeq {w : World} {σ} (t : Term w σ) : bool :=
       match t with
@@ -2587,7 +2587,7 @@ Module Type GenericSolverOn
          condition, and kept as is otherwise.  The split comes FIRST: right
          after a substitution [vs := x :: r] the path condition holds the
          exact term [secLeak (x :: r)], so [secLeakT] would answer "known" and
-         ResimpSecLeak would get [formula_true] instead of the parts. *)
+         Resimp would get [formula_true] instead of the parts. *)
       Definition simplify_secLeak_core [σ] (t : Term w σ) : DList w :=
         match t with
         | term_var x          => dlist_secLeak t
@@ -2702,106 +2702,6 @@ Module Type GenericSolverOn
         - eapply bv.add_cancel_l; exact H.
       Qed.
     End SimplifySecLeakSpec.
-
-    (* RE-SPLITTING a public variable after the unifier substitutes it
-       (PLAN-arrv Phase D, 2026-10-25).  `wsubst` rewrites the OLD path
-       condition by plain substitution, so `secLeak vs` becomes
-       `secLeak (x :: r)` once `vs := x :: r`, and nothing simplifies it: a
-       later `secLeak r` is not found (assumption_formula is syntactic).
-       solver_generic therefore appends, after a non-trivial unification, the
-       split of every `secLeak (term_var x)` of the old path condition whose x
-       the substitution replaced by a non-variable.  Each appended formula is
-       implied by the new path condition, so SolverSpec is unchanged.  Only
-       secLeak, by decision: publicness must pass to the parts by framing. *)
-    Section ResimpSecLeak.
-
-      Definition resimp_secLeak1 {w : World} {σ} (t : Term w σ) : PathCondition w :=
-        match run (simplify_secLeak (w := w) (peval t)) with
-        | Some D => D
-        | None => ctx.nil
-        end.
-
-      Definition resimp_secLeak_term {w : World} {σ} (R : PathCondition w)
-        (u : Term w σ) : PathCondition w :=
-        match u with
-        | term_var _ => R
-        | _ => ctx.cat R (resimp_secLeak1 u)
-        end.
-
-      Fixpoint resimp_secLeak {Σ0} {w1 : World} (ζ : Sub Σ0 w1)
-        (C : PathCondition Σ0) : PathCondition w1 :=
-        match C with
-        | ctx.nil => ctx.nil
-        | ctx.snoc C F =>
-            let R := resimp_secLeak ζ C in
-            match F with
-            | formula_secLeak (term_var _ as t) => resimp_secLeak_term R (subst t ζ)
-            | _ => R
-            end
-        end.
-
-      Definition tri_is_id {w0 w1 : World} (ν : Tri w0 w1) : bool :=
-        match ν with tri_id => true | _ => false end.
-
-      Definition resimp_secLeak_tri {w0 w1 : World} (ν : Tri w0 w1) : PathCondition w1 :=
-        if tri_is_id ν then ctx.nil else resimp_secLeak (sub_triangular ν) (wco w0).
-
-      Lemma resimp_secLeak1_sound {w : World} {σ} (t : Term w σ) :
-        instpred (formula_secLeak t) ⊢ instpred (resimp_secLeak1 t).
-      Proof.
-        unfold resimp_secLeak1.
-        pose proof (instpred_run (simplify_secLeak (w := w) (peval t))) as Hrun.
-        rewrite simplify_secLeak_spec in Hrun.
-        assert (Hp : instpred (formula_secLeak (peval t)) ⊣⊢ instpred (w := w) (formula_secLeak t)).
-        { constructor; intros ι Hwco; cbn; unfold instpred_formula_secLeak.
-          now rewrite peval_sound. }
-        rewrite Hp in Hrun.
-        destruct run as [D|]; cbn in *.
-        - apply (bi.equiv_entails_1_2 _ _ Hrun).
-        - rewrite -Hrun. iIntros "[]".
-      Qed.
-
-      (* for a VARIABLE t: with a constructor, unification reduces
-         resimp_secLeak1 and times out *)
-      Lemma resimp_secLeak_cat {w : World} {τ} (t : Term w τ) (R : PathCondition w)
-        (P : Pred w) :
-        (P ⊢ instpred R) ->
-        P ∗ instpred (formula_secLeak t) ⊢ instpred (ctx.cat R (resimp_secLeak1 t)).
-      Proof.
-        intros HR. rewrite instpred_cat.
-        apply bi.sep_mono; [exact HR | apply resimp_secLeak1_sound].
-      Qed.
-
-      Lemma resimp_secLeak_term_sound {w : World} {τ} (u : Term w τ)
-        (R : PathCondition w) (P : Pred w) :
-        (P ⊢ instpred R) ->
-        P ∗ instpred (formula_secLeak u) ⊢ instpred (resimp_secLeak_term R u).
-      Proof.
-        intros HR. destruct u; unfold resimp_secLeak_term;
-          [iIntros "[H _]"; by iApply HR|..];
-          exact (@resimp_secLeak_cat _ _ _ R P HR).
-      Qed.
-
-      Lemma resimp_secLeak_sound {Σ0} {w1 : World} (ζ : Sub Σ0 w1) (C : PathCondition Σ0) :
-        instpred (w := w1) (subst C ζ) ⊢ instpred (resimp_secLeak ζ C).
-      Proof.
-        induction C as [|C IH F]; cbn -[resimp_secLeak_term].
-        - iIntros "_"; done.
-        - destruct F; cbn -[resimp_secLeak_term]; try (iIntros "[H _]"; by iApply IH).
-          destruct t; cbn -[resimp_secLeak_term]; try (iIntros "[H _]"; by iApply IH).
-          now apply resimp_secLeak_term_sound.
-      Qed.
-
-      Lemma resimp_secLeak_tri_valid {w0 w1 : World} (ν : Tri w0 w1) :
-        ⊢ instpred (resimp_secLeak_tri ν).
-      Proof.
-        unfold resimp_secLeak_tri. destruct tri_is_id; [cbn; done|].
-        rewrite -resimp_secLeak_sound -sub_acc_triangular.
-        constructor. intros ι Hwco _. apply instpred_prop.
-        now apply (ent_acc_sub (acc_triangular ν)).
-      Qed.
-
-    End ResimpSecLeak.
 
 
     Definition simplify_relopb {Σ σ} (op : RelOp σ)
@@ -2943,87 +2843,6 @@ Module Type GenericSolverOn
 
     #[export] Hint Resolve simplify_le_spec simplify_lt_spec : core.
 
-    (* ---- eq/neq cancellation of a common summand -------------------------
-       peval_bvadd canonicalises a symbolic sum to CONSTANT-HEADED form
-       `c ⊕ t` (PartialEvaluation.v:549-552).  So a loop whose exit test is a
-       pointer compare over a symbolic base -- `bne a0, a1` with both operands
-       base-relative, which is what clang emits for a byte-array walk -- yields
-       `formula_relop neq (c1 ⊕ p) (c2 ⊕ p)` at every taken iteration.  Nothing
-       decides those, so they accumulate in the path condition and every later
-       step pays for them.  Measured on BearSSL check_scalar loop 1: ~3x the
-       total VC cost at 32 iterations, and it makes the growth EXPONENT itself
-       climb rather than stay fixed.  See CFGVer/PLAN-byte-memory.md §10.
-
-       bv.add is injective in each argument (bv.add_cancel_r), so at the Val
-       level `c1 + a = c2 + a  <->  c1 = c2` holds UNCONDITIONALLY -- no no-wrap
-       side condition, unlike most bitvector rules.  Both constants are values,
-       so the cancelled comparison decides outright and no formula survives.
-
-       TWO RESTRICTIONS, both load-bearing:
-
-       - EQ/NEQ ONLY.  Ordering relops do NOT cancel, because bv addition
-         wraps: 0 <=u 0xFFFFFFFF, yet 0+1 >u 0xFFFFFFFF+1.  Hence the explicit
-         bop.neq arm below rather than folding this into the catch-all.
-
-       - THE SHARED OPERAND MUST BE KNOWN PUBLIC.  instpred_formula_relop sends
-         a NonSyncVal operand to False (Formulas.v:147), so over a SECRET base
-         the original formula is False while the cancelled one is decidable and
-         may be True; cancelling unguarded would be unsound in a goal position.
-         `secLeakT` discharges this from the path condition, and the base of any
-         verifiable program is public.  Same reasoning and same guard as the
-         `0 <= unsigned rv` note at simplify_relopb above. *)
-    (* No [(noeqns)]: the inversion proof below (`bvadd_cancel_pair_spec`)
-       goes through `funelim`, which needs the generated `FunctionalElimination`
-       instance -- `noeqns` suppresses exactly that, and `funelim` then fails
-       with "Could not find an instance for FunctionalElimination t2 ...".
-       Manually destructing t1/t2 down to shape instead was tried and works,
-       but blows up into an unreadable term (the compiled Equations match
-       exposes every other BinOp/Term constructor's impossibility proof
-       inline); funelim discharges all of those automatically. *)
-    Equations bvadd_cancel_pair {Σ n} (t1 t2 : Term Σ (ty.bvec n))
-      : option (Val (ty.bvec n) * Val (ty.bvec n) * Term Σ (ty.bvec n)) :=
-      bvadd_cancel_pair (term_binop bop.bvadd (term_val _ v1) s1)
-                        (term_binop bop.bvadd (term_val _ v2) s2) :=
-        if Term_eqb s1 s2 then Some (v1, v2, s1) else None;
-      bvadd_cancel_pair _ _ := None.
-
-    Lemma bvadd_cancel_pair_spec {Σ n} (t1 t2 : Term Σ (ty.bvec n)) v1 v2 s :
-      bvadd_cancel_pair t1 t2 = Some (v1, v2, s) ->
-      t1 = term_binop bop.bvadd (term_val _ v1) s /\
-      t2 = term_binop bop.bvadd (term_val _ v2) s.
-    Proof.
-      funelim (bvadd_cancel_pair t1 t2); intros Heq; try discriminate.
-      destruct (Term_eqb s1 s2) eqn:Heqb; cbn in Heq; try discriminate.
-      pose proof (Term_eqb_spec s1 s2) as Hr; rewrite Heqb in Hr; inversion Hr; subst.
-      inversion Heq; subst; auto.
-    Qed.
-
-    (* [op] is NOT restricted to eq/neq by [σ] alone -- [RelOp (ty.bvec n)]
-       also contains the four ordering relops, for which cancellation is
-       UNSOUND (bv addition wraps: 0 <=u 0xFFFFFFFF but 0+1 >u 0xFFFFFFFF+1,
-       see the comment above).  Pattern-matching on [op] itself, not just on
-       [σ], is what makes `try_bvadd_cancel_spec` below actually true for
-       every [op] -- without it the statement is provably false at, e.g.,
-       [op := bvult]. *)
-    Definition try_bvadd_cancel {w : World} {σ} (op : RelOp σ)
-      (t1 t2 : STerm σ w) : option (DList w) :=
-      match σ return RelOp σ -> STerm σ w -> STerm σ w -> option (DList w) with
-      | ty.bvec n =>
-          fun op t1 t2 =>
-            match op with
-            | bop.eq | bop.neq =>
-                match bvadd_cancel_pair t1 t2 with
-                | Some (v1, v2, s) =>
-                    if secLeakT s
-                    then Some (if bop.eval_relop_val op v1 v2 then empty else error)
-                    else None
-                | None => None
-                end
-            | _ => None
-            end
-      | _ => fun _ _ _ => None
-      end op t1 t2.
-
     (* ---- per-address access bounds, discharged against the base bound ----
        A parametric-base program asserts one access bound per distinct address
        it touches -- `unsigned a + K <= maxAddr`, K=4 for an instruction fetch,
@@ -3045,13 +2864,11 @@ Module Type GenericSolverOn
        reasoning is what `relval_fetch_upper_add` (CFGVer/Contracts.v) already
        proves per-goal, moved to where the goals are still cheap to kill.
 
-       NO PUBLICNESS GUARD IS NEEDED, and for a stronger reason than
-       `try_bvadd_cancel_propeq`'s.  `instpred_formula_relop` does send a
+       NO PUBLICNESS GUARD IS NEEDED.  `instpred_formula_relop` does send a
        NonSyncVal operand to False -- but it does so on the HYPOTHESIS too:
        if the base is secret then the base bound in `wco` is itself False and
-       the entailment is vacuous.  So the `secLeakT` check that
-       `try_bvadd_cancel` needs is here discharged by the very formula we
-       reason from.  (`relval_fetch_upper_add` takes `secLeak v` as a separate
+       the entailment is vacuous.  So a `secLeakT` check on the base is here
+       discharged by the very formula we reason from.  (`relval_fetch_upper_add` takes `secLeak v` as a separate
        premise only because it is stated without that hypothesis in scope.)
 
        NEVER `error` FROM HERE.  Failing to find the base bound means "cannot
@@ -3363,11 +3180,12 @@ End Lin.
     Qed.
 
     (* ---- PLAN-bv-arith-solver S3: decide bv eq/neq/ule/ult by INTERVALS from wco ----
-       Seed an unsigned interval per atom from the path condition's relops
-       against a literal (bvult/bvule/eq/neq/propeq), propagate it through the
-       linear view of the term (rng_lin_int; rng_wrapf is exact only when no
-       multiple of 2^n is crossed, else the full range), and decide the relop
-       when the intervals of `t1 - t2` (eq/neq) or of t1, t2 (ule/ult) settle it.
+       Seed constraints on LINEAR FORMS from the path condition's relops
+       (bvult/bvule/eq/neq/propeq; the seed table, Section RngC below),
+       propagate them through the linear view of the term (rng_lin_int;
+       rng_wrapf is exact only when no multiple of 2^n is crossed, else the
+       full range), and decide the relop when the intervals of `t1 - t2`
+       (eq/neq) or of t1, t2 (ule/ult) settle it, else by M4 (rng_m4).
        DECIDE ONLY (D1): it never rewrites, so a None is always safe.
        Projection-based: rng_uprj reads the unsigned value of each run of the
        pair, so the verdict holds componentwise.  Every helper is prefixed rng_
@@ -3434,8 +3252,6 @@ End Lin.
       Definition rng_full : Z * Z := (0, m - 1)%Z.
       Definition rng_meet (r1 r2 : Z * Z) : Z * Z := (Z.max (fst r1) (fst r2), Z.min (snd r1) (snd r2)).
       Definition rng_inr (r : Z * Z) (z : Z) : Prop := (fst r <= z <= snd r)%Z.
-      Lemma rng_inr_full p t ι : rng_inr rng_full (rng_uprj p t ι).
-      Proof. pose proof (rng_uprj_bounds p t ι). unfold rng_inr, rng_full; cbn; lia. Qed.
       Lemma rng_inr_meet r1 r2 z : rng_inr r1 z -> rng_inr r2 z -> rng_inr (rng_meet r1 r2) z.
       Proof. unfold rng_inr, rng_meet; cbn; lia. Qed.
 
@@ -3443,53 +3259,6 @@ End Lin.
       Variant rng_rk := RngRkUlt | RngRkUle | RngRkEq | RngRkNeq.
       Definition rng_rk_holds {j} (k : rng_rk) (x y : bv j) : Prop :=
         match k with RngRkUlt => bv.ult x y | RngRkUle => bv.ule x y | RngRkEq => x = y | RngRkNeq => x <> y end.
-      Definition rng_qval (t : T) : option (bv n) := match q_view t with QVal v => Some v | _ => None end.
-      Lemma rng_qval_spec t v : rng_qval t = Some v -> t = term_val (ty.bvec n) v.
-      Proof. unfold rng_qval. pose proof (q_view_spec t) as H. destruct (q_view t); try discriminate. now intros [= <-]. Qed.
-      Lemma rng_prj_val p v ι : rng_prj p (inst (term_val (ty.bvec n) v : T) ι) = v.
-      Proof. now destruct p. Qed.
-
-      Definition rng_seed_core (k : rng_rk) (a b t : T) : option (Z * Z) :=
-        if Term_eqb a t then
-          match rng_qval b with
-          | Some v => let u := bv.unsigned v in
-              match k with RngRkUlt => Some (0, u - 1)%Z | RngRkUle => Some (0, u)%Z | RngRkEq => Some (u, u)
-                         | RngRkNeq => if (u =? 0)%Z then Some (1, m - 1)%Z else None end
-          | None => None end
-        else if Term_eqb b t then
-          match rng_qval a with
-          | Some v => let u := bv.unsigned v in
-              match k with RngRkUlt => Some (u + 1, m - 1)%Z | RngRkUle => Some (u, m - 1)%Z | RngRkEq => Some (u, u)
-                         | RngRkNeq => if (u =? 0)%Z then Some (1, m - 1)%Z else None end
-          | None => None end
-        else None.
-
-      Lemma rng_ne0_ge1 (x v : bv n) : x <> v -> bv.unsigned v = 0%Z -> (1 <= bv.unsigned x)%Z.
-      Proof.
-        intros Hne Hv. pose proof (bv.unsigned_bounds x).
-        destruct (Z.eq_dec (bv.unsigned x) 0) as [Hx|]; [|lia].
-        exfalso. apply Hne, bv.unsigned_inj. now rewrite Hx Hv.
-      Qed.
-
-      Lemma rng_seed_core_sound k a b t r p ι : rng_seed_core k a b t = Some r ->
-        rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> rng_inr r (rng_uprj p t ι).
-      Proof.
-        unfold rng_seed_core. pose proof (rng_uprj_bounds p t ι) as Hb. unfold rng_uprj in Hb |- *.
-        destruct (Term_eqb_spec a t) as [<-|_].
-        - destruct (rng_qval b) as [v|] eqn:Hq; [|discriminate]. apply rng_qval_spec in Hq as ->.
-          rewrite rng_prj_val. pose proof (bv.unsigned_bounds v).
-          destruct k; cbn [rng_rk_holds]; [| | |destruct (Z.eqb_spec (bv.unsigned v) 0)]; intros [= <-]; unfold rng_inr; cbn [fst snd];
-            rewrite ?bv.ult_iff_unsigned_lt ?bv.ule_iff_unsigned_le; intros HH;
-            [lia|lia|rewrite HH; lia|eapply rng_ne0_ge1 in HH; [lia|eassumption]].
-        - destruct (Term_eqb_spec b t) as [<-|_]; [|discriminate].
-          destruct (rng_qval a) as [v|] eqn:Hq; [|discriminate]. apply rng_qval_spec in Hq as ->.
-          rewrite rng_prj_val. pose proof (bv.unsigned_bounds v).
-          destruct k; cbn [rng_rk_holds]; [| | |destruct (Z.eqb_spec (bv.unsigned v) 0)]; intros [= <-]; unfold rng_inr; cbn [fst snd];
-            rewrite ?bv.ult_iff_unsigned_lt ?bv.ule_iff_unsigned_le; intros HH;
-            [lia|lia|rewrite -HH; lia|].
-          assert (HH' : rng_prj p (inst b ι) <> v) by (intros E; now apply HH).
-          eapply rng_ne0_ge1 in HH'; [lia|eassumption].
-      Qed.
     End RngA.
 
 
@@ -3498,66 +3267,11 @@ End Lin.
       Local Notation T := (Term Σ (ty.bvec n)).
       Local Notation m := (2 ^ Z.of_nat n)%Z.
 
-      Definition rng_seed_rel {σ} (k : rng_rk) (a b : Term Σ σ) (t : T) : option (Z * Z) :=
-        match σ return Term Σ σ -> Term Σ σ -> option (Z * Z) with
-        | ty.bvec j => fun a b =>
-            match Nat.eq_dec j n with
-            | left e => rng_seed_core k (eq_rect j (fun j => Term Σ (ty.bvec j)) a n e)
-                                    (eq_rect j (fun j => Term Σ (ty.bvec j)) b n e) t
-            | right _ => None end
-        | _ => fun _ _ => None end a b.
-
-      Lemma rng_seed_rel_sound {j} k (a b : Term Σ (ty.bvec j)) t r p ι : rng_seed_rel k a b t = Some r ->
-        rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> rng_inr r (rng_uprj p t ι).
-      Proof.
-        cbn. destruct (Nat.eq_dec j n) as [e|]; [subst j|discriminate]. cbn.
-        apply rng_seed_core_sound.
-      Qed.
-
-      Definition rng_formula_seed (f : Formula Σ) (t : T) : option (Z * Z) :=
-        match f with
-        | formula_relop op a b =>
-            match op in bop.RelOp σ return Term Σ σ -> Term Σ σ -> option (Z * Z) with
-            | bop.bvult => fun a b => rng_seed_rel RngRkUlt a b t
-            | bop.bvule => fun a b => rng_seed_rel RngRkUle a b t
-            | bop.eq => fun a b => rng_seed_rel RngRkEq a b t
-            | bop.neq => fun a b => rng_seed_rel RngRkNeq a b t
-            | _ => fun _ _ => None end a b
-        | formula_propeq a b => rng_seed_rel RngRkEq a b t
-        | _ => None
-        end.
-
       Lemma rng_relop_prj {j} (op : bop.RelOp (ty.bvec j)) (a b : Term Σ (ty.bvec j)) ι p :
         instprop (formula_relop op a b) ι -> bop.eval_relop_prop op (rng_prj p (inst a ι)) (rng_prj p (inst b ι)).
       Proof.
         cbn. rewrite bop.comProjLeftRVEval_relop_relprop bop.comProjRightRVEval_relop_relprop.
         destruct p; cbn; tauto.
-      Qed.
-
-      Lemma rng_formula_seed_sound f t r p ι : rng_formula_seed f t = Some r -> instprop f ι -> rng_inr r (rng_uprj p t ι).
-      Proof.
-        destruct f as [| | | σ op a b | | | | | σ a b |]; cbn [rng_formula_seed]; try discriminate.
-        - destruct op as [τ|τ| | |j|j|j|j]; try discriminate;
-            [destruct τ; try discriminate|destruct τ; try discriminate| |];
-            intros Hs Hf; (eapply rng_seed_rel_sound; [exact Hs|]);
-            apply (rng_relop_prj p) in Hf; exact Hf.
-        - destruct σ; try discriminate. intros Hs Hf.
-          eapply rng_seed_rel_sound; [exact Hs|]. cbn in Hf |- *. now rewrite Hf.
-      Qed.
-
-      Fixpoint rng_pc_seed (C : PathCondition Σ) (t : T) : Z * Z :=
-        match C with
-        | ctx.nil => rng_full (n := n)
-        | ctx.snoc C f => match rng_formula_seed f t with
-                          | Some r => rng_meet r (rng_pc_seed C t)
-                          | None => rng_pc_seed C t end
-        end.
-      Lemma rng_pc_seed_sound C t p ι : instprop C ι -> rng_inr (rng_pc_seed C t) (rng_uprj p t ι).
-      Proof.
-        induction C as [|C IHC f]; cbn [rng_pc_seed].
-        - intros _. apply rng_inr_full.
-        - intros [HC Hf]. destruct (rng_formula_seed f t) as [r|] eqn:Hs; [|now apply IHC].
-          apply rng_inr_meet; [|now apply IHC]. eapply rng_formula_seed_sound; eassumption.
       Qed.
 
       Definition rng_mulint (k : Z) (r : Z * Z) : Z * Z :=
@@ -3594,32 +3308,6 @@ End Lin.
         - unfold rng_full; cbn [fst snd]. pose proof (Z.mod_pos_bound s m Hm). lia.
       Qed.
 
-      Definition rng_is_self (ms : list (Z * T)) (t : T) : bool :=
-        match ms with cons (_, a) nil => Term_eqb a t | _ => false end.
-      Fixpoint rng_iv (fuel : nat) (C : PathCondition Σ) (t : T) {struct fuel} : Z * Z :=
-        rng_meet (rng_pc_seed C t)
-          match fuel with
-          | O => rng_full (n := n)
-          | S f => match rng_qval t with
-                   | Some v => (bv.unsigned v, bv.unsigned v)
-                   | None => let '(c, ms) := lin_view f t in
-                             if rng_is_self ms t then rng_full (n := n)
-                             else rng_wrapf (rng_lin_int (rng_iv f C) (rng_sr (n := n) c) (rng_sr_ms ms))
-                   end
-          end.
-      Lemma rng_sound fuel C t p ι : instprop C ι -> rng_inr (rng_iv fuel C t) (rng_uprj p t ι).
-      Proof.
-        revert t; induction fuel as [|f IH]; intros t HC; cbn [rng_iv];
-          (apply rng_inr_meet; [now apply rng_pc_seed_sound|]).
-        - apply rng_inr_full.
-        - destruct (rng_qval t) as [v|] eqn:Hq.
-          + apply rng_qval_spec in Hq as ->. rewrite rng_uprj_val. unfold rng_inr; cbn [fst snd]; lia.
-          + pose proof (lin_view_sound f t) as Hl. destruct (lin_view f t) as [c ms].
-            destruct (rng_is_self ms t); [apply rng_inr_full|].
-            assert (E : rng_uprj p t ι = rng_uprj p (lin_eval c ms) ι) by (apply rng_uprj_equiv; now symmetry).
-            rewrite E rng_uprj_lin_eval -rng_lin_sum_sr. apply rng_wrapf_sound, rng_lin_int_sound.
-            intros a. now apply IH.
-      Qed.
     End RngB.
 
 
@@ -3645,48 +3333,6 @@ End Lin.
         - unfold rng_uprj. split; [apply bv.unsigned_inj|intros ->; reflexivity].
       Qed.
       Definition rng_fuel : nat := 8.
-      Definition rng_eqb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
-        let r := rng_iv rng_fuel C (lin_diff t1 t2) in
-        if (1 <=? fst r)%Z then Some false else if (snd r <=? 0)%Z then Some true else None.
-      Lemma rng_eqb_sound C t1 t2 b ι p : rng_eqb C t1 t2 = Some b -> instprop C ι ->
-        (rng_prj p (inst t1 ι) = rng_prj p (inst t2 ι) <-> b = true).
-      Proof.
-        unfold rng_eqb. intros Hb HC.
-        pose proof (rng_sound rng_fuel C (lin_diff t1 t2) p ι HC) as Hr.
-        pose proof (rng_uprj_bounds p (lin_diff t1 t2) ι) as Hu.
-        transitivity (@eq Z (rng_uprj p (lin_diff t1 t2) ι) 0%Z); [symmetry; apply rng_uprj_diff_zero|].
-        destruct (rng_iv rng_fuel C (lin_diff t1 t2)) as [lo hi]. unfold rng_inr in Hr; cbn [fst snd] in Hb, Hr.
-        destruct (Z.leb_spec 1 lo); [injection Hb as <-; split; [lia|discriminate]|].
-        destruct (Z.leb_spec hi 0); [injection Hb as <-; split; [reflexivity|intros _; lia]|discriminate].
-      Qed.
-      Definition rng_ultb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
-        let r1 := rng_iv rng_fuel C t1 in let r2 := rng_iv rng_fuel C t2 in
-        if (snd r1 <? fst r2)%Z then Some true else if (snd r2 <=? fst r1)%Z then Some false else None.
-      Lemma rng_ultb_sound C t1 t2 b ι p : rng_ultb C t1 t2 = Some b -> instprop C ι ->
-        (bv.ult (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
-      Proof.
-        unfold rng_ultb. intros Hb HC. rewrite bv.ult_iff_unsigned_lt.
-        change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
-        change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
-        pose proof (rng_sound rng_fuel C t1 p ι HC) as H1. pose proof (rng_sound rng_fuel C t2 p ι HC) as H2.
-        destruct (rng_iv rng_fuel C t1) as [l1 h1], (rng_iv rng_fuel C t2) as [l2 h2]. unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
-        destruct (Z.ltb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
-        destruct (Z.leb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|discriminate].
-      Qed.
-      Definition rng_uleb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
-        let r1 := rng_iv rng_fuel C t1 in let r2 := rng_iv rng_fuel C t2 in
-        if (snd r1 <=? fst r2)%Z then Some true else if (snd r2 <? fst r1)%Z then Some false else None.
-      Lemma rng_uleb_sound C t1 t2 b ι p : rng_uleb C t1 t2 = Some b -> instprop C ι ->
-        (bv.ule (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
-      Proof.
-        unfold rng_uleb. intros Hb HC. rewrite bv.ule_iff_unsigned_le.
-        change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
-        change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
-        pose proof (rng_sound rng_fuel C t1 p ι HC) as H1. pose proof (rng_sound rng_fuel C t2 p ι HC) as H2.
-        destruct (rng_iv rng_fuel C t1) as [l1 h1], (rng_iv rng_fuel C t2) as [l2 h2]. unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
-        destruct (Z.leb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
-        destruct (Z.ltb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|discriminate].
-      Qed.
       Lemma rng_relop_iff {j} (op : bop.RelOp (ty.bvec j)) (a b : Term Σ (ty.bvec j)) ι :
         instprop (formula_relop op a b) ι <-> forall p, bop.eval_relop_prop op (rng_prj p (inst a ι)) (rng_prj p (inst b ι)).
       Proof.
@@ -3700,6 +3346,483 @@ End Lin.
         split; [intros [= -> ->] [|]; reflexivity|intros H; f_equal; [apply (H true)|apply (H false)]].
       Qed.
     End RngDec.
+
+    (* ---- PLAN-bv-arith-solver REVISION 2026-11-12, M1-M4 ----
+       A wco fact becomes a SEED: a constraint (interval RngIn or excluded
+       point RngNe) on the unsigned value of a LINEAR FORM (c, Σ k·a), signed
+       coefficients, pruned, from canon_term per side (M1).  rng_table C is
+       built once per query.  A query form matches a seed up to a constant
+       offset or a negation (rng_match).  Excluded points trim an interval's
+       endpoints (M2).  An ult/ule between two non-constants bounds each side
+       by the other's constant bound when it has one (M3, rng_bnd).
+       rng_ivB recurses through the atoms of a form (fuel rng_fuel), in base
+       coordinates (constant 0); rng_iv adds the constant once and wraps.
+       M4 (rng_m4): a fact a ≤u b gives u(b) = u(a) + u(b - a) exactly; a
+       goal t1 <u/≤u t2 whose forms are a + j, b + k with no wrap is decided
+       from the interval of b - a shifted by k - j.  DECIDE ONLY. *)
+    Section RngC.
+      Context {Σ : LCtx} {n : nat}.
+      Local Notation T := (Term Σ (ty.bvec n)).
+      Local Notation m := (2 ^ Z.of_nat n)%Z.
+      Local Notation LF := (Z * list (Z * T))%type.
+
+      (* ---- linear forms: c + Σ k·a, coefficients signed-reduced, zeros pruned ---- *)
+      Definition rng_lform (c : Z) (ms : list (Z * T)) : LF := (rng_sr (n := n) c, rng_sr_ms (n := n) (lin_prune ms)).
+      Definition rng_lf (t : T) : LF := let '(c, ms) := lin_view qfuel (canon_term t) in rng_lform c ms.
+      Definition rng_lfd (t1 t2 : T) : LF := let '(c, ms) := lin_view qfuel (lin_diff t1 t2) in rng_lform c ms.
+      Definition rng_val (p : bool) (ι : Valuation Σ) (f : LF) : Z := (rng_lin_sum (fst f) (snd f) ι p mod m)%Z.
+
+      (* ---- seeds: a constraint on the unsigned value of one linear form ---- *)
+      Variant rng_sk := RngIn (lo hi : Z) | RngNe (v : Z).
+      Definition rng_seed : Type := (LF * rng_sk)%type.
+      Definition rng_holds (p : bool) (ι : Valuation Σ) (s : rng_seed) : Prop :=
+        let z := rng_val p ι (fst s) in
+        match snd s with RngIn lo hi => (lo <= z <= hi)%Z | RngNe v => z <> (v mod m)%Z end.
+
+      (* an upper (dflt m-1) / lower (dflt 0) bound of a form: exact if it is a constant *)
+      Definition rng_bnd (f : LF) (dflt : Z) : Z := match snd f with nil => (fst f mod m)%Z | _ => dflt end.
+      Definition rng_seeds_core (k : rng_rk) (a b : T) : list rng_seed :=
+        match k with
+        | RngRkEq => cons (rng_lfd a b, RngIn 0 0) nil
+        | RngRkNeq => cons (rng_lfd a b, RngNe 0) nil
+        | RngRkUlt => let fa := rng_lf a in let fb := rng_lf b in
+            cons (fa, RngIn 0 (rng_bnd fb (m - 1) - 1)) (cons (fb, RngIn (rng_bnd fa 0 + 1) (m - 1)) nil)
+        | RngRkUle => let fa := rng_lf a in let fb := rng_lf b in
+            cons (fa, RngIn 0 (rng_bnd fb (m - 1))) (cons (fb, RngIn (rng_bnd fa 0) (m - 1)) nil)
+        end%Z.
+      Definition rng_seeds_rel {σ} (k : rng_rk) (a b : Term Σ σ) : list rng_seed :=
+        match σ return Term Σ σ -> Term Σ σ -> list rng_seed with
+        | ty.bvec j => fun a b =>
+            match Nat.eq_dec j n with
+            | left e => rng_seeds_core k (eq_rect j (fun j => Term Σ (ty.bvec j)) a n e)
+                                      (eq_rect j (fun j => Term Σ (ty.bvec j)) b n e)
+            | right _ => nil end
+        | _ => fun _ _ => nil end a b.
+      Definition rng_fseeds (f : Formula Σ) : list rng_seed :=
+        match f with
+        | formula_relop op a b =>
+            match op in bop.RelOp σ return Term Σ σ -> Term Σ σ -> list rng_seed with
+            | bop.bvult => fun a b => rng_seeds_rel RngRkUlt a b
+            | bop.bvule => fun a b => rng_seeds_rel RngRkUle a b
+            | bop.eq => fun a b => rng_seeds_rel RngRkEq a b
+            | bop.neq => fun a b => rng_seeds_rel RngRkNeq a b
+            | _ => fun _ _ => nil end a b
+        | formula_propeq a b => rng_seeds_rel RngRkEq a b
+        | _ => nil
+        end.
+      Fixpoint rng_table (C : PathCondition Σ) : list rng_seed :=
+        match C with ctx.nil => nil | ctx.snoc C f => List.app (rng_fseeds f) (rng_table C) end.
+
+      (* ---- matching a query form against a seed: up to an offset or a sign ---- *)
+      Fixpoint rng_mseqb (a b : list (Z * T)) : bool :=
+        match a, b with
+        | nil, nil => true
+        | cons (k1, y1) a', cons (k2, y2) b' => (Z.eqb k1 k2 && Term_eqb y1 y2 && rng_mseqb a' b')%bool
+        | _, _ => false end.
+      Definition rng_neg (ms : list (Z * T)) : list (Z * T) := rng_sr_ms (n := n) (lin_neg ms).
+      Definition rng_wr (lo hi : Z) : rng_sk := let r := rng_wrapf (n := n) (lo, hi) in RngIn (fst r) (snd r).
+      Definition rng_match (c : Z) (ms msn : list (Z * T)) (s : rng_seed) : option rng_sk :=
+        let '((sc, sms), k) := s in
+        if rng_mseqb ms sms then
+          let d := (c - sc)%Z in
+          Some (match k with RngIn lo hi => rng_wr (lo + d) (hi + d) | RngNe v => RngNe ((v + d) mod m) end)%Z
+        else if rng_mseqb msn sms then
+          let d := (c + sc)%Z in
+          Some (match k with RngIn lo hi => rng_wr (d - hi) (d - lo) | RngNe v => RngNe ((d - v) mod m) end)%Z
+        else None.
+      Fixpoint rng_collect (c : Z) (ms msn : list (Z * T)) (tab : list rng_seed) : (Z * Z) * list Z :=
+        match tab with
+        | nil => (rng_full (n := n), nil)
+        | cons s tab' =>
+            let '(r, ex) := rng_collect c ms msn tab' in
+            match rng_match c ms msn s with
+            | Some (RngIn lo hi) => (rng_meet (lo, hi) r, ex)
+            | Some (RngNe v) => (r, cons v ex)
+            | None => (r, ex) end
+        end.
+
+      (* ---- M2: an excluded point trims an endpoint ---- *)
+      Fixpoint rng_trim_lo (fuel : nat) (ex : list Z) (lo : Z) : Z :=
+        match fuel with O => lo | S f => if existsb (Z.eqb lo) ex then rng_trim_lo f ex (lo + 1)%Z else lo end.
+      Fixpoint rng_trim_hi (fuel : nat) (ex : list Z) (hi : Z) : Z :=
+        match fuel with O => hi | S f => if existsb (Z.eqb hi) ex then rng_trim_hi f ex (hi - 1)%Z else hi end.
+      Definition rng_trim (ex : list Z) (r : Z * Z) : Z * Z :=
+        (rng_trim_lo (S (length ex)) ex (fst r), rng_trim_hi (S (length ex)) ex (snd r)).
+
+      (* ---- the interval of a form ---- *)
+      (* the interval of the BASE form (0, ms): seeds meet and trim here, the constant is added once *)
+      Definition rng_is_unit (ms : list (Z * T)) : bool :=
+        match ms with cons (k, _) nil => Z.eqb k 1 | _ => false end.
+      Fixpoint rng_ivB (fuel : nat) (tab : list rng_seed) (ms : list (Z * T)) {struct fuel} : Z * Z :=
+        let '(r0, ex) := rng_collect 0 ms (rng_neg ms) tab in
+        let r1 := match fuel with
+                  | O => rng_full (n := n)
+                  | S f => if rng_is_unit ms then rng_full (n := n)
+                           else rng_wrapf (n := n) (rng_lin_int (fun a => rng_ivB f tab (cons (1%Z, a) nil)) 0 ms)
+                  end in
+        rng_trim ex (rng_meet r0 r1).
+      Definition rng_iv (tab : list rng_seed) (f : LF) : Z * Z :=
+        match snd f with
+        | nil => ((fst f mod m)%Z, (fst f mod m)%Z)
+        | ms => let r := rng_ivB rng_fuel tab ms in rng_wrapf (n := n) (fst r + fst f, snd r + fst f)%Z
+        end.
+
+      (* ---- M4: a fact a <=u b gives u(b) = u(a) + u(b - a) exactly ---- *)
+      Definition rng_fact_ord (f : Formula Σ) : option (T * T) :=
+        match f with
+        | formula_relop op a b =>
+            match op in bop.RelOp σ return Term Σ σ -> Term Σ σ -> option (T * T) with
+            | @bop.bvult _ j | @bop.bvule _ j => fun a b =>
+                match Nat.eq_dec j n with
+                | left e => Some (eq_rect j (fun j => Term Σ (ty.bvec j)) a n e, eq_rect j (fun j => Term Σ (ty.bvec j)) b n e)
+                | right _ => None end
+            | _ => fun _ _ => None end a b
+        | _ => None
+        end.
+      (* goal t1 <u t2 (strict) / t1 <=u t2, f1 = lf t1, f2 = lf t2 *)
+      Definition rng_m4_one (tab : list rng_seed) (strict : bool) (f1 f2 : LF) (a b : T) : option bool :=
+        let fa := rng_lf a in let fb := rng_lf b in
+        if (rng_mseqb (snd f1) (snd fa) && rng_mseqb (snd f2) (snd fb))%bool then
+          let j := (fst f1 - fst fa)%Z in let k := (fst f2 - fst fb)%Z in
+          let ra := rng_iv tab fa in let rb := rng_iv tab fb in
+          if ((0 <=? fst ra + j) && (snd ra + j <? m) && (0 <=? fst rb + k) && (snd rb + k <? m))%Z%bool then
+            let rd := rng_iv tab (rng_lfd b a) in
+            let lo := (fst rd + k - j)%Z in let hi := (snd rd + k - j)%Z in
+            if strict then (if (0 <? lo)%Z then Some true else if (hi <=? 0)%Z then Some false else None)
+            else (if (0 <=? lo)%Z then Some true else if (hi <? 0)%Z then Some false else None)
+          else None
+        else None.
+      Fixpoint rng_m4 (C : PathCondition Σ) (tab : list rng_seed) (strict : bool) (f1 f2 : LF) : option bool :=
+        match C with
+        | ctx.nil => None
+        | ctx.snoc C f =>
+            match rng_fact_ord f with
+            | Some (a, b) => match rng_m4_one tab strict f1 f2 a b with
+                             | Some r => Some r
+                             | None => rng_m4 C tab strict f1 f2 end
+            | None => rng_m4 C tab strict f1 f2 end
+        end.
+
+      (* ---- deciders (replace rng_eqb / rng_ultb / rng_uleb) ---- *)
+      Definition rng_eqb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
+        let r := rng_iv (rng_table C) (rng_lfd t1 t2) in
+        if (1 <=? fst r)%Z then Some false else if (snd r <=? 0)%Z then Some true else None.
+      Definition rng_ultb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
+        let tab := rng_table C in let f1 := rng_lf t1 in let f2 := rng_lf t2 in
+        let r1 := rng_iv tab f1 in let r2 := rng_iv tab f2 in
+        if (snd r1 <? fst r2)%Z then Some true else if (snd r2 <=? fst r1)%Z then Some false
+        else rng_m4 C tab true f1 f2.
+      Definition rng_uleb (C : PathCondition Σ) (t1 t2 : T) : option bool :=
+        let tab := rng_table C in let f1 := rng_lf t1 in let f2 := rng_lf t2 in
+        let r1 := rng_iv tab f1 in let r2 := rng_iv tab f2 in
+        if (snd r1 <=? fst r2)%Z then Some true else if (snd r2 <? fst r1)%Z then Some false
+        else rng_m4 C tab false f1 f2.
+    End RngC.
+
+    Section RngP.
+    Context {Σ : LCtx} {n : nat}.
+    Local Notation T := (Term Σ (ty.bvec n)).
+    Local Notation m := (2 ^ Z.of_nat n)%Z.
+    Local Notation LF := (Z * list (Z * T))%type.
+    Lemma rng_m_pos : (0 < m)%Z.
+    Proof. apply Z.pow_pos_nonneg; lia. Qed.
+    Lemma rng_sum_c c (ms : list (Z * T)) ι p : rng_lin_sum c ms ι p = (c + rng_lin_sum 0 ms ι p)%Z.
+    Proof.
+      induction ms as [|[k a] ms IH]; cbn [rng_lin_sum fold_right]; [lia|].
+      change (fold_right _ c ms) with (rng_lin_sum c ms ι p).
+      change (fold_right _ 0%Z ms) with (rng_lin_sum 0 ms ι p). rewrite IH. lia.
+    Qed.
+    Lemma rng_sum_neg (ms : list (Z * T)) ι p : rng_lin_sum 0 (lin_neg ms) ι p = (- rng_lin_sum 0 ms ι p)%Z.
+    Proof.
+      induction ms as [|[k a] ms IH]; cbn [rng_lin_sum fold_right lin_neg]; [lia|].
+      change (fold_right _ 0%Z (lin_neg ms)) with (rng_lin_sum 0 (lin_neg ms) ι p).
+      change (fold_right _ 0%Z ms) with (rng_lin_sum 0 ms ι p). rewrite IH. lia.
+    Qed.
+    Lemma rng_sum_sr_ms c (ms : list (Z * T)) ι p : (rng_lin_sum c (rng_sr_ms (n := n) ms) ι p mod m)%Z = (rng_lin_sum c ms ι p mod m)%Z.
+    Proof.
+      induction ms as [|[k a] ms IH]; cbn [rng_lin_sum rng_sr_ms List.map fold_right]; [reflexivity|].
+      change (fold_right _ c (List.map _ ms)) with (rng_lin_sum c (rng_sr_ms (n := n) ms) ι p).
+      change (fold_right _ c ms) with (rng_lin_sum c ms ι p).
+      rewrite Zplus_mod IH (Zmult_mod (rng_sr k)) rng_sr_mod -Zmult_mod -Zplus_mod. reflexivity.
+    Qed.
+    Lemma rng_lform_sound c (ms : list (Z * T)) ι p : rng_val p ι (rng_lform (n := n) c ms) = (rng_lin_sum c ms ι p mod m)%Z.
+    Proof.
+      unfold rng_val, rng_lform; cbn [fst snd]. rewrite rng_lin_sum_sr -!rng_uprj_lin_eval.
+      apply rng_uprj_equiv, lin_eval_prune.
+    Qed.
+    Lemma rng_lf_sound (t : T) ι p : rng_val p ι (rng_lf t) = rng_uprj p t ι.
+    Proof.
+      unfold rng_lf. pose proof (lin_view_sound qfuel (canon_term t)) as Hl.
+      destruct (lin_view qfuel (canon_term t)) as [c ms]. rewrite rng_lform_sound -rng_uprj_lin_eval.
+      apply rng_uprj_equiv. rewrite Hl. apply canon_term_equiv.
+    Qed.
+    Lemma rng_lfd_sound (t1 t2 : T) ι p : rng_val p ι (rng_lfd t1 t2) = rng_uprj p (lin_diff t1 t2) ι.
+    Proof.
+      unfold rng_lfd. pose proof (lin_view_sound qfuel (lin_diff t1 t2)) as Hl.
+      destruct (lin_view qfuel (lin_diff t1 t2)) as [c ms]. rewrite rng_lform_sound -rng_uprj_lin_eval.
+      apply rng_uprj_equiv. exact Hl.
+    Qed.
+    Lemma rng_val_bounds p ι (f : LF) : (0 <= rng_val p ι f < m)%Z.
+    Proof. apply Z.mod_pos_bound, rng_m_pos. Qed.
+    Lemma rng_val_base p ι (f : LF) : rng_val p ι f = ((fst f + rng_lin_sum 0 (snd f) ι p) mod m)%Z.
+    Proof. unfold rng_val. now rewrite rng_sum_c. Qed.
+    Lemma rng_bnd_hi p ι (f : LF) : (rng_val p ι f <= rng_bnd f (m - 1))%Z.
+    Proof.
+      unfold rng_bnd. pose proof (rng_val_bounds p ι f). destruct f as [c [|x ms]]; cbn [snd fst]; [|lia].
+      unfold rng_val, rng_lin_sum; cbn [fst snd fold_right]; lia.
+    Qed.
+    Lemma rng_bnd_lo p ι (f : LF) : (rng_bnd f 0 <= rng_val p ι f)%Z.
+    Proof.
+      unfold rng_bnd. pose proof (rng_val_bounds p ι f). destruct f as [c [|x ms]]; cbn [snd fst]; [|lia].
+      unfold rng_val, rng_lin_sum; cbn [fst snd fold_right]; lia.
+    Qed.
+    (* rewrite rng_lfd_sound BEFORE rng_lf_sound: rng_lf ?t unifies with rng_lfd a b (?t := a ⊕ -1·b) *)
+    Lemma rng_seeds_core_sound k (a b : T) p (ι : Valuation Σ) :
+      rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> List.Forall (rng_holds p ι) (rng_seeds_core k a b).
+    Proof.
+      pose proof (rng_bnd_hi p ι (rng_lf a)) as Ha1. pose proof (rng_bnd_lo p ι (rng_lf a)) as Ha2.
+      pose proof (rng_bnd_hi p ι (rng_lf b)) as Hb1. pose proof (rng_bnd_lo p ι (rng_lf b)) as Hb2.
+      rewrite !rng_lf_sound in Ha1, Ha2, Hb1, Hb2.
+      pose proof (rng_uprj_bounds p a ι) as Ba. pose proof (rng_uprj_bounds p b ι) as Bb.
+      destruct k; cbn [rng_rk_holds rng_seeds_core]; intros H;
+        [rewrite bv.ult_iff_unsigned_lt in H|rewrite bv.ule_iff_unsigned_le in H|apply rng_uprj_diff_zero in H|];
+        rewrite !List.Forall_cons_iff; unfold rng_holds; cbn [fst snd]; rewrite ?rng_lfd_sound ?rng_lf_sound;
+        repeat match goal with |- _ /\ _ => split end; try apply List.Forall_nil; unfold rng_uprj in *; try lia.
+      rewrite Z.mod_0_l; [|pose proof rng_m_pos; lia]. intros E. apply H, rng_uprj_diff_zero, E.
+    Qed.
+    Lemma rng_seeds_rel_sound {j} k (a b : Term Σ (ty.bvec j)) p (ι : Valuation Σ) :
+      rng_rk_holds k (rng_prj p (inst a ι)) (rng_prj p (inst b ι)) -> List.Forall (rng_holds p ι) (rng_seeds_rel (n := n) k a b).
+    Proof.
+      cbn. destruct (Nat.eq_dec j n) as [e|]; [subst j|constructor]. cbn. apply rng_seeds_core_sound.
+    Qed.
+    Lemma rng_fseeds_sound (f : Formula Σ) p ι : instprop f ι -> List.Forall (rng_holds p ι) (rng_fseeds (n := n) f).
+    Proof.
+      destruct f as [| | | σ op a b | | | | | σ a b |]; cbn [rng_fseeds]; try (intros; apply List.Forall_nil).
+      - destruct op as [τ|τ| | |j|j|j|j]; try (intros; apply List.Forall_nil);
+          [destruct τ; try (intros; apply List.Forall_nil)|destruct τ; try (intros; apply List.Forall_nil)| |];
+          intros Hf; apply rng_seeds_rel_sound; apply (rng_relop_prj p) in Hf; exact Hf.
+      - destruct σ; try (intros; apply List.Forall_nil). intros Hf.
+        apply rng_seeds_rel_sound. cbn in Hf |- *. now rewrite Hf.
+    Qed.
+    Lemma rng_table_sound (C : PathCondition Σ) p ι : instprop C ι -> List.Forall (rng_holds p ι) (rng_table (n := n) C).
+    Proof.
+      induction C as [|C IHC f]; cbn [rng_table]; [intros; apply List.Forall_nil|].
+      intros [HC Hf]. apply List.Forall_app. split; [now apply rng_fseeds_sound|now apply IHC].
+    Qed.
+    Lemma rng_mseqb_sound (a b : list (Z * T)) : rng_mseqb a b = true -> a = b.
+    Proof.
+      revert b; induction a as [|[k1 y1] a IH]; intros [|[k2 y2] b]; cbn [rng_mseqb]; try discriminate; [reflexivity|].
+      destruct (Z.eqb_spec k1 k2), (Term_eqb_spec y1 y2); cbn; try discriminate.
+      intros H. subst. f_equal. now apply IH.
+    Qed.
+    Lemma rng_mod_shift x c sc : ((c + x) mod m)%Z = ((((sc + x) mod m) + (c - sc)) mod m)%Z.
+    Proof. rewrite Zplus_mod_idemp_l. f_equal. lia. Qed.
+    Lemma rng_mod_flip x c sc : ((c + x) mod m)%Z = (((c + sc) - ((sc - x) mod m)) mod m)%Z.
+    Proof. rewrite Zminus_mod_idemp_r. f_equal. lia. Qed.
+    Lemma rng_val_neg p ι sc (ms : list (Z * T)) : rng_val p ι (sc, rng_neg (n := n) ms) = ((sc - rng_lin_sum 0 ms ι p) mod m)%Z.
+    Proof. unfold rng_val, rng_neg; cbn [fst snd]. rewrite rng_sum_sr_ms rng_sum_c rng_sum_neg. f_equal; lia. Qed.
+    Definition rng_tgt p ι (f : LF) (k : rng_sk) : Prop :=
+      match k with RngIn lo hi => (lo <= rng_val p ι f <= hi)%Z | RngNe v => rng_val p ι f <> v end.
+    Lemma rng_match_sound c (ms : list (Z * T)) s k p ι :
+      rng_match c ms (rng_neg (n := n) ms) s = Some k -> rng_holds p ι s -> rng_tgt p ι (c, ms) k.
+    Proof.
+      destruct s as [[sc sms] sk]. unfold rng_match.
+      destruct (rng_mseqb ms sms) eqn:E1.
+      - apply rng_mseqb_sound in E1; subst sms. intros [= <-]. unfold rng_holds, rng_tgt; cbn [fst snd].
+        assert (Hv : rng_val p ι (c, ms) = ((rng_val p ι (sc, ms) + (c - sc)) mod m)%Z)
+          by (rewrite !rng_val_base; cbn [fst snd]; apply rng_mod_shift).
+        destruct sk as [lo hi|v]; cbn [rng_wr]; intros Hs.
+        + rewrite Hv. apply rng_wrapf_sound. unfold rng_inr; cbn [fst snd]; lia.
+        + intros E. apply Hs.
+          assert (Hv' : rng_val p ι (sc, ms) = ((rng_val p ι (c, ms) + (sc - c)) mod m)%Z)
+            by (rewrite !rng_val_base; cbn [fst snd]; apply rng_mod_shift).
+          rewrite Hv' E Zplus_mod_idemp_l. f_equal; lia.
+      - destruct (rng_mseqb (rng_neg ms) sms) eqn:E2; [|discriminate].
+        apply rng_mseqb_sound in E2; subst sms. intros [= <-]. unfold rng_holds, rng_tgt; cbn [fst snd].
+        assert (Hv : rng_val p ι (c, ms) = (((c + sc) - rng_val p ι (sc, rng_neg ms)) mod m)%Z)
+          by (rewrite rng_val_neg rng_val_base; cbn [fst snd]; apply rng_mod_flip).
+        destruct sk as [lo hi|v]; cbn [rng_wr]; intros Hs.
+        + rewrite Hv. apply rng_wrapf_sound. unfold rng_inr; cbn [fst snd]; lia.
+        + intros E. apply Hs.
+          assert (Hv' : rng_val p ι (sc, rng_neg ms) = (((c + sc) - rng_val p ι (c, ms)) mod m)%Z).
+          { rewrite rng_val_neg rng_val_base; cbn [fst snd]. rewrite Zminus_mod_idemp_r. f_equal; lia. }
+          rewrite Hv' E Zminus_mod_idemp_r. f_equal; lia.
+    Qed.
+    Lemma rng_collect_sound c (ms : list (Z * T)) tab p ι : List.Forall (rng_holds p ι) tab ->
+      rng_inr (fst (rng_collect c ms (rng_neg (n := n) ms) tab)) (rng_val p ι (c, ms)) /\
+      List.Forall (fun e => rng_val p ι (c, ms) <> e) (snd (rng_collect c ms (rng_neg (n := n) ms) tab)).
+    Proof.
+      induction tab as [|s tab IH]; cbn [rng_collect].
+      - intros _. split; [|apply List.Forall_nil]. pose proof (rng_val_bounds p ι (c, ms)).
+        unfold rng_inr, rng_full; cbn [fst snd]; lia.
+      - intros Hall. apply List.Forall_cons_iff in Hall as [Hs Hall]. specialize (IH Hall).
+        destruct (rng_collect c ms (rng_neg ms) tab) as [r ex]; cbn [fst snd] in IH. destruct IH as [Hr Hex].
+        destruct (rng_match c ms (rng_neg ms) s) as [k|] eqn:Em; [|now split].
+        assert (Ht : rng_tgt p ι (c, ms) k) by (eapply rng_match_sound; eassumption).
+        destruct k as [lo hi|v]; cbn [rng_tgt] in Ht; cbn [fst snd].
+        + split; [apply rng_inr_meet; [exact Ht|exact Hr]|exact Hex].
+        + split; [exact Hr|now constructor].
+    Qed.
+    Lemma rng_trim_lo_sound fuel ex lo z : List.Forall (fun e => z <> e) ex -> (lo <= z)%Z -> (rng_trim_lo fuel ex lo <= z)%Z.
+    Proof.
+      revert lo; induction fuel as [|f IH]; intros lo Hex Hlo; cbn [rng_trim_lo]; [exact Hlo|].
+      destruct (existsb (Z.eqb lo) ex) eqn:Ee; [|exact Hlo]. apply IH; [exact Hex|].
+      apply existsb_exists in Ee as [e [Hin He]]. apply Z.eqb_eq in He; subst e.
+      rewrite List.Forall_forall in Hex. specialize (Hex lo Hin). lia.
+    Qed.
+    Lemma rng_trim_hi_sound fuel ex hi z : List.Forall (fun e => z <> e) ex -> (z <= hi)%Z -> (z <= rng_trim_hi fuel ex hi)%Z.
+    Proof.
+      revert hi; induction fuel as [|f IH]; intros hi Hex Hhi; cbn [rng_trim_hi]; [exact Hhi|].
+      destruct (existsb (Z.eqb hi) ex) eqn:Ee; [|exact Hhi]. apply IH; [exact Hex|].
+      apply existsb_exists in Ee as [e [Hin He]]. apply Z.eqb_eq in He; subst e.
+      rewrite List.Forall_forall in Hex. specialize (Hex hi Hin). lia.
+    Qed.
+    Lemma rng_trim_sound ex r z : List.Forall (fun e => z <> e) ex -> rng_inr r z -> rng_inr (rng_trim ex r) z.
+    Proof.
+      unfold rng_inr, rng_trim; cbn [fst snd]. intros Hex [Hl Hh].
+      split; [now apply rng_trim_lo_sound|now apply rng_trim_hi_sound].
+    Qed.
+    Lemma rng_ivB_sound fuel tab (ms : list (Z * T)) p ι : List.Forall (rng_holds p ι) tab ->
+      rng_inr (rng_ivB fuel tab ms) (rng_val p ι (0%Z, ms)).
+    Proof.
+      intros Htab. revert ms; induction fuel as [|f IH]; intros ms; cbn [rng_ivB];
+        pose proof (rng_collect_sound 0 ms Htab) as [Hr Hex];
+        destruct (rng_collect 0 ms (rng_neg ms) tab) as [r0 ex]; cbn [fst snd] in Hr, Hex;
+        (apply rng_trim_sound; [exact Hex|]); (apply rng_inr_meet; [exact Hr|]).
+      - pose proof (rng_val_bounds p ι (0%Z, ms)). unfold rng_inr, rng_full; cbn [fst snd]; lia.
+      - destruct (rng_is_unit ms).
+        + pose proof (rng_val_bounds p ι (0%Z, ms)). unfold rng_inr, rng_full; cbn [fst snd]; lia.
+        + unfold rng_val; cbn [fst snd]. apply rng_wrapf_sound, rng_lin_int_sound. intros a.
+          specialize (IH (cons (1%Z, a) nil)). unfold rng_val in IH; cbn [fst snd rng_lin_sum fold_right] in IH.
+          pose proof (rng_uprj_bounds p a ι).
+          rewrite Z.mul_1_l Z.add_0_r Z.mod_small in IH; [exact IH|lia].
+    Qed.
+    Lemma rng_iv_sound tab (f : LF) p ι : List.Forall (rng_holds p ι) tab -> rng_inr (rng_iv tab f) (rng_val p ι f).
+    Proof.
+      intros Htab. destruct f as [c ms]. unfold rng_iv; cbn [fst snd]. destruct ms as [|x ms'].
+      - unfold rng_val, rng_lin_sum; cbn [fst snd fold_right]. unfold rng_inr; cbn [fst snd]; lia.
+      - pose proof (rng_ivB_sound rng_fuel (cons x ms') Htab) as H.
+        assert (E : rng_val p ι (c, cons x ms') = ((rng_val p ι (0%Z, cons x ms') + c) mod m)%Z).
+        { rewrite !rng_val_base; cbn [fst snd]. rewrite (rng_mod_shift _ c 0) Z.sub_0_r. reflexivity. }
+        rewrite E. apply rng_wrapf_sound. unfold rng_inr in *; cbn [fst snd] in *; lia.
+    Qed.
+    End RngP.
+    Section RngE.
+    Context {Σ : LCtx} {n : nat}.
+    Local Notation T := (Term Σ (ty.bvec n)).
+    Local Notation m := (2 ^ Z.of_nat n)%Z.
+    Local Notation LF := (Z * list (Z * T))%type.
+    Lemma rng_udiff p (a b : T) ι : (rng_uprj p a ι <= rng_uprj p b ι)%Z ->
+      rng_uprj p (lin_diff b a) ι = (rng_uprj p b ι - rng_uprj p a ι)%Z.
+    Proof.
+      intros Hle. rewrite (rng_uprj_equiv p ι (lin_diff_equiv b a)) rng_uprj_add rng_uprj_mul rng_uprj_tvZ.
+      pose proof (rng_uprj_bounds p a ι). pose proof (rng_uprj_bounds p b ι).
+      rewrite Zplus_mod_idemp_r Zplus_mod Zmult_mod_idemp_l -Zplus_mod.
+      rewrite Z.mod_small; lia.
+    Qed.
+    Lemma rng_fact_ord_sound (f : Formula Σ) (a b : T) p ι : rng_fact_ord (n := n) f = Some (a, b) -> instprop f ι ->
+      (rng_uprj p a ι <= rng_uprj p b ι)%Z.
+    Proof.
+      destruct f as [| | | σ op a' b' | | | | | σ a' b' |]; cbn [rng_fact_ord]; try discriminate.
+      destruct op as [τ|τ| | |j|j|j|j]; try discriminate.
+      all: destruct (Nat.eq_dec j n) as [e|]; [|discriminate]; subst j; cbn; intros [= <- <-] Hf;
+           apply (rng_relop_prj p) in Hf; cbn in Hf; unfold rng_uprj.
+      - apply bv.ule_iff_unsigned_le in Hf. exact Hf.
+      - apply bv.ult_iff_unsigned_lt in Hf. apply Z.lt_le_incl. exact Hf.
+    Qed.
+    Definition rng_cmp (strict : bool) (x y : Z) : Prop := if strict then (x < y)%Z else (x <= y)%Z.
+    Lemma rng_m4_one_sound tab strict (f1 f2 : LF) (a b : T) r p ι :
+      List.Forall (rng_holds p ι) tab -> (rng_uprj p a ι <= rng_uprj p b ι)%Z ->
+      rng_m4_one tab strict f1 f2 a b = Some r ->
+      (rng_cmp strict (rng_val p ι f1) (rng_val p ι f2) <-> r = true).
+    Proof.
+      intros Htab Hab. unfold rng_m4_one. cbv zeta.
+      destruct (rng_mseqb (snd f1) (snd (rng_lf a))) eqn:E1; [|discriminate].
+      destruct (rng_mseqb (snd f2) (snd (rng_lf b))) eqn:E2; [|discriminate]. cbn [andb].
+      apply rng_mseqb_sound in E1, E2.
+      pose proof (@rng_iv_sound _ _ tab (rng_lf a) p ι Htab) as Ha. rewrite rng_lf_sound in Ha.
+      pose proof (@rng_iv_sound _ _ tab (rng_lf b) p ι Htab) as Hb. rewrite rng_lf_sound in Hb.
+      pose proof (@rng_iv_sound _ _ tab (rng_lfd b a) p ι Htab) as Hd. rewrite rng_lfd_sound (rng_udiff p a b ι Hab) in Hd.
+      assert (V1 : rng_val p ι f1 = ((rng_uprj p a ι + (fst f1 - fst (rng_lf a))) mod m)%Z).
+      { rewrite <- (rng_lf_sound a ι p), !rng_val_base, E1. apply rng_mod_shift. }
+      assert (V2 : rng_val p ι f2 = ((rng_uprj p b ι + (fst f2 - fst (rng_lf b))) mod m)%Z).
+      { rewrite <- (rng_lf_sound b ι p), !rng_val_base, E2. apply rng_mod_shift. }
+      rewrite V1 V2. clear V1 V2 E1 E2.
+      set (j := (fst f1 - fst (rng_lf a))%Z) in *. set (k := (fst f2 - fst (rng_lf b))%Z) in *.
+      pose proof (rng_uprj_bounds p a ι). pose proof (rng_uprj_bounds p b ι).
+      set (ua := rng_uprj p a ι) in *. set (ub := rng_uprj p b ι) in *.
+      destruct (rng_iv tab (rng_lf a)) as [la ha], (rng_iv tab (rng_lf b)) as [lb hb], (rng_iv tab (rng_lfd b a)) as [ld hd].
+      unfold rng_inr in Ha, Hb, Hd; cbn [fst snd] in *.
+      destruct ((0 <=? la + j) && (ha + j <? m) && (0 <=? lb + k) && (hb + k <? m))%Z%bool eqn:Ew; [|discriminate].
+      repeat rewrite andb_true_iff in Ew. rewrite ?Z.leb_le ?Z.ltb_lt in Ew.
+      rewrite (Z.mod_small (ua + j)); [|lia]. rewrite (Z.mod_small (ub + k)); [|lia].
+      destruct strict; unfold rng_cmp.
+      - destruct (Z.ltb_spec 0 (ld + k - j)); [intros [= <-]; split; [reflexivity|intros _; lia]|].
+        destruct (Z.leb_spec (hd + k - j) 0); [intros [= <-]; split; [lia|discriminate]|discriminate].
+      - destruct (Z.leb_spec 0 (ld + k - j)); [intros [= <-]; split; [reflexivity|intros _; lia]|].
+        destruct (Z.ltb_spec (hd + k - j) 0); [intros [= <-]; split; [lia|discriminate]|discriminate].
+    Qed.
+    Lemma rng_m4_sound (C : PathCondition Σ) tab strict (f1 f2 : LF) r p ι :
+      List.Forall (rng_holds p ι) tab -> instprop C ι -> rng_m4 C tab strict f1 f2 = Some r ->
+      (rng_cmp strict (rng_val p ι f1) (rng_val p ι f2) <-> r = true).
+    Proof.
+      intros Htab. induction C as [|C IH f]; cbn [rng_m4]; [discriminate|].
+      intros [HC Hf]. destruct (rng_fact_ord f) as [[a b]|] eqn:Eo; [|now apply IH].
+      pose proof (@rng_fact_ord_sound f a b p ι Eo Hf) as Hab.
+      destruct (rng_m4_one tab strict f1 f2 a b) as [r'|] eqn:E1; [|now apply IH].
+      intros [= <-]. eapply rng_m4_one_sound; eassumption.
+    Qed.
+    Lemma rng_eqb_sound (C : PathCondition Σ) (t1 t2 : T) b ι p : rng_eqb C t1 t2 = Some b -> instprop C ι ->
+      (rng_prj p (inst t1 ι) = rng_prj p (inst t2 ι) <-> b = true).
+    Proof.
+      unfold rng_eqb. intros Hb HC.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lfd t1 t2) p ι (@rng_table_sound _ _ C p ι HC)) as Hr.
+      rewrite rng_lfd_sound in Hr.
+      pose proof (rng_uprj_bounds p (lin_diff t1 t2) ι) as Hu.
+      transitivity (@eq Z (rng_uprj p (lin_diff t1 t2) ι) 0%Z); [symmetry; apply rng_uprj_diff_zero|].
+      destruct (rng_iv (rng_table C) (rng_lfd t1 t2)) as [lo hi]. unfold rng_inr in Hr; cbn [fst snd] in Hb, Hr.
+      destruct (Z.leb_spec 1 lo); [injection Hb as <-; split; [lia|discriminate]|].
+      destruct (Z.leb_spec hi 0); [injection Hb as <-; split; [reflexivity|intros _; lia]|discriminate].
+    Qed.
+    Lemma rng_ultb_sound (C : PathCondition Σ) (t1 t2 : T) b ι p : rng_ultb C t1 t2 = Some b -> instprop C ι ->
+      (bv.ult (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
+    Proof.
+      unfold rng_ultb. cbv zeta. intros Hb HC. rewrite bv.ult_iff_unsigned_lt.
+      change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
+      change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
+      pose proof (@rng_table_sound _ n C p ι HC) as Ht.
+      pose proof (@rng_m4_sound C (rng_table C) true (rng_lf t1) (rng_lf t2) b p ι Ht HC) as HM.
+      rewrite !rng_lf_sound in HM. unfold rng_cmp in HM.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t1) p ι Ht) as H1. rewrite rng_lf_sound in H1.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t2) p ι Ht) as H2. rewrite rng_lf_sound in H2.
+      destruct (rng_iv (rng_table C) (rng_lf t1)) as [l1 h1], (rng_iv (rng_table C) (rng_lf t2)) as [l2 h2].
+      unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
+      destruct (Z.ltb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
+      destruct (Z.leb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|exact (HM Hb)].
+    Qed.
+    Lemma rng_uleb_sound (C : PathCondition Σ) (t1 t2 : T) b ι p : rng_uleb C t1 t2 = Some b -> instprop C ι ->
+      (bv.ule (rng_prj p (inst t1 ι)) (rng_prj p (inst t2 ι)) <-> b = true).
+    Proof.
+      unfold rng_uleb. cbv zeta. intros Hb HC. rewrite bv.ule_iff_unsigned_le.
+      change (bv.unsigned (rng_prj p (inst t1 ι))) with (rng_uprj p t1 ι).
+      change (bv.unsigned (rng_prj p (inst t2 ι))) with (rng_uprj p t2 ι).
+      pose proof (@rng_table_sound _ n C p ι HC) as Ht.
+      pose proof (@rng_m4_sound C (rng_table C) false (rng_lf t1) (rng_lf t2) b p ι Ht HC) as HM.
+      rewrite !rng_lf_sound in HM. unfold rng_cmp in HM.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t1) p ι Ht) as H1. rewrite rng_lf_sound in H1.
+      pose proof (@rng_iv_sound _ _ (rng_table C) (rng_lf t2) p ι Ht) as H2. rewrite rng_lf_sound in H2.
+      destruct (rng_iv (rng_table C) (rng_lf t1)) as [l1 h1], (rng_iv (rng_table C) (rng_lf t2)) as [l2 h2].
+      unfold rng_inr in H1, H2; cbn [fst snd] in Hb, H1, H2.
+      destruct (Z.leb_spec h1 l2); [injection Hb as <-; split; [reflexivity|intros _; lia]|].
+      destruct (Z.ltb_spec h2 l1); [injection Hb as <-; split; [lia|discriminate]|exact (HM Hb)].
+    Qed.
+    End RngE.
+    (* Opaque from here on: the kernel otherwise unfolds a decider when it
+       re-checks rng_decb_sound's `cbn [rng_decb] in Hb` / `exact Hb`, and
+       weak-head-reduces its body -- canon_term on open terms -- which never
+       finishes (reproduced on the probe: Qed timeout vs 0.03 s Opaque).  It
+       also keeps arw's `cbn in *` from unfolding them. *)
+    #[local] Opaque rng_eqb rng_ultb rng_uleb.
 
     Definition rng_decb {w : World} {σ} (op : RelOp σ) : STerm σ w -> STerm σ w -> option bool :=
       match op in RelOp σ return STerm σ w -> STerm σ w -> option bool with
@@ -3768,11 +3891,7 @@ End Lin.
       (t1 t2 : STerm σ w) : option (DList w) :=
       match lin_decide op t1 t2 with
       | Some d => Some d
-      | None =>
-          match rng_decide op t1 t2 with
-          | Some d => Some d
-          | None => try_bvadd_cancel op t1 t2
-          end
+      | None => rng_decide op t1 t2
       end.
 
     Definition simplify_relop {w : World} {σ} (op : RelOp σ) :
@@ -3795,7 +3914,7 @@ End Lin.
           | None => simplify_relopb bop.neq (peval t1) (peval t2)
           end
       (* Dispatch through try_fetch_bound exactly as the eq/neq arms dispatch
-         through try_bvadd_cancel; None falls straight through to the
+         through try_lin_cancel; None falls straight through to the
          pre-existing simplify_le. *)
       | bop.le => fun t1 t2 =>
           match try_fetch_bound t1 t2 with
@@ -3817,211 +3936,9 @@ End Lin.
       | op     => fun t1 t2 => simplify_relopb op (peval t1) (peval t2)
       end.
 
-    Lemma try_bvadd_cancel_spec {w : World} {σ} (op : RelOp σ)
-      (t1 t2 : STerm σ w) (d : DList w) :
-      try_bvadd_cancel op t1 t2 = Some d ->
-      instpred d ⊣⊢ instpred (formula_relop op t1 t2).
-    Proof.
-      unfold try_bvadd_cancel.
-      destruct σ; cbn; try discriminate.
-      (* [op : RelOp (ty.bvec n)] with [n] already fixed -- a genuinely
-         dependent case split, unlike `simplify_relop_spec`'s plain
-         [destruct op] on a still-generic [σ].  [depelim] (Equations,
-         already `Require Import`ed above) handles it; a bare [destruct]
-         fails trying to re-generalize [σ] because [bvadd_cancel_pair]
-         elsewhere in the goal pins it down. *)
-      depelim op; cbn; try discriminate;
-        destruct (bvadd_cancel_pair t1 t2) as [[[v1 v2] s]|] eqn:Hpair; cbn; try discriminate;
-        destruct (secLeakT s) eqn:Hleak; cbn; try discriminate;
-        intros [= <-];
-        apply bvadd_cancel_pair_spec in Hpair as [-> ->];
-        (* [Hleak : secLeakT s = true] is a bool equation, not the
-           coerced-to-Prop [secLeakT s] that `secLeakT_spec` expects --
-           `apply secLeakT_spec in Hleak` fails on the mismatch, hence the
-           detour through an intermediate [Is_true] proof. *)
-        assert (Hpub : secLeakT s) by (rewrite Hleak; exact I);
-        apply secLeakT_spec in Hpub; destruct Hpub as [fromEntails0];
-        (* [secLeakT_spec]'s conclusion is [instpred (formula_secLeak s)],
-           one [instpred]-on-[Formula] dispatch layer above
-           [instpred_formula_secLeak s].  That layer is DEFINITIONALLY
-           transparent here (`reflexivity` proves the two equal) but a bare
-           [cbn]/[unfold instpred_formula_secLeak] does not fire through it
-           -- `change ... with ...` (full conversion, not cbn's heuristics)
-           does. *)
-        change (instpred (formula_secLeak s)) with (instpred_formula_secLeak s) in fromEntails0;
-        match goal with |- instpred (if ?b then _ else _) ⊣⊢ _ => destruct b eqn:Hev end;
-        (* NOT a bracket: a bracket's slots count the FULL flat goal list at
-           that point (here 4 = 2 depelim branches x 2 from this destruct),
-           not "2 alternatives for this one destruct" -- that miscount is
-           exactly what cost the "expected 8 tactics" error two attempts
-           ago. [first] picks whichever alternative applies, per goal,
-           independent of how many goals are in flight. *)
-        first [rewrite instpred_dlist_empty | rewrite instpred_dlist_error];
-        constructor; intros ι Hwco; cbn; unfold instpred_formula_relop;
-        specialize (fromEntails0 ι Hwco I);
-        (* Peel the SECOND fold: [instpred_formula_secLeak s ι] is still
-           folded (specializing substitutes ι but does not itself unfold
-           anything) -- until [inst s ι] appears LITERALLY in fromEntails0's
-           type, destructing [inst s ι] below has nothing of fromEntails0's
-           to substitute into, no matter how the destruct's own goal
-           reduces. *)
-        change (instpred_formula_secLeak s ι) with (secLeak (inst s ι)) in fromEntails0;
-        unfold bop.evalRel; cbn;
-        (* [s] is public (secLeakT), so it denotes the SAME value [c] in
-           both worlds -- [inst s ι] is [SyncVal c], never [NonSyncVal],
-           which is what lets the cancellation go through without any
-           NonSyncVal/[secLeak] case split on [v1]/[v2] themselves (see
-           `secret-data-walls`: they are already plain [term_val]s, hence
-           trivially public).  Again NOT a bracket, for the same reason as
-           above (8 goals here, not 2) -- [match goal] reads [l]/[r] off
-           whichever hypothesis is actually in front of it, so it works
-           uniformly regardless of how many goals are in flight. *)
-        (* Under the pair model [s] need not even be public: [bv.add] cancels
-           a shared summand on EACH projection separately. *)
-        destruct (inst s ι) as [l r] eqn:Hs;
-        unfold bop.evalRel, ty.liftBinOp; cbn;
-        assert (HcancelL : v1 = v2 <-> bv.add v1 l = bv.add v2 l) by
-          (split; [intro; subst; reflexivity | eapply bv.add_cancel_r]);
-        assert (HcancelR : v1 = v2 <-> bv.add v1 r = bv.add v2 r) by
-          (split; [intro; subst; reflexivity | eapply bv.add_cancel_r]);
-        match type of Hev with (if ?E then _ else _) = _ => destruct E as [Heqv|Hne] end;
-        cbn in Hev; try discriminate;
-        subst; try rewrite <- HcancelL; try rewrite <- HcancelR;
-        (* The outer [True]/[False] here (from `instpred_dlist_empty`/
-           `_error` above) is [Pred w]'s own `bi_pure`-style embedding, not
-           literally Coq's `True`/`False` -- opaque to `cbn`'s unfolding
-           heuristics AND to [intuition]'s syntactic atom-matching, even
-           though it is fully convertible to plain `True`/`False`
-           (confirmed: an isolated opaque-wrapper replica reproduces
-           [intuition] getting stuck needing to produce the wrapped [True]
-           positively, or to eliminate the wrapped [False], exactly like
-           here). [exact I] / [destruct] / [exfalso] all check up to full
-           conversion rather than syntax, so they see through it where
-           [intuition] alone cannot; [tauto] finishes whatever is left once
-           the wrapper is gone. *)
-        split; intro HH;
-        first
-          [ solve [exact I]
-          | solve [destruct HH]
-          | solve [exfalso; tauto]
-          | solve [tauto]
-          | solve [exact HH]
-          | solve [split; reflexivity]
-          | solve [intuition congruence] ].
-    Qed.
-
-    (* ---- bvadd cancellation for formula_propeq --------------------------
-       The SAME cancellation as `try_bvadd_cancel` above, for the
-       PROPOSITIONAL equality constructor -- and, unlike that one, with NO
-       [secLeakT] guard, in either direction.
-
-       Why the guard is needed there and not here: [formula_relop]'s
-       interpretation (Formulas.v:138) goes through
-       [bop.eval_relop_relprop] and maps a [NonSyncVal] result to [False],
-       so for a secret shared operand the formula is False no matter what
-       the constants are -- which makes the "it holds" direction unsound
-       without [secLeakT].  [formula_propeq]'s interpretation is
-       [inst t1 ι = inst t2 ι], a STRUCTURAL equality on [RelVal] with no
-       such wall, so both directions are unconditional:
-
-         inst s ι = SyncVal c        -> SyncVal (add v1 c) = SyncVal (add v2 c)
-                                        <-> v1 = v2                (bv.add_cancel_r)
-         inst s ι = NonSyncVal l r   -> NonSyncVal (add v1 l) (add v1 r)
-                                      = NonSyncVal (add v2 l) (add v2 r)
-                                        <-> v1 = v2   (injectivity, then cancel
-                                                       in each component)
-
-       WHY THIS EXISTS AT ALL.  A loop whose exit compares two base-relative
-       pointers emits `formula_propeq (bvadd c1 p) (bvadd c2 p)` -- NOT
-       [formula_relop bop.eq], which is what `try_bvadd_cancel` is wired
-       into (`simplify_relop`, below).  With c1 <> c2 that is impossible, but
-       unrefuted it leaves one live dead path per trip and the whole rest of
-       the program is re-verified under each: residual goals grow as
-       `A_first + A_second * T_first`.  Measured on check_scalar's two-loop
-       rig: 92 goals where 29 addresses are touched
-       (case_study/RiscvPmp/CFGVer/diagnostics/
-        check-scalar-combined-cost-drivers.md, §5.5).
-
-       Note [formula_eq] is NOTATION for [formula_relop bop.eq]
-       (Formulas.v:409) -- do not confuse it with [formula_propeq]. *)
-    Definition try_bvadd_cancel_propeq {w : World} {σ} (t1 t2 : STerm σ w)
-      : option (DList w) :=
-      match σ return STerm σ w -> STerm σ w -> option (DList w) with
-      | ty.bvec n =>
-          fun t1 t2 =>
-            match bvadd_cancel_pair t1 t2 with
-            | Some (v1, v2, _) =>
-                Some (if bop.eval_relop_val bop.eq v1 v2 then empty else error)
-            | None => None
-            end
-      | _ => fun _ _ => None
-      end t1 t2.
-
-    Lemma try_bvadd_cancel_propeq_spec {w : World} {σ} (t1 t2 : STerm σ w)
-      (d : DList w) :
-      try_bvadd_cancel_propeq t1 t2 = Some d ->
-      instpred d ⊣⊢ instpred (formula_propeq t1 t2).
-    Proof.
-      (* [cbn] only in the HYPOTHESIS: cbn on the goal unfolds
-         [instpred (formula_propeq _ _)] into [instpred_formula_propeq _ _],
-         after which [instpred_formula_propeqₚ] no longer matches (its
-         primed twin does -- but keeping the goal folded is simpler). *)
-      unfold try_bvadd_cancel_propeq. intros Hc.
-      destruct σ; cbn in Hc; try discriminate.
-      destruct (bvadd_cancel_pair t1 t2) as [[[v1 v2] s]|] eqn:Hpair;
-        try discriminate.
-      injection Hc as <-.
-      apply bvadd_cancel_pair_spec in Hpair as [-> ->].
-      rewrite instpred_formula_propeqₚ.
-      (* Read [v1 = v2] / [v1 <> v2] off the boolean test via its reflect
-         lemma rather than by syntactically destructing the underlying
-         decidable -- the [if] shape that `try_bvadd_cancel_spec` matches on
-         is only exposed there by an earlier [depelim op; cbn]. *)
-      match goal with |- instpred (if ?b then _ else _) ⊣⊢ _ => destruct b eqn:Hev end;
-        pose proof (bop.eval_relop_val_spec bop.eq v1 v2) as Hrefl;
-        (* [cbn in Hrefl] FIRST: destructing the goal's boolean already
-           exposed it in reduced form ([eq_dec v1 v2 ||| false]), so [Hev]
-           and [Hrefl] must be brought to the same normal form before the
-           rewrite can see a match. *)
-        cbn in Hrefl; rewrite Hev in Hrefl;
-        [ rewrite instpred_dlist_empty | rewrite instpred_dlist_error ];
-        constructor; intros ι Hwco; cbn;
-        unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn;
-        (* the ONE case split: sync vs non-sync shared operand.  Both give
-           the same answer -- that is the whole point of doing this on
-           [formula_propeq], which has no NonSyncVal-to-False wall, rather
-           than on [formula_relop]. *)
-        destruct (inst s ι) as [l r] eqn:Hs; cbn;
-        inversion Hrefl as [Heqv|Hne]; subst;
-        split; intro HH;
-        first
-          [ solve [exact I]
-          | solve [destruct HH]
-          | solve [reflexivity]
-          (* NEITHER [injection] NOR [inversion] here: both dig THROUGH
-             [bv.add] into its [bv.truncn (bv.bin _ + bv.bin _)]
-             representation, so the equation they hand back is not in
-             [bv.add_cancel_r]'s shape and [exact] fails.  [congruence] on
-             the constructor arguments -- grabbed from the hypothesis by
-             pattern, since the shared operand is bound by the [destruct]
-             above and is named differently per branch -- keeps [bv.add]
-             folded.  (Verified in preamble mode before touching this file;
-             see the rocq-implementation skill.) *)
-          | solve [exfalso; apply Hne;
-                   match goal with
-                   | H : SyncVal ?a = SyncVal ?b |- _ =>
-                       assert (Hc : a = b) by congruence;
-                       exact (bv.add_cancel_r Hc)
-                   | H : NonSyncVal ?a _ = NonSyncVal ?b _ |- _ =>
-                       assert (Hc : a = b) by congruence;
-                       exact (bv.add_cancel_r Hc)
-                   end]
-          | solve [assumption] ].
-    Qed.
-
-    (* ---- the DUAL of bvadd_cancel_pair ----------------------------------
-       `bvadd_cancel_pair` recognises a shared TERM summand with differing
-       LITERALS (`c1 + p` vs `c2 + p`) and DECIDES the equation.  The mirror
+    (* ---- weaken a shared LITERAL summand: `c + x = c + y` ⟶ `x = y` -------
+       A shared TERM summand with differing literals (`c1 + p` vs `c2 + p`) is
+       a constant difference, which S1 (lin_decide) decides.  The mirror
        shape -- a shared LITERAL with differing TERMS (`c + x` vs `c + y`) --
        cannot be decided, but it can be WEAKENED to `x = y`, and that is worth
        doing because the remaining equation is the one shape the evar
@@ -4041,11 +3958,9 @@ End Lin.
        shape with k=0 on both sides (`q + 0` vs `q.1 + 0`, which every
        `gen_seg_contract` placement carries) is the other instance.
 
-       NO PUBLICNESS GUARD, for `try_bvadd_cancel_propeq`'s reason exactly:
-       `formula_propeq` is a STRUCTURAL equality on `RelVal` with no
-       NonSyncVal-to-False wall, so the weakening holds in the SyncVal and the
-       NonSyncVal case alike, componentwise.  Contrast `try_bvadd_cancel`,
-       wired into `formula_relop`, which does need `secLeakT`.
+       NO PUBLICNESS GUARD: `formula_propeq` is a STRUCTURAL equality on
+       `RelVal` with no NonSyncVal-to-False wall, so the weakening holds per
+       projection, whatever the operands' publicness.
 
        NEVER `error`: the returned DList is EQUIVALENT to the input formula
        (that is the spec), never a refutation. *)
@@ -4108,263 +4023,61 @@ End Lin.
         end.
     Qed.
 
-    Lemma secLeakT_inst {w : World} {σ} (a : Term w σ) (ι : Valuation w) :
-      Is_true (secLeakT a) -> instprop (wco w) ι -> secLeak (inst a ι).
-    Proof.
-      intros H Hw. apply secLeakT_spec in H. destruct H as [H].
-      specialize (H ι Hw I). cbn in H. exact H.
-    Qed.
-
-    (* ---- ISOLATE THE INNERMOST VARIABLE: `x + s = y` ⟶ `x = y + (-1)·s` -----
-       (PLAN-rsa.md Phase 1, 2026-10-22.)  try_unify_eq solves only a BARE
-       `var = term`, so on `x + s = y` it can only eliminate y.  In an ASSERT
-       that is the wrong variable whenever x is an angelic one introduced by a
-       consume -- a contract's or a block's logic variables are bound AFTER the
-       state they are matched against -- and y a variable of that state: the
-       obligation becomes `assert_vareq y (x + s)` on a universally bound y,
-       which postprocess cannot discharge (it would have to invert the term),
-       while `assert_vareq x (y − s)` is just a witness.  Worked case: a LoopN
-       block entered from a callee precondition, `4 + (eX − 4·mw) = 4 + xa`,
-       which try_bvadd_cancel_val_propeq weakens to `eX − 4·mw = xa`.
-
-       The solver has no quantifier information, so the INNERMOST variable
-       (smallest ctx.in_at) is the proxy for "the existential", which is
-       faithful exactly where these equations arise (a consume's evars are
-       innermost).  Where it is not (an inner universal against an outer
-       existential), neither orientation is dischargeable, so nothing is lost.
-       Either orientation states the same equation: this is a completeness
-       rule, never a soundness one.
-
-       GUARDED by secLeakT s.  The guard was load-bearing under the tagged
-       RelVal (`y − s` with x = SyncVal a, s = NonSyncVal t1 t2 was
-       NonSyncVal a a ≠ x); with RelVal a pair the inversion holds per
-       projection for ANY s, so the guard is now only a cost filter -- a
-       repair candidate, logged in relval-pair-baseline/AUDIT.md.  Fires only when the other side is a bare variable
-       y OUTER to x: if y is inner, try_unify_eq already eliminates it. *)
-    Equations bvadd_split_var {Σ n} (t : Term Σ (ty.bvec n))
-      : option (Term Σ (ty.bvec n) * nat * Term Σ (ty.bvec n)) :=
-      bvadd_split_var (term_binop bop.bvadd (@term_var _ x _ xIn) s) :=
-        Some (@term_var _ x _ xIn, ctx.in_at xIn, s);
-      bvadd_split_var (term_binop bop.bvadd s (@term_var _ x _ xIn)) :=
-        Some (@term_var _ x _ xIn, ctx.in_at xIn, s);
-      bvadd_split_var _ := None.
-
-    Lemma relval_bvadd_comm {n} (a b : RelVal (ty.bvec n)) :
-      bop.evalRel bop.bvadd a b = bop.evalRel bop.bvadd b a.
-    Proof.
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      destruct a as [a1 a2]; destruct b as [b1 b2]; cbn; f_equal; apply bv.add_comm.
-    Qed.
-
-    Lemma bvadd_split_var_inst {Σ n} (t : Term Σ (ty.bvec n)) x i s :
-      bvadd_split_var t = Some (x, i, s) ->
-      forall ι : Valuation Σ,
-        inst t ι = bop.evalRel bop.bvadd (inst x ι) (inst s ι).
-    Proof.
-      funelim (bvadd_split_var t); intros Heq; try discriminate;
-        injection Heq as <- <- <-; intros ι; [reflexivity|..];
-        apply relval_bvadd_comm.
-    Qed.
-
-    Lemma bv_add_sub_cancel {n} (a c : bv n) : bv.sub (bv.add a c) c = a.
-    Proof. unfold bv.sub. rewrite <- bv.add_assoc. rewrite bv.add_negate2. apply bv.add_zero_r. Qed.
-    Lemma bv_sub_add_cancel {n} (a c : bv n) : bv.add (bv.sub a c) c = a.
-    Proof. unfold bv.sub. rewrite <- bv.add_assoc. rewrite bv.add_negate. apply bv.add_zero_r. Qed.
-    (* multiplication by the literal -1 is negation; via the stdlib's almost-ring
-       lemmas, since bv has no generically declared `ring` *)
-    Lemma bv_mul_m1 {n} (c : bv n) : bv.mul (bv.of_Z (-1)) c = bv.negate c.
-    Proof.
-      pose proof (Coq.setoid_ring.Ring_theory.Rth_ARth
-                    (Coq.setoid_ring.Ring_theory.Eqsth (bv n))
-                    (Coq.setoid_ring.Ring_theory.Eq_ext bv.add bv.mul bv.negate)
-                    (bv.ring_theory n)) as AR.
-      (* `-1` is the numeral Z.neg 1, not syntactically `Z.opp 1` *)
-      replace (@bv.of_Z n (-1)) with (bv.negate (@bv.of_Z n 1))
-        by (rewrite bv.of_Z_negate; reflexivity).
-      rewrite bv.of_Z_one.
-      rewrite <- (Coq.setoid_ring.Ring_theory.ARopp_mul_l AR).
-      now rewrite bv.mul_one_l.
-    Qed.
-
-    (* `x + c = y ⇔ x = y − c` over RelVals, for a SYNCHRONISED c *)
-    Lemma relval_isolate {n} (x y : RelVal (ty.bvec n)) (c : bv n) :
-      bop.evalRel bop.bvadd x (SyncVal c) = y <->
-      x = bop.evalRel bop.bvsub y (SyncVal c).
-    Proof.
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      destruct x as [a1 a2]; destruct y as [b1 b2]; cbn; split; intro H.
-      (* projections, not injection: injection digs through bv.add into its
-         bv.truncn representation (see try_bvadd_cancel_val_propeq_spec) *)
-      all: pose proof (f_equal ty.projLeftRV H) as HL;
-           pose proof (f_equal ty.projRightRV H) as HR;
-           cbn in HL, HR; subst; f_equal;
-           first [ symmetry; apply bv_add_sub_cancel | apply bv_sub_add_cancel ].
-    Qed.
-
-    (* ...in the form the rule EMITS, `y + (-1)·c`: peval's ring normal form
-       folds it (`xa + (-1)·(-4·m)` is `xa + 4·m`), whereas `bvsub` is left
-       alone by peval and by the closers, so `y − c` survived as a residual
-       (measured, 2026-10-22) *)
-    Lemma relval_isolate_mul {n} (x y : RelVal (ty.bvec n)) (c : bv n) :
-      bop.evalRel bop.bvadd x (SyncVal c) = y <->
-      x = bop.evalRel bop.bvadd y
-            (bop.evalRel bop.bvmul (SyncVal (bv.of_Z (-1))) (SyncVal c)).
-    Proof.
-      rewrite (relval_isolate x y c).
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      rewrite bv_mul_m1. now destruct y.
-    Qed.
-
-    Definition term_var_at {Σ σ} (t : Term Σ σ) : option nat :=
-      match t with @term_var _ _ _ yIn => Some (ctx.in_at yIn) | _ => None end.
-
-    (* one orientation: l = x + s, r a bare variable outer to x *)
-    Definition try_isolate_aux {w : World} {n} (l r : Term w (ty.bvec n))
-      : option (Term w (ty.bvec n) * Term w (ty.bvec n)) :=
-      match bvadd_split_var l, term_var_at r with
-      | Some (x, i, s), Some j =>
-          if andb (Nat.ltb i j) (secLeakT s)
-          then Some (x, term_binop bop.bvadd r
-                          (term_binop bop.bvmul (term_val (ty.bvec n) (bv.of_Z (-1))) s))
-          else None
-      | _, _ => None
-      end.
-
-    (* both orientations *)
-    Definition try_isolate_pair {w : World} {n} (l r : Term w (ty.bvec n))
-      : option (DList w) :=
-      match try_isolate_aux l r with
-      | Some (x, e) => Some (dlist_propeq x e)
-      | None =>
-          match try_isolate_aux r l with
-          | Some (x, e) => Some (dlist_propeq x e)
-          | None => None
-          end
-      end.
-
-    (* ...also under a SHARED LITERAL, `c + l = c + r`.  That case is the one
-       that matters, and it is why this runs BEFORE try_bvadd_cancel_val_propeq
-       rather than on its output: solver_generic simplifies and then UNIFIES in
-       the same pass, so the weakened `l = r` that rule emits reaches
-       try_unify_eq before any later simplify pass could isolate it -- placed
-       after it, this rule never fired (measured, 2026-10-22). *)
-    Definition try_isolate_inner {w : World} {σ} (t1 t2 : STerm σ w)
-      : option (DList w) :=
-      match σ return STerm σ w -> STerm σ w -> option (DList w) with
-      | ty.bvec n =>
-          fun t1 t2 =>
-            match try_isolate_pair t1 t2 with
-            | Some d => Some d
-            | None =>
-                match bvadd_split_val t1, bvadd_split_val t2 with
-                | Some (v1, s1), Some (v2, s2) =>
-                    if bv.eqb v1 v2 then try_isolate_pair s1 s2 else None
-                | _, _ => None
-                end
-            end
-      | _ => fun _ _ => None
-      end t1 t2.
-
-    Lemma relval_bvadd_cancel_val {n} (v : bv n) (a b : RelVal (ty.bvec n)) :
-      bop.evalRel bop.bvadd (SyncVal v) a = bop.evalRel bop.bvadd (SyncVal v) b <->
-      a = b.
-    Proof.
-      split; [|now intros ->].
-      unfold bop.evalRel, ty.liftBinOp, ty.liftBinOpRV; cbn.
-      destruct a as [a1 a2]; destruct b as [b1 b2]; cbn; intro H;
-        pose proof (f_equal ty.projLeftRV H) as HL;
-        pose proof (f_equal ty.projRightRV H) as HR;
-        cbn in HL, HR; f_equal; eapply bv.add_cancel_l; eassumption.
-    Qed.
-
-    Lemma try_isolate_aux_inst {w : World} {n} (l r : Term w (ty.bvec n)) x e
-      (ι : Valuation w) :
-      try_isolate_aux l r = Some (x, e) -> instprop (wco w) ι ->
-      (inst l ι = inst r ι <-> inst x ι = inst e ι).
-    Proof.
-      unfold try_isolate_aux. intros H Hw.
-      destruct (bvadd_split_var l) as [[[x' i] s]|] eqn:Hl; try discriminate.
-      destruct (term_var_at r) as [j|]; try discriminate.
-      destruct (andb (Nat.ltb i j) (secLeakT s)) eqn:Hg; try discriminate.
-      injection H as <- <-.
-      apply andb_prop in Hg as [_ Hs].
-      pose proof (secLeakT_inst s ι (Is_true_eq_left _ Hs) Hw) as Hsl.
-      rewrite (bvadd_split_var_inst _ Hl ι). cbn.
-      destruct (inst s ι) as [c c2]; hnf in Hsl; cbn in Hsl; subst c2.
-      apply (relval_isolate_mul _ _ c).
-    Qed.
-
-    Lemma try_isolate_pair_spec {w : World} {n} (l r : Term w (ty.bvec n)) (d : DList w) :
-      try_isolate_pair l r = Some d ->
-      instpred d ⊣⊢ instpred (formula_propeq l r).
-    Proof.
-      unfold try_isolate_pair. intros Hc.
-      destruct (try_isolate_aux l r) as [[x e]|] eqn:H1.
-      - injection Hc as <-.
-        rewrite instpred_dlist_singleton. rewrite !instpred_formula_propeqₚ.
-        constructor; intros ι Hwco; cbn.
-        symmetry. apply (try_isolate_aux_inst l r ι H1 Hwco).
-      - destruct (try_isolate_aux r l) as [[x e]|] eqn:H2; try discriminate.
-        injection Hc as <-.
-        rewrite instpred_dlist_singleton. rewrite !instpred_formula_propeqₚ.
-        constructor; intros ι Hwco; cbn.
-        rewrite <- (try_isolate_aux_inst r l ι H2 Hwco).
-        split; intros; symmetry; assumption.
-    Qed.
-
-    Lemma try_isolate_inner_spec {w : World} {σ} (t1 t2 : STerm σ w) (d : DList w) :
-      try_isolate_inner t1 t2 = Some d ->
-      instpred d ⊣⊢ instpred (formula_propeq t1 t2).
-    Proof.
-      unfold try_isolate_inner. intros Hc.
-      destruct σ; cbn in Hc; try discriminate.
-      destruct (try_isolate_pair t1 t2) as [d'|] eqn:H1.
-      - injection Hc as <-. now apply try_isolate_pair_spec.
-      - destruct (bvadd_split_val t1) as [[v1 s1]|] eqn:E1; try discriminate.
-        destruct (bvadd_split_val t2) as [[v2 s2]|] eqn:E2; try discriminate.
-        destruct (bv.eqb_spec v1 v2) as [<-|]; try discriminate.
-        apply try_isolate_pair_spec in Hc. rewrite Hc. rewrite !instpred_formula_propeqₚ.
-        constructor; intros ι Hwco; cbn.
-        rewrite (bvadd_split_val_inst _ E1 ι) (bvadd_split_val_inst _ E2 ι).
-        symmetry. apply relval_bvadd_cancel_val.
-    Qed.
-
     Lemma try_lin_cancel_spec {w : World} {σ} (op : RelOp σ) (t1 t2 : STerm σ w) (d : DList w) :
       try_lin_cancel op t1 t2 = Some d -> instpred d ⊣⊢ instpred (formula_relop op t1 t2).
     Proof.
       unfold try_lin_cancel. destruct (lin_decide op t1 t2) as [d'|] eqn:H.
       - intros [= <-]. now apply lin_decide_spec in H.
-      - destruct (rng_decide op t1 t2) as [d'|] eqn:H2.
-        + intros [= <-]. now apply rng_decide_spec in H2.
-        + apply try_bvadd_cancel_spec.
+      - apply rng_decide_spec.
     Qed.
 
     Definition try_lin_propeq {w : World} {σ} (t1 t2 : STerm σ w) : option (DList w) :=
       match lin_decide_propeq t1 t2 with
       | Some d => Some d
-      | None =>
-          match rng_decide_propeq t1 t2 with
-          | Some d => Some d
-          | None => try_bvadd_cancel_propeq t1 t2
-          end
+      | None => rng_decide_propeq t1 t2
       end.
     Lemma try_lin_propeq_spec {w : World} {σ} (t1 t2 : STerm σ w) (d : DList w) :
       try_lin_propeq t1 t2 = Some d -> instpred d ⊣⊢ instpred (formula_propeq t1 t2).
     Proof.
       unfold try_lin_propeq. destruct (lin_decide_propeq t1 t2) as [d'|] eqn:H.
       - intros [= <-]. now apply lin_decide_propeq_spec in H.
-      - destruct (rng_decide_propeq t1 t2) as [d'|] eqn:H2.
-        + intros [= <-]. now apply rng_decide_propeq_spec in H2.
-        + apply try_bvadd_cancel_propeq_spec.
+      - apply rng_decide_propeq_spec.
     Qed.
 
-    (* ---- PLAN-bv-arith-solver S2: solve a bv propeq for its INNERMOST unit variable ----
+    (* the de Bruijn level of a bare variable (S2 below, SolverLin.v) *)
+    Definition term_var_at {Σ σ} (t : Term Σ σ) : option nat :=
+      match t with @term_var _ _ _ yIn => Some (ctx.in_at yIn) | _ => None end.
+
+    (* ---- PLAN-bv-arith-solver S2: solve a bv propeq for one unit variable ----
        Same linear view of `t1 - t2`.  Among the atoms that are a bare variable
-       with coefficient +-1 and occur in no other atom, pick the innermost
-       (smallest ctx.in_at) and emit `x = -k * rest`, so unification eliminates
-       that variable whatever the equation's orientation -- try_isolate_inner
-       needs the `x + s = y` shape.  UNGUARDED (D2): propeq is pair equality and
-       the rewrite is an equivalence in both runs, secret or not. *)
+       with coefficient +-1 and occur in no other atom, pick one and emit
+       `x = -k * rest`, so unification eliminates that variable whatever the
+       equation's orientation.  It replaced the pattern rule try_isolate_inner
+       (`x + s = y` only; removed 2026-11-09, .claude/archive/
+       old-bvadd-rules-2026-11-09.md).  Why the variable must be solved for at
+       all: try_unify_eq eliminates only a BARE `var = term`, and in an ASSERT
+       the variable to eliminate is the angelic one a consume introduced, not
+       the state's universal one (postprocess cannot invert a term).
+       CHOICE (pick_pref, PLAN-rsa O5): only a variable with NO publicness
+       fact (secLeakT false), the innermost (smallest ctx.in_at) of those; if
+       every candidate is public, the innermost candidate anyway (FALLBACK,
+       2026-11-09, PLAN-bv-arith-solver O6: declining left RsaMontymulOuter's
+       mmq-block entry `n = L4 + R` with the angelic R already public, since
+       mmq_inv states `secLeakvar "R"` first; the removed try_isolate_inner had
+       isolated R there) -- a public candidate is also preferred when its
+       rest is variable-free: `x = constant` is a pin, not an
+       elimination in terms of other variables, and it is pure gain (RsaCcopy's
+       loop exit `5 - c + nl + s = 4 + nl + s`, c public: declined, `c = 1`
+       reached the closer unsolved and cost ~1.5 s per leaf, valid_ccl_loop
+       7.5 s -> 19.2 s; 2026-11-09).
+       An existential has no facts, so the eliminations O5 is for still
+       happen.  Eliminating a PUBLIC variable buys nothing and costs the
+       closer: mmq's `R := T - L4`, `k := T - c` left T unsplit by rv_leaf (it
+       destructs only variables with a secLeak fact) and turned the bounds
+       into wrap-around differences lia cannot close (361 s -> killed at
+       750 s).  Soundness only uses membership (pick_pref_in).
+       UNGUARDED (D2): propeq is pair equality and the rewrite is an
+       equivalence in both runs, secret or not. *)
 Section Iso.
   Context {Σ : LCtx} {n : nat}.
   Local Notation T := (Term Σ (ty.bvec n)).
@@ -4412,6 +4125,23 @@ Section Iso.
     induction l as [|p' l IH]; cbn [pick_min List.In]; [discriminate|].
     destruct (pick_min l) as [q|]; [destruct (Nat.ltb (fst q) (fst p'))|]; intros [= <-]; auto.
   Qed.
+  (* the innermost candidate that the predicate calls non-public OR whose rest
+     is variable-free (`x = constant`: a pin, eliminating x in terms of
+     nothing -- RsaCcopy's loop exit `c = 1` with c public, 2026-11-09); if
+     there is no such candidate, the innermost candidate of all (the
+     all-public fallback); None only if there is no candidate *)
+  Definition pick_pref (pub : T -> bool) (l : list (nat * ((Z * T) * list (Z * T)))) :=
+    match pick_min (List.filter (fun '(_, ((_, a), r)) =>
+      orb (negb (pub a)) (match r with nil => true | cons _ _ => false end)) l) with
+    | Some p => Some p
+    | None => pick_min l
+    end.
+  Lemma pick_pref_in pub l p : pick_pref pub l = Some p -> List.In p l.
+  Proof.
+    unfold pick_pref. destruct (pick_min (List.filter _ l)) as [q|] eqn:Hq.
+    - intros [= <-]. apply pick_min_in, List.filter_In in Hq. tauto.
+    - apply pick_min_in.
+  Qed.
   Lemma lin_cands_in l i k a r : List.In (i, ((k, a), r)) (lin_cands l) ->
     List.In ((k, a), r) (lin_splits l) /\ is_unit k = true.
   Proof.
@@ -4441,22 +4171,22 @@ Section Iso.
     intros E Hw. assert (E0 : v ⊕ kk ⊗ tvZ 0 ≡ v) by (rewrite tvZ_zero; ring).
     rewrite (E ι). specialize (E0 ι). cbn in E0, Hw |- *. rewrite Hw. exact E0.
   Qed.
-  Definition lin_iso (t1 t2 : T) : option (T * T) :=
+  Definition lin_iso (pub : T -> bool) (t1 t2 : T) : option (T * T) :=
     let '(c, ms) := lin_view qfuel (lin_diff t1 t2) in
-    match pick_min (lin_cands (lin_prune ms)) with
+    match pick_pref pub (lin_cands (lin_prune ms)) with
     | Some (_, ((k, a), r)) => Some (a, canon_term (tvZ (-1) ⊗ tvZ k ⊗ lin_eval c r))
     | None => None
     end.
-  Lemma lin_iso_inst t1 t2 a b : lin_iso t1 t2 = Some (a, b) ->
+  Lemma lin_iso_inst pub t1 t2 a b : lin_iso pub t1 t2 = Some (a, b) ->
     forall ι, inst t1 ι = inst t2 ι <-> inst a ι = inst b ι.
   Proof.
     unfold lin_iso.
     pose proof (lin_view_sound qfuel (lin_diff t1 t2)) as Hs.
     destruct (lin_view qfuel (lin_diff t1 t2)) as [c ms].
     pose proof (lin_eval_prune c ms) as Hp.
-    destruct (pick_min (lin_cands (lin_prune ms))) as [[i [[k a'] r]]|] eqn:Hm; [|discriminate].
+    destruct (pick_pref pub (lin_cands (lin_prune ms))) as [[i [[k a'] r]]|] eqn:Hm; [|discriminate].
     intros [= <- <-] ι.
-    apply pick_min_in, lin_cands_in in Hm as [Hsp Hu].
+    apply pick_pref_in, lin_cands_in in Hm as [Hsp Hu].
     pose proof (lin_splits_sound c _ _ _ _ Hsp) as Hsplit.
     pose proof (is_unit_sq _ Hu) as Hkk.
     rewrite lin_diff_equiv in Hs.
@@ -4482,7 +4212,7 @@ End Iso.
     Definition lin_isolate {w : World} {σ} (t1 t2 : STerm σ w) : option (DList w) :=
       match σ return STerm σ w -> STerm σ w -> option (DList w) with
       | ty.bvec n => fun t1 t2 =>
-          match lin_iso t1 t2 with
+          match lin_iso (fun a => secLeakT (w := w) a) t1 t2 with
           | Some (a, b) => Some (dlist_propeq a b)
           | None => None end
       | _ => fun _ _ => None
@@ -4492,22 +4222,9 @@ End Iso.
     Proof.
       unfold lin_isolate. intros Hc.
       destruct σ; cbn in Hc; try discriminate.
-      destruct (lin_iso t1 t2) as [[a b]|] eqn:Hl; try discriminate. injection Hc as <-.
+      destruct (lin_iso _ t1 t2) as [[a b]|] eqn:Hl; try discriminate. injection Hc as <-.
       rewrite instpred_dlist_singleton. rewrite !instpred_formula_propeqₚ.
-      constructor; intros ι Hwco; cbn. symmetry. exact (lin_iso_inst _ _ Hl ι).
-    Qed.
-
-    Definition try_lin_isolate {w : World} {σ} (t1 t2 : STerm σ w) : option (DList w) :=
-      match lin_isolate t1 t2 with
-      | Some d => Some d
-      | None => try_isolate_inner t1 t2
-      end.
-    Lemma try_lin_isolate_spec {w : World} {σ} (t1 t2 : STerm σ w) (d : DList w) :
-      try_lin_isolate t1 t2 = Some d -> instpred d ⊣⊢ instpred (formula_propeq t1 t2).
-    Proof.
-      unfold try_lin_isolate. destruct (lin_isolate t1 t2) as [d'|] eqn:H.
-      - intros [= <-]. now apply lin_isolate_spec in H.
-      - apply try_isolate_inner_spec.
+      constructor; intros ι Hwco; cbn. symmetry. exact (lin_iso_inst _ _ _ Hl ι).
     Qed.
 
     (* ---- soundness of the fetch-bound discharge --------------------------
@@ -4669,7 +4386,7 @@ End Iso.
       instpred (simplify_relop op t1 t2) ⊣⊢ instpred (formula_relop op t1 t2).
     Proof.
       unfold simplify_relop.
-      (* The eq and neq arms now dispatch through try_bvadd_cancel, so their
+      (* The eq and neq arms dispatch through try_lin_cancel, so their
          scrutinee has to be destructed.  Do it by NAME: an Ltac
          `context[match _ with _ => _ end]` pattern does not reliably match a
          match scrutinee, and silently not firing leaves the goal untouched.
@@ -4677,9 +4394,9 @@ End Iso.
          error rather than a silent fallthrough. *)
       destruct op;
       [ destruct (try_lin_cancel bop.eq (peval t1) (peval t2)) as [d|] eqn:Hc;
-        [ apply try_lin_cancel_spec in Hc; rewrite Hc | ]
+        [ apply try_lin_cancel_spec in Hc; rewrite Hc | clear Hc ]
       | destruct (try_lin_cancel bop.neq (peval t1) (peval t2)) as [d|] eqn:Hc;
-        [ apply try_lin_cancel_spec in Hc; rewrite Hc | ]
+        [ apply try_lin_cancel_spec in Hc; rewrite Hc | clear Hc ]
       (* le now dispatches through try_fetch_bound as well -- same shape as the
          eq/neq arms above.  RelOp has 8 constructors (eq neq le lt bvsle
          bvslt bvule bvult): le is 3rd, then three idtacs (lt bvsle bvslt),
@@ -4697,13 +4414,10 @@ End Iso.
       arw;
       rewrite ?simplify_eq_spec ?simplify_relopb_spec ?formula_relop_term' ?peval_sound;
       arw; arw_slow;
-      (* Never reached before the [try_bvadd_cancel]-dispatch was added to
-         this proof: the eq/neq arms' [try_bvadd_cancel] = None branch (the
-         cancellation rule not firing) is left needing
+      (* A decider's None branch is left needing
          [instpred_formula_relop op (peval t1) (peval t2) ⊣⊢
           instpred_formula_relop op t1 t2] -- plain peval soundness for the
-         relop (this file never actually compiled end-to-end before, see
-         `try_bvadd_cancel_spec` above, so this branch was never exercised).
+         relop.
          [peval_sound : peval t ≡ t] is stated PER-VALUATION (it takes an
          explicit ι), so [rewrite peval_sound] cannot reach into the still-
          unapplied [⊣⊢] wrapper -- confirmed in an isolated replica of
@@ -4773,22 +4487,22 @@ End Iso.
                                                 | Some F2' => singleton (formula_or (PathCondition_to_Formula F1') (PathCondition_to_Formula F2'))
                                          end
                                   end
-      (* bvadd cancellation FIRST: a base-relative pointer-compare loop exit
-         emits `formula_propeq (bvadd c1 p) (bvadd c2 p)`, which with
-         c1 <> c2 is impossible but which `simplify_propeq` (syntactic
-         equality + structural decomposition) cannot refute -- leaving one
-         live dead path per trip.  See `try_bvadd_cancel_propeq` above. *)
+      (* DECIDE first (S1 linear difference, S3 intervals): a base-relative
+         pointer-compare loop exit emits `formula_propeq (c1 + p) (c2 + p)`,
+         which with c1 <> c2 is impossible but which `simplify_propeq`
+         (syntactic equality + structural decomposition) cannot refute --
+         leaving one live dead path per trip. *)
       | formula_propeq t1 t2   =>
           let t1 := peval t1 in
           let t2 := peval t2 in
           match try_lin_propeq t1 t2 with
           | Some d => d
           | None =>
-          (* ...then `x + s = y` (also under a shared literal) with x the
-             INNERMOST variable is solved for x, so unification eliminates x
-             and not y: see `try_isolate_inner` above.  BEFORE the weakening
-             below, whose output unify would act on in the same pass. *)
-          match try_lin_isolate t1 t2 with
+          (* ...then S2 solves for one non-public unit variable, so
+             unification eliminates that one: see `lin_isolate` above.  BEFORE
+             the weakening below, whose output unify would act on in the same
+             pass. *)
+          match lin_isolate t1 t2 with
           | Some d => d
           | None =>
               (* ...and if the shared summand is the LITERAL rather than the
@@ -4878,7 +4592,7 @@ End Iso.
           | |- instpred (match ?scrut with | Some _ => _ | None => _ end) ⊣⊢ _ =>
               destruct scrut as [d|] eqn:Hv
           end.
-          * apply try_lin_isolate_spec in Hv; rewrite Hv.
+          * apply lin_isolate_spec in Hv; rewrite Hv.
             constructor; intros ι Hwco; cbn; unfold instpred_formula_propeq.
             now rewrite !peval_sound.
           * match goal with
@@ -5535,14 +5249,136 @@ End Iso.
           now iFrame.
     Qed.
 
+    (* RE-SIMPLIFYING the old path condition after the unifier substitutes
+       (PLAN-arrv Phase D 2026-10-25 for secLeak; every formula kind since
+       PLAN-arrv-auto, 2026-11-13).  `wsubst` rewrites the OLD path condition
+       by plain substitution and never simplifies it, so after `vs := x :: r`
+       the fact `secLeak vs` stays `secLeak (x :: r)`, and after `y1 := []`
+       the fact `x :: r = y1 ++ y2` stays `x :: r = [] ++ y2`.  A later assert
+       arrives simplified (`secLeak r`, `x :: r = y2`), and
+       assumption_formula is syntactic, so it is not found (RsaMontymulOuter
+       valid_mmb's L4 = 0 path).  solver_generic therefore appends, after a
+       non-trivial unification, `simplify_formula` of every old fact the
+       substitution touched (`resimp_touches`: one of the eliminated
+       variables occurs in it); a refuted fact appends `formula_false`, which
+       the solver's next pass turns into an inconsistent branch.  Skipped:
+       a part equal to the plainly substituted fact, and duplicates (old
+       copies of one fact re-simplify to the same parts; without this the
+       copies double on every later substitution).  Each appended formula is
+       implied by the new path condition, so SolverSpec is unchanged.
+       COST (2026-11-13): re-simplifying at the new world w1 consults its wco
+       (rng_table, fetch bounds, secLeakT) and cost LoopI 1.59x, RsaCcopy
+       1.65x, RsaMontymul 2.4x.  So a fact is re-simplified against an EMPTY
+       path condition (`wlctx`): still every formula kind and every
+       structural split (`[] ++ y`, cons, secLeak), but no wco scan; and a
+       part already in `wco w1` is skipped too (Emiel's choice). *)
+    Section Resimp.
+
+      Fixpoint resimp_touches {w0 w1 : World} (ν : Tri w0 w1) : Formula w0 -> bool :=
+        match ν with
+        | tri_id => fun _ => false
+        | @tri_cons _ _ x σ xIn t ν' => fun F =>
+            match occurs_check xIn F with
+            | None => true
+            | Some F' => resimp_touches ν' F'
+            end
+        end.
+
+      Fixpoint resimp_mem {Σ} (F : Formula Σ) (C : PathCondition Σ) : bool :=
+        match C with
+        | [ctx] => false
+        | C ▻ G => orb (formula_eqb G F) (resimp_mem F C)
+        end.
+
+      (* simplified against an EMPTY path condition (wlctx): no wco scans *)
+      Definition resimp1 {Σ} (F : Formula Σ) : PathCondition Σ :=
+        match run (simplify_formula (w := wlctx Σ) F) with
+        | Some D => D
+        | None => [ctx] ▻ formula_false
+        end.
+
+      (* append the parts D to R, skipping G itself, what R holds, and what
+         the new path condition W already holds *)
+      Fixpoint resimp_add {Σ} (W : PathCondition Σ) (G : Formula Σ)
+        (R D : PathCondition Σ) : PathCondition Σ :=
+        match D with
+        | [ctx] => R
+        | D ▻ F => let R' := resimp_add W G R D in
+                   if orb (formula_eqb F G) (orb (resimp_mem F R') (resimp_mem F W))
+                   then R' else R' ▻ F
+        end.
+
+      Fixpoint resimp {w0 w1 : World} (ν : Tri w0 w1) (ζ : Sub w0 w1)
+        (C : PathCondition w0) : PathCondition w1 :=
+        match C with
+        | [ctx] => [ctx]
+        | C ▻ F =>
+            let R := resimp ν ζ C in
+            if resimp_touches ν F
+            then let G := subst F ζ in resimp_add (wco w1) G R (resimp1 G)
+            else R
+        end.
+
+      Definition resimp_tri {w0 w1 : World} (ν : Tri w0 w1) : PathCondition w1 :=
+        match ν with
+        | tri_id => [ctx]
+        | _ => resimp ν (sub_triangular ν) (wco w0)
+        end.
+
+      Lemma resimp_add_prop {Σ} (W : PathCondition Σ) (G : Formula Σ)
+        (R D : PathCondition Σ) (ι : Valuation Σ) :
+        instprop R ι -> instprop D ι -> instprop (resimp_add W G R D) ι.
+      Proof.
+        induction D as [|D IH F]; cbn; [easy|].
+        intros HR [HD HF]. specialize (IH HR HD).
+        destruct (orb _ _); cbn; tauto.
+      Qed.
+
+      Lemma resimp1_sound {Σ} (F : Formula Σ) (ι : Valuation Σ) :
+        instprop F ι -> instprop (resimp1 F) ι.
+      Proof.
+        unfold resimp1.
+        pose proof (instpred_run (simplify_formula (w := wlctx Σ) F)) as Hrun.
+        rewrite (simplify_formula_spec (w := wlctx Σ) ctx.nil F) in Hrun.
+        destruct Hrun as [Hrun]. specialize (Hrun ι I).
+        rewrite !(instpred_prop (w := wlctx Σ)) in Hrun.
+        destruct run as [D|]; cbn in *; intros HF; [now apply Hrun|].
+        apply Hrun in HF. destruct HF.
+      Qed.
+
+      Lemma resimp_sound {w0 w1 : World} (ν : Tri w0 w1) (ζ : Sub w0 w1)
+        (C : PathCondition w0) :
+        instpred (w := w1) (subst C ζ) ⊢ instpred (resimp ν ζ C).
+      Proof.
+        induction C as [|C IH F]; cbn -[resimp_add resimp1].
+        - iIntros "_"; done.
+        - destruct resimp_touches; [|iIntros "[H _]"; by iApply IH].
+          constructor. intros ι Hwco [HC HF].
+          apply instpred_prop.
+          apply resimp_add_prop.
+          + apply instpred_prop. now apply IH.
+          + apply resimp1_sound. now apply (instpred_prop (w := w1)) in HF.
+      Qed.
+
+      Lemma resimp_tri_valid {w0 w1 : World} (ν : Tri w0 w1) :
+        ⊢ instpred (resimp_tri ν).
+      Proof.
+        unfold resimp_tri. destruct ν as [|w' x σ xIn t ν']; [cbn; done|].
+        rewrite -resimp_sound -sub_acc_triangular.
+        constructor. intros ι Hwco _. apply instpred_prop.
+        now apply (ent_acc_sub (acc_triangular (tri_cons x t ν'))).
+      Qed.
+
+    End Resimp.
+
     Definition solver_generic : Solver :=
       fun w0 C0 =>
         match DList.run (simplify_pathcondition C0) with
         | Some C1 =>
             let '(existT w1 (ν, C2)) :=
               unify_pathcondition (assumption_pathcondition (wco w0) C1 ctx.nil) in
-            (* the split of each substituted public variable (ResimpSecLeak) *)
-            Some (existT w1 (ν, ctx.cat C2 (resimp_secLeak_tri ν)))
+            (* the old facts the substitution touched, re-simplified (Resimp) *)
+            Some (existT w1 (ν, ctx.cat C2 (resimp_tri ν)))
         | None => None
         end
     .
@@ -5555,8 +5391,8 @@ End Iso.
       - pose proof (unify_pathcondition_spec (assumption_pathcondition (wco w) C0' ctx.nil)) as Hunify.
         destruct (unify_pathcondition (assumption_pathcondition (wco w) C0' ctx.nil)) as (w1 & ν01 & C1).
         constructor.
-        assert (Hcat : instpred (ctx.cat C1 (resimp_secLeak_tri ν01)) ⊣⊢ instpred C1).
-        { rewrite instpred_cat. pose proof (@resimp_secLeak_tri_valid _ _ ν01) as HE.
+        assert (Hcat : instpred (ctx.cat C1 (resimp_tri ν01)) ⊣⊢ instpred C1).
+        { rewrite instpred_cat. pose proof (@resimp_tri_valid _ _ ν01) as HE.
           iSplit; [iIntros "[$ _]" | iIntros "$"; iApply HE]. }
         rewrite Hcat.
         rewrite <-Hunify.

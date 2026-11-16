@@ -60,9 +60,11 @@ Definition d_post_ang
         ∗ asn.exist "v1" ty_xlenbits (S1 ↦ᵣ term_var "v1")
         ∗ asn.exist "v2" ty_xlenbits (S2 ↦ᵣ term_var "v2") ) )%asn.
 
-Definition dAngRec : @CFGVerifierContract dAngCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") d_instrs 24 10 [] d_inv_ang d_post_ang.
-Definition dAngBlk : BlkAnnot := {| blk_ctx := dAngCtx ; blk_contract := dAngRec |}.
+Definition dAngSpec : SegSpec dAngCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 24) d_instrs 10 [] d_inv_ang d_post_ang.
+
+Definition dAngRec : @CFGVerifierContract dAngCtx := ss_contract dAngSpec.
+Definition dAngBlk : BlkAnnot := ss_blk dAngSpec.
 
 Definition d_ang_annot : list AnnotInstr :=
   [ {| ai_ghost_before := [AnnotCLemma (clem_arrv_take_first 4 (-4) "vx")]
@@ -82,5 +84,5 @@ Definition d_ang_annot : list AnnotInstr :=
    match has two candidates: the left (the done array) needs k <> 0 and
    dies; the right (the sources) leaves only the benign `secLeak false`
    literal that solve_vc cannot reach under the angelic choice. *)
-Lemma valid_d_ang_rec : cfg_vc_loop dAngRec d_ang_annot.
+Lemma valid_d_ang_rec : cfg_vc_loop (selfBlk dAngRec) d_ang_annot.
 Proof. Time solve_mb_vc. Qed.

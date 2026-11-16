@@ -77,9 +77,11 @@ Definition d0_post : Assertion (d0Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
         ∗ asn.exist "v2" ty_xlenbits (T2 ↦ᵣ term_var "v2")
         ∗ asn.exist "v3" ty_xlenbits (T3 ↦ᵣ term_var "v3") ))%asn.
 
-Definition d0Rec : @CFGVerifierContract d0Ctx :=
-  gen_seg_contract (term_var "q") (term_var "q") d0_instrs 20 10 [] d0_inv d0_post.
-Definition d0Blk : BlkAnnot := {| blk_ctx := d0Ctx ; blk_contract := d0Rec |}.
+Definition d0Spec : SegSpec d0Ctx [ctx] :=
+  MkSegSpec "q" (ExitOff 20) d0_instrs 10 [] d0_inv d0_post.
+
+Definition d0Rec : @CFGVerifierContract d0Ctx := ss_contract d0Spec.
+Definition d0Blk : BlkAnnot := ss_blk d0Spec.
 
 Definition d0_annot : list AnnotInstr :=
   [ {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 4 (-4) "vx") ]
@@ -94,5 +96,5 @@ Definition d0_annot : list AnnotInstr :=
   ; AST_AnnotInstr (ITYPE (bv.of_Z 0) T3 T1 RISCV_ADDI)
   ; AST_AnnotInstr (BTYPE (bv.of_Z (-16)) T0 T3 RISCV_BNE) ].
 
-Lemma valid_d0_rec : cfg_vc_loop d0Rec d0_annot.
+Lemma valid_d0_rec : cfg_vc_loop (selfBlk d0Rec) d0_annot.
 Proof. Time solve_mb_vc. Qed.

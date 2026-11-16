@@ -88,7 +88,7 @@ Definition tail_pre : Assertion (tailCtx ▻ "a"∷ty_xlenbits) :=
     ∗ asn.exist "x1" ty_xlenbits
         (asn.chunk_angelic (chunk_user (ptstomem bytes_per_word) [t_off (term_var "x") 4; term_var "x1"]))
     ∗ asn.exist "vx" (clemv_ty 4)
-        (clem_arrv_angelic 4 4 (ln_tx MuladdParamLoopI.lnIN) (t_off (term_var "x") 8)
+        (clem_arrv 4 4 (ln_tx MuladdParamLoopI.lnIN) (t_off (term_var "x") 8)
            (t_cnt (-3) (term_var "b")) (t_mlen_addr (term_var "x") (term_var "b") (-1))
            (term_var "vx"))
     ∗ asn.exist "xu" ty_xlenbits
@@ -122,34 +122,23 @@ Definition tail_post : Assertion (tailCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xl
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
-(* Every array's TAG is read off the LoopN records (PLAN-arrv D16): a loop's
-   done arrays keep their tags through the flip and are the next loop's
-   sources, so the records chain (I's tdm/tdx = K's tm/tx, and so on). *)
+(* Every array's TAG is read off the LoopN records (PLAN-arrv D16).  The
+   loops are suffix-form self-calls (PLAN-arrv-auto P3): each hands back
+   its two arrays under their own tags, and I, K, M read the same two. *)
 Definition lI := MuladdParamLoopI.lnIN.
 Definition lK := MuladdParamLoopK.lnKN.
 Definition lM := MuladdParamLoopM.lnMT.
 
 (* before I: x = x[1] ++ moved ++ x[mlen-1] ++ x[mlen], m = arr ++ m[mlen-1]
-   ++ m[mlen], and I's two done seeds *)
+   ++ m[mlen].  No hand-over between the loops: K and M take the arrays
+   the previous loop handed back as they are. *)
 Definition build_i : list Annot :=
   [ cl (clem_arrv_add_first 4 4 (ln_tx lI))
   ; cl (clem_arrv_add_last 4 4 (ln_tx lI)); cl (clem_arrv_add_last 4 4 (ln_tx lI))
-  ; cl (clem_arrv_add_last 4 4 (ln_tm lI)); cl (clem_arrv_add_last 4 4 (ln_tm lI))
-  ; cl (clem_arrv_empty 4 (-4) (ln_tdm lI)); cl (clem_arrv_empty 4 (-4) (ln_tdx lI)) ].
-(* after loop L, before loop L': drop L's two empty sources, turn L's done
-   arrays around (L''s sources), and seed L''s done arrays *)
-(* The n-only loop posts state BOTH pointers (end - 4c, c = 0), so the old
-   lockstep step (learn where the other pointer ended) is gone. *)
-Definition hand_over (L L' : LoopN) : list Annot :=
-  [ cl (clem_arrv_drop 4 4 (ln_tm L)); cl (clem_arrv_drop 4 4 (ln_tx L))
-  ; cl (clem_arrv_flip 4 (-4) (ln_tdm L)); cl (clem_arrv_flip 4 (-4) (ln_tdx L))
-  ; cl (clem_arrv_empty 4 (-4) (ln_tdm L')); cl (clem_arrv_empty 4 (-4) (ln_tdx L')) ].
+  ; cl (clem_arrv_add_last 4 4 (ln_tm lI)); cl (clem_arrv_add_last 4 4 (ln_tm lI)) ].
 
 (* local indices: program index - 123 *)
-Definition tail_before (i : nat) : list Annot :=
-  if Nat.eqb i 96 then hand_over lI lK          (* 219 *)
-  else if Nat.eqb i 127 then hand_over lK lM    (* 250 *)
-  else nil.
+Definition tail_before (i : nat) : list Annot := nil.
 Definition tail_after (i : nat) : list Annot :=
   if Nat.eqb i 66 then build_i else nil.                                    (* 189 *)
 Definition tail_block (i : nat) : option BlkAnnot :=
@@ -170,7 +159,8 @@ Definition tail_annot : list AnnotInstr :=
                ; ai_block := tail_block i |})
     (List.combine (List.seq 0 (length tail_instrs)) tail_instrs).
 
-Definition tailRec : @CFGVerifierContract tailCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") tail_instrs 636 250 tail_regs
-    tail_pre tail_post.
-Definition tailBlk : BlkAnnot := {| blk_ctx := tailCtx ; blk_contract := tailRec |}.
+Definition tailSpec : SegSpec tailCtx [ctx] :=
+  MkSegSpec "q" (ExitOff 636) tail_instrs 250 tail_regs tail_pre tail_post.
+
+Definition tailRec : @CFGVerifierContract tailCtx := ss_contract tailSpec.
+Definition tailBlk : BlkAnnot := ss_blk tailSpec.

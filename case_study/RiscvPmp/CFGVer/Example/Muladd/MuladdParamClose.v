@@ -47,18 +47,26 @@ Proof.
   etransitivity; [exact (bv.unsigned_app b _)|]. destruct (bv.msb b); cbn; lia.
 Qed.
 
+(* `a & c` for ANY literal ones-mask c = 2^n - 1, n read off c (the side
+   condition rejects a mask that is not all ones).  Added 2026-11-05 for an
+   UNROLLED loop's congruence fact `(c - R) & (k-1) = 0` (MuladdParamLoopN.
+   unroll_cong); kept AFTER the 30/31 cases below so that every proof that
+   closed before takes exactly the same rewrites.  NB `context [ bv…` needs
+   the space: `[bv` lexes as the `[bv 0x…]` literal notation. *)
+Ltac rw_land_ones :=
+  match goal with
+  | |- context [ bv.unsigned (bv.land ?a ?c) ] =>
+      let n := eval vm_compute in (N.log2 (N.succ (bv.bin c))) in
+      rewrite (unsigned_land_ones a c n); [|vm_compute; reflexivity]
+  end.
+
 Ltac bv_lin_rw :=
   repeat first
     [ rewrite bv.unsigned_add | rewrite bv.unsigned_mul | rewrite unsigned_shiftl_c | rewrite unsigned_shiftr_c
     | rewrite (unsigned_land_ones _ _ 30); [|reflexivity]
     | rewrite (unsigned_land_ones _ _ 31); [|reflexivity]
+    | rw_land_ones
     | rewrite sext_id32 ].
-Ltac bv_lin_rw_in H :=
-  repeat first
-    [ rewrite bv.unsigned_add in H | rewrite bv.unsigned_mul in H | rewrite unsigned_shiftl_c in H | rewrite unsigned_shiftr_c in H
-    | rewrite (unsigned_land_ones _ _ 30) in H; [|reflexivity]
-    | rewrite (unsigned_land_ones _ _ 31) in H; [|reflexivity]
-    | rewrite sext_id32 in H ].
 
 Ltac bv_consts :=
   repeat match goal with
@@ -128,14 +136,42 @@ Ltac bv_lin :=
       let H' := fresh "Hne" in
       pose proof (fun E => H (bv.unsigned_inj a b E)) as H'; clear H; revert H'
   end; intros;
-  bv_lin_rw;
-  repeat match goal with H : _ |- _ => progress (bv_lin_rw_in H) end;
+  (* ONE rewrite pass: revert every hypothesis the rewrites can touch,
+     normalise the goal, reintroduce. A per-hypothesis loop (the former
+     `bv_lin_rw_in H`, deleted 2026-11-14) restarts after each hit,
+     quadratic in the context: valid_mmq_loop's 29 leaves
+     made 231k rewrite calls (closer 337 s -> 186 s, 2026-11-13) *)
+  repeat match goal with H : context [bv.unsigned _] |- _ => revert H end;
+  bv_lin_rw; intros;
   unfold bv.truncz, bv.ult, bv.ule in *;
   repeat match goal with x : bv _ |- _ =>
     lazymatch goal with _ : (0 <= bv.unsigned x < _)%Z |- _ => fail
                       | _ => pose proof (bv.unsigned_bounds x) end end;
   unfold bv.unsigned in *; cbn [bv.bin] in *; bv_consts; cbn [Z.of_N] in *;
   Z.to_euclidean_division_equations; lia.
+
+(* The three facts an unrolled loop (k = 4, remainder R, count c to go)
+   needs from its congruence `(c - R) & 3 = 0` -- regression tests for
+   rw_land_ones (each FAILS without it): the congruence survives a trip,
+   a trip has k elements to read, and at the exit exactly R are left. *)
+Example bv_lin_cong_trip (c R : bv 32) :
+  bv.land (bv.add c (bv.mul (bv.of_N 0xffffffff) R)) (bv.of_N 3) = bv.zero ->
+  bv.land (bv.add (bv.add c (bv.of_N 0xfffffffc)) (bv.mul (bv.of_N 0xffffffff) R))
+    (bv.of_N 3) = bv.zero.
+Proof. intros. bv_lin. Qed.
+Example bv_lin_cong_room (c R : bv 32) :
+  bv.ult R (bv.of_N 4) -> bv.ult c (bv.of_N 0x40000000) -> bv.ult R c ->
+  bv.land (bv.add c (bv.mul (bv.of_N 0xffffffff) R)) (bv.of_N 3) = bv.zero ->
+  bv.add c (bv.of_N 0xfffffffd) <> bv.zero.
+Proof. intros. bv_lin. Qed.
+Example bv_lin_cong_exit (c R L4 : bv 32) :
+  bv.ult R (bv.of_N 4) -> bv.ult c (bv.of_N 0x40000000) ->
+  bv.ult L4 (bv.of_N 0x40000000) -> bv.ult R c ->
+  bv.land (bv.add c (bv.mul (bv.of_N 0xffffffff) R)) (bv.of_N 3) = bv.zero ->
+  bv.ule c (bv.add L4 R) ->
+  bv.ule L4 (bv.add (bv.add L4 R) (bv.mul (bv.of_N 0xffffffff) (bv.add c (bv.of_N 0xfffffffc)))) ->
+  bv.add c (bv.of_N 0xfffffffc) = R.
+Proof. intros. bv_lin. Qed.
 
 (* A pair equation whose two sides are each public needs only its LEFT
    components: f_equal / RV_ext would prove the same bv equation twice *)
@@ -276,4 +312,7 @@ Ltac solve_mb_vc :=
      `cbn in *` otherwise redoes them at every leaf (~5 s each on the
      parametric muladd tail: 49.5 -> 21 s once; 2026-10-01) *)
   cbn -[Erasure.inst_symprop] in * |- ;
+  (* the goal's erasure layer, normalised ONCE (Contracts.erasure_norm:
+     montymul mmq goal 7, eexists 45 s -> 0.27 s) *)
+  erasure_norm; cbn -[Erasure.inst_symprop ty.SyncVal];
   mb_search.

@@ -37,8 +37,8 @@ Definition l2_instrs : list AST :=
 
 Definition l2_state {Σ} (cnt eK eN : Term Σ ty_xlenbits)
     (rK rN : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 "dK" (bk eK cnt 0) cnt eK rK
-    ∗ clem_arrv_angelic 1 1 "vN" (bk eN cnt 0) cnt eN rN
+  ( clem_arrv 1 1 "dK" (bk eK cnt 0) cnt eK rK
+    ∗ clem_arrv 1 1 "vN" (bk eN cnt 0) cnt eN rN
     ∗ A0 ↦ᵣ bk eK cnt 0
     ∗ A1 ↦ᵣ bk eN cnt 0
     ∗ A4 ↦ᵣ eN )%asn.
@@ -69,9 +69,11 @@ Definition l2_post : Assertion (l2Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
         ∗ asn.formula (formula_propeq (term_var "r") (term_val ty_xlenbits bv.zero))
         ∗ l2_scratch ))))%asn.
 
-Definition l2Rec : @CFGVerifierContract l2Ctx :=
-  gen_seg_contract (term_var "q") (term_var "q") l2_instrs 52 30 [] l2_inv l2_post.
-Definition l2Blk : BlkAnnot := {| blk_ctx := l2Ctx ; blk_contract := l2Rec |}.
+Definition l2Spec : SegSpec l2Ctx [ctx] :=
+  MkSegSpec "q" (ExitOff 52) l2_instrs 30 [] l2_inv l2_post.
+
+Definition l2Rec : @CFGVerifierContract l2Ctx := ss_contract l2Spec.
+Definition l2Blk : BlkAnnot := ss_blk l2Spec.
 
 Definition l2_annot : list AnnotInstr :=
   match l2_instrs with
@@ -86,5 +88,5 @@ Definition l2_annot : list AnnotInstr :=
   | _ => nil
   end.
 
-Lemma valid_l2 : cfg_vc_loop l2Rec l2_annot.
+Lemma valid_l2 : cfg_vc_loop (selfBlk l2Rec) l2_annot.
 Proof. Time solve_mb_vc. Qed.

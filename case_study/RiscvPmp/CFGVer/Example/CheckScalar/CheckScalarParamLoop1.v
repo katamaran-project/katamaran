@@ -38,8 +38,8 @@ Definition l1_instrs : list AST :=
 (* `cnt` bytes still to go (holding rK), `done` read (holding dK) *)
 Definition l1_state {Σ} (cnt done e kE : Term Σ ty_xlenbits)
     (rK dK : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 "vK" (bk e cnt 0) cnt e rK
-    ∗ clem_arrv_angelic 1 (-1) "dK" (bk e cnt (-1)) done kE dK
+  ( clem_arrv 1 1 "vK" (bk e cnt 0) cnt e rK
+    ∗ clem_arrv 1 (-1) "dK" (bk e cnt (-1)) done kE dK
     ∗ A5 ↦ᵣ bk e cnt 0
     ∗ A4 ↦ᵣ e )%asn.
 
@@ -78,9 +78,11 @@ Definition l1_post : Assertion (l1Ctx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbi
         ∗ asn.formula (formula_propeq (term_var "c") (term_val ty_xlenbits bv.zero))
         ∗ l1_scratch ))))%asn.
 
-Definition l1Rec : @CFGVerifierContract l1Ctx :=
-  gen_seg_contract (term_var "q") (term_var "q") l1_instrs 16 12 [] l1_inv l1_post.
-Definition l1Blk : BlkAnnot := {| blk_ctx := l1Ctx ; blk_contract := l1Rec |}.
+Definition l1Spec : SegSpec l1Ctx [ctx] :=
+  MkSegSpec "q" (ExitOff 16) l1_instrs 12 [] l1_inv l1_post.
+
+Definition l1Rec : @CFGVerifierContract l1Ctx := ss_contract l1Spec.
+Definition l1Blk : BlkAnnot := ss_blk l1Spec.
 
 Definition l1_annot : list AnnotInstr :=
   [ {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 "vK") ]
@@ -91,5 +93,5 @@ Definition l1_annot : list AnnotInstr :=
   ; AST_AnnotInstr (RTYPE A6 A2 A2 RISCV_OR)
   ; AST_AnnotInstr (BTYPE (bv.of_Z (-12)) A4 A5 RISCV_BNE) ].
 
-Lemma valid_l1 : cfg_vc_loop l1Rec l1_annot.
+Lemma valid_l1 : cfg_vc_loop (selfBlk l1Rec) l1_annot.
 Proof. Time solve_mb_vc. Qed.

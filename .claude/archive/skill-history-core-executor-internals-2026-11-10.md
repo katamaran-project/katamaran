@@ -1,3 +1,8 @@
+# core-executor-internals SKILL.md before the 2026-11-10 split (verbatim)
+
+Split into core-solver (Solver.v) and core-monads (Monads.v, SymbolicExecutor.v, Refinement/Monads.v). The DON'T lines in those skills cite the headings below.
+
+````markdown
 ---
 name: core-executor-internals
 description: >
@@ -357,31 +362,65 @@ cascade of undefined `InstPred`/`Equiv` evars. Pass it explicitly,
 `uip`/`dependent elimination` are not there either, so use
 `Eqdep_dec.UIP_refl_nat` in the probe and keep the file's own forms in the port.
 
-### Added 2026-10-22: ISOLATE THE INNERMOST VARIABLE (`try_isolate_inner`)
+### Linear bitvector arithmetic: S1 / S2 / S3 (PLAN-bv-arith-solver, 2026-11)
 
-`try_unify_eq` solves only a BARE `var = term`, so on `x + s = y` it can only
-eliminate y. In an ASSERT that is the wrong variable when x is an angelic one
-a consume introduced (a contract's/block's logic variables are bound AFTER
-the state they are matched against) and y a universally bound variable of
-that state: `assert_vareq y (x + s)` survives `cfg_postprocess` undischarged
-(postprocess would have to invert the term), while `assert_vareq x …` is a
-witness. Rule (`formula_propeq` arm): `x + s = y`, also under a shared
-literal `c + l = c + r`, x and y variables, x INNERMOST (smaller
-`ctx.in_at`), `secLeakT s` ⟶ `x = y + (−1)·s`. A completeness rule (both
-orientations state the same equation). The `secLeakT` guard is load-bearing:
-RelVal lifting never normalises `NonSyncVal v v` to `SyncVal v`, so
-`x + s = y ⇔ x = y − s` is FALSE for a secret s (`relval_isolate`). Two
-lessons, each measured by a rule that compiled green and did nothing:
+The solver's bvec arithmetic is three rules over ONE linear view,
+`lin_diff t1 t2 := canon_term (t1 + (−1)·t2)` (peval's own canonical form,
+no second normal form; `Example/SolverLin.v` holds the self-tests, positive
+and negative). Dispatch:
+
+| formula | order |
+|---|---|
+| `formula_relop` eq/neq (`simplify_relop`) | `try_lin_cancel` = `lin_decide` (S1), then `rng_decide` (S3); None → `simplify_eq` / `simplify_relopb` |
+| `formula_propeq` (`simplify_formula`) | `try_lin_propeq` (S1, then S3), then `lin_isolate` (S2), then `try_bvadd_cancel_val_propeq`, then `simplify_propeq` |
+| relop le | `try_fetch_bound` (unchanged) |
+
+- **S1 `lin_decide`**: `lin_diff` a constant ⇒ decide (0: eq holds / neq
+  refuted; nonzero: the opposite). Decides `q = 0x180 + q`, `x + 4 <> x`,
+  `c1 + p = c2 + p` for ANY shared term, secret or not.
+- **S3 `rng_decide`**: unsigned interval of `lin_diff` from `wco` relops
+  against constants; refutes/discharges when the interval excludes 0
+  (`4·M <> 0` from `1 ≤ M ≤ 2048`). Decides only, never rewrites (D1).
+- **S2 `lin_isolate`**: among bare variables with coefficient ±1 occurring in
+  no other atom, `pick_pref` chooses one and emits `x = ∓(rest)`, so
+  `try_unify_eq` (which eliminates only a BARE `var = term`) can act whatever
+  the orientation. Why at all: in an ASSERT the variable to eliminate is the
+  ANGELIC one a consume introduced (a contract's/block's logic variables are
+  bound AFTER the state they are matched against), not the state's universal
+  one; `assert_vareq y (x + s)` survives `cfg_postprocess` (postprocess would
+  have to invert the term), `assert_vareq x …` is a witness. **`pick_pref`
+  (PLAN-rsa O5)**: the innermost variable with NO `secLeakT` fact, or a
+  public one whose rest is a constant (`c = 1` is a pin, pure gain); if every
+  candidate is public, the innermost anyway (FALLBACK, O6: declining left a
+  block entry's `n = L4 + ?R` unsolved when the contract states
+  `secLeakvar "R"` before the equation that pins the angelic R --
+  RsaMontymulOuter's mmq entry). Eliminating a public variable can cost the
+  closer: `rv_leaf` destructs only variables with a secLeak fact, so
+  `k := T − c` left T unsplit and the bounds became wrap-around differences
+  (mmq 361 s → killed at 750 s). So a CONTRACT states a pure equation BEFORE
+  the `secLeakvar` of the variable it should eliminate (`mmq_inv`:
+  `mm_bounds` after `secLeakvar c, k`; `T = L4 + R` before `secLeakvar R` --
+  with R public first the fallback eliminated k, mmq 271 s → 359 s; reordered
+  298 s).
+  UNGUARDED: propeq is pair equality, the rewrite is an equivalence in both
+  runs.
+
+These REPLACED (removed 2026-11-09, verbatim in
+`.claude/archive/old-bvadd-rules-2026-11-09.md`) the pattern rules
+`try_bvadd_cancel` (relop eq/neq, `c1 + p` vs `c2 + p`, guarded by
+`secLeakT p`), `try_bvadd_cancel_propeq`, and `try_isolate_inner` (`x + s = y`
+⟶ `x = y + (−1)·s`, innermost x, guarded by `secLeakT s`; it isolated the innermost
+variable whatever its publicness). Two lessons from the old isolation
+rule still bind S2 and any successor, each measured by a rule that compiled
+green and did nothing:
 - **It must run BEFORE `try_bvadd_cancel_val_propeq`, not on its output.**
   `solver_generic` simplifies and UNIFIES in the same pass, so the weakened
   equation reaches `try_unify_eq` before any later simplify pass could
   rewrite it.
 - **Emit peval's normal form.** `bvsub` survives peval AND the closers
   (`bv_lin` has no case for it) as a residual; `y + (−1)·s` folds
-  (`xa + (−1)·(−4·m)` is `xa + 4·m`). `bv_mul_m1` proves `(−1)·c = −c` via the
-  stdlib almost-ring lemmas (`Ring_theory.Rth_ARth`/`ARopp_mul_l`) — `bv`
-  has no `ring` declared at a generic width.
-Diagnosis recipe that found it in seconds: rebuild the world + heap in a
+  (`xa + (−1)·(−4·m)` is `xa + 4·m`).
+Diagnosis recipe that found the need for isolation in seconds: rebuild the world + heap in a
 `Prelude` preamble and `Eval vm_compute` `SPureSpec.consume_chunk_angelic`
 and `cfg_postprocess` on hand-built `SymProp`s (`demonicv`/`angelicv`/
 `@SymProp.assert_vareq Σ x σ _ t amsg.empty k`).
@@ -423,17 +462,17 @@ variable term and `exact` it per branch.
 
 ## Adding a NEW solver rule — the recipe
 
-Four rules exist to copy from: `try_bvadd_cancel` (relop eq/neq, guarded),
-`try_bvadd_cancel_propeq` (propeq, unguarded), `try_bvadd_cancel_val_propeq`
-(propeq, unguarded, WEAKENS rather than decides), `try_fetch_bound` (relop le,
-discharges against `wco`). Ordered by what costs time if you get it wrong.
+Rules to copy from: `try_lin_cancel` (relop eq/neq: S1 then S3, decides),
+`try_lin_propeq` / `lin_isolate` (propeq: decide, then solve for a variable;
+section above), `try_bvadd_cancel_val_propeq` (propeq, unguarded, WEAKENS
+rather than decides), `try_fetch_bound` (relop le, discharges against `wco`).
+Ordered by what costs time if you get it wrong.
 
-**`try_bvadd_cancel_val_propeq` is the DUAL of `bvadd_cancel_pair`, and the
-distinction is the point.** `bvadd_cancel_pair` recognises a shared TERM
-summand with differing LITERALS (`c1 + p` vs `c2 + p`) and DECIDES via
-`bop.eval_relop_val`. The mirror — a shared LITERAL with differing TERMS
-(`c + x` vs `c + y`, via `bvadd_split_val`, which matches EITHER argument
-order) — cannot be decided, but weakening it to `x = y` is what lets
+**`try_bvadd_cancel_val_propeq` weakens what S1 cannot decide.** A shared
+TERM with differing literals (`c1 + p` vs `c2 + p`) is decided by S1. The
+mirror — a shared LITERAL with differing TERMS (`c + x` vs `c + y`, via
+`bvadd_split_val`, which matches EITHER argument order) — cannot be
+decided, but weakening it to `x = y` is what lets
 `unify_pathcondition` act: it substitutes a VARIABLE equation, and no such
 substitution exists for a `bvadd` of one. Guarded by `Term_eqb s1 s2` so that
 syntactically-equal stripped terms fall through to `simplify_propeq`, which
@@ -463,7 +502,7 @@ discipline the upstream arms were built with. Every upstream arm of
 `simplify_formula` pevals (`formula_user` → `pevals ts`, `formula_bool` →
 `simplify_bool (peval t)`, `formula_relop` → `simplify_relop`, which pevals in
 **all** its arms including the fall-throughs). The two local ones did not:
-`propeq` pevaled only for the two `try_bvadd_cancel*` rules and then fell
+`propeq` pevaled only for the two `try_bvadd_cancel*` rules (since removed) and then fell
 through to `simplify_propeq` on RAW terms; `secLeak` passed the raw term
 straight down. Both now peval, each with a three-line spec bridge
 (`constructor; intros ι Hwco; cbn; unfold instpred_formula_*;
@@ -514,7 +553,7 @@ not two.
 **3. Hook at a `{w : World}` level.** You need `wco`, and the `{Σ}`-generic
 helpers (`peval_formula_le'`, `simplify_le`) cannot see it. `simplify_relop` is
 World-indexed: add your dispatch to its arm for your relop, mirroring how
-`eq`/`neq` dispatch through `try_bvadd_cancel`, with `None` falling through to
+`eq`/`neq` dispatch through `try_lin_cancel`, with `None` falling through to
 the pre-existing behaviour. Then extend `simplify_relop_spec`'s `destruct op`
 (it has one branch per RelOp constructor — `eq neq le lt bvsle bvslt bvule
 bvult`, so miscounting the `idtac`s is a loud error, not a silent fallthrough).
@@ -551,15 +590,16 @@ needs `instpred_dlist_empty`'s `fromBientails` (idiom at `Solver.v` ~2232).
 (`Worlds.v:790`) bridges them; there is no need for any Iris reasoning.
 `instprop_formula`'s relop case is
 `match bop.eval_relop_relprop op (inst t1 ι) (inst t2 ι) with SyncVal p => p | _ => False end`.
-Working structure: inversion lemmas for each recognizer (`funelim`, cf.
-`bvadd_cancel_pair_spec`) → per-formula soundness → induction over the
+Working structure: inversion lemmas for each recognizer (`funelim`; the
+removed `bvadd_cancel_pair_spec` in the 2026-11-09 archive) → per-formula soundness → induction over the
 `PathCondition` → one lift.
 
 **9. Decide the publicness guard deliberately.** `formula_relop` has the
 `NonSyncVal ⇒ False` wall (`secret-data-walls`), so a rule that must *hold* for
-a secret operand needs `secLeakT` — that is why `try_bvadd_cancel` has one.
+a secret operand needs `secLeakT` — that is why the removed `try_bvadd_cancel`
+had one (S1 needs none: a constant `lin_diff` decides the pair in both runs).
 Two ways to legitimately not need it: `formula_propeq` has no wall at all
-(`try_bvadd_cancel_propeq`), and if you *derive from a hypothesis that mentions
+(`try_lin_propeq`, `lin_isolate`), and if you *derive from a hypothesis that mentions
 the operand under the same wall*, the secret case is vacuous because the
 hypothesis is itself `False` (`try_fetch_bound`). Check which case you are in
 rather than copying a guard.
@@ -653,3 +693,4 @@ symbolic register values each iteration). Any core change here still
 carries the refinement burden: the matching `refine_*` lemmas must be
 re-proved and every case study recompiled. Tracked in `TODO.md`'s
 `GHASH::key_schedule` section.
+````

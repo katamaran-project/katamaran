@@ -12,20 +12,40 @@
       }
     }
   },
-  "_skillOverridesNote": "Two-tier skill routing, 2026-07-28. These are tier-2 children of `rocq-implementation`: `name-only` lists them WITHOUT their description, so they no longer compete for the initial routing decision, but stay invokable by name from the parent's routing table. Added after a session made ZERO Skill calls because ~10 overlapping symptom-keyword descriptions all competed and none won. If you re-enable one, remove it from rocq-implementation's tier-2 table too, or the table will lie. Tier-1 peers deliberately NOT listed here: cfgver, cfgver-new-example, cfgver-solve-vc, secret-data-walls, gmap-pitfalls, rocq-timeout-triage, rocq-compile-oom.",
-  "_postToolUseNote": "rocq-error-injector.sh is INJECTION, not a gate: the pitfalls skills are symptom-keyed and the symptom is a deterministic string in tool output, so naming the right skill needs no cooperation from the assistant. Added 2026-08-17 after an advisory nudge hook was read and still ignored. It never blocks and stays silent unless a pattern matches.",
+  "_skillOverridesNote": "Two-tier skill routing, 2026-07-28. These are tier-2 children of `rocq-implementation`: `name-only` lists them WITHOUT their description, so they no longer compete for the initial routing decision, but stay invokable by name from the parent's routing table. Added after a session made ZERO Skill calls because ~10 overlapping symptom-keyword descriptions all competed and none won. If you re-enable one, remove it from rocq-implementation's tier-2 table too, or the table will lie. Tier-1 peers deliberately NOT listed here: cfgver, cfgver-new-example, cfgver-solve-vc, secret-data-walls, gmap-pitfalls, rocq-timeout-triage. Also name-only but NOT tier-2: rocq-compile-oom and cfgver-scaling-diagnostics (reached from rocq-timeout-triage), and the CFGVer topic skills cfgver-loop-vc, cfgver-ghosts, cfgver-arrays (content-gated in skill-path-guard.sh). core-solver and core-monads are tier-2 AND path-gated.",
+  "_postToolUseNote": "rocq-error-injector.sh is INJECTION, not a gate: the pitfalls skills are symptom-keyed and the symptom is a deterministic string in tool output, so naming the right skill needs no cooperation from the assistant. Added 2026-08-17 after an advisory nudge hook was read and still ignored. It never blocks and stays silent unless a pattern matches. fresh-session-nudge.sh (2026-11-11) injects the name-only fresh-session skill after a PLAN phase commit, via JSON additionalContext (plain PostToolUse stdout does not reach the model).",
   "skillOverrides": {
     "bv-pitfalls": "name-only",
     "rocq-pitfalls": "name-only",
     "iris-proofmode": "name-only",
     "pred-modalities": "name-only",
-    "core-executor-internals": "name-only",
+    "core-solver": "name-only",
+    "core-monads": "name-only",
+    "cfgver-loop-vc": "name-only",
+    "cfgver-ghosts": "name-only",
+    "cfgver-arrays": "name-only",
     "relval-model": "name-only",
     "relval-rewrite-over-secrets": "name-only",
     "cfgver-rsolve": "name-only",
     "cfgver-wp2": "name-only",
     "cfgver-gen-contract-internals": "name-only",
-    "cfgver-endtoend-internals": "name-only"
+    "cfgver-endtoend-internals": "name-only",
+    "skill-routing-maintenance": "name-only",
+    "skill-usage-audit": "name-only",
+    "rocq-compile-oom": "name-only",
+    "cfgver-scaling-diagnostics": "name-only",
+    "dataviz": "name-only",
+    "claude-api": "name-only",
+    "code-review": "name-only",
+    "artifact-capabilities": "name-only",
+    "artifact-design": "name-only",
+    "artifact-diagramming": "name-only",
+    "schedule": "name-only",
+    "run": "name-only",
+    "plugin-authoring": "name-only",
+    "workflow-authoring": "name-only",
+    "fewer-permission-prompts": "name-only",
+    "fresh-session": "name-only"
   },
   "hooks": {
     "PreToolUse": [
@@ -127,38 +147,16 @@
         ]
       },
       {
-        "matcher": "*",
+        "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/context-telemetry.sh",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/idle-resume-guard.sh",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/handoff-announce.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/fresh-session-nudge.sh",
             "timeout": 10
           }
         ]
       }
     ]
   },
-  "compactionPrompt": "This is a Katamaran/Rocq formal verification session. Compact to preserve:\n\n1. ROCQ-MCP STATE: Any active state IDs from rocq_start (file + theorem + state_id). These cannot be recovered \u2014 if lost, the session must be restarted.\n\n2. COMPILE STATUS: For each .v file touched this session, record the last compile outcome: file path, mode used (vos/full), and whether it succeeded or what the first error was. Drop verbose coqc output \u2014 just keep the status line and error message.\n\n3. CURRENT PROOF: The lemma name being proved, the last goal state shown by rocq_check, and which tactics have been tried (succeeded or ruled out). Drop superseded rocq_check calls \u2014 only keep the most recent goal.\n\n4. KEY DECISIONS: Any proof approach confirmed working (e.g. 'use swap_endToEnd as analogue') or ruled out (e.g. 'instrs_endToEnd is BlockVer only'). One sentence per decision.\n\n5. OPEN ERRORS: Any error message that is the current debugging target. Full text.\n\nDROP: Full text of successful compile output; file reads of definitions documented in CLAUDE.md or the cfgver-* skills; intermediate exploration reads whose conclusions are already captured; assistant narration that restates tool results."
+  "compactionPrompt": "This is a Katamaran/Rocq formal verification session. Compact to preserve:\n\n1. ROCQ-MCP STATE: Any active state IDs from rocq_start (file + theorem + state_id). These cannot be recovered — if lost, the session must be restarted.\n\n2. COMPILE STATUS: For each .v file touched this session, record the last compile outcome: file path, mode used (vos/full), and whether it succeeded or what the first error was. Drop verbose coqc output — just keep the status line and error message.\n\n3. CURRENT PROOF: The lemma name being proved, the last goal state shown by rocq_check, and which tactics have been tried (succeeded or ruled out). Drop superseded rocq_check calls — only keep the most recent goal.\n\n4. KEY DECISIONS: Any proof approach confirmed working (e.g. 'use swap_endToEnd as analogue') or ruled out (e.g. 'instrs_endToEnd is BlockVer only'). One sentence per decision.\n\n5. OPEN ERRORS: Any error message that is the current debugging target. Full text.\n\n6. PLAN STATE: the plan file being executed, its current phase/step, the last green-build or milestone commit hash, and any open question for Emiel. The plan file is the durable record; keep enough to find the place in it.\n\nDROP: Full text of successful compile output; file reads of definitions documented in CLAUDE.md or the cfgver-* skills; intermediate exploration reads whose conclusions are already captured; assistant narration that restates tool results."
 }

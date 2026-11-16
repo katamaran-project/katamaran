@@ -71,6 +71,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Spec
      RiscvPmp.CFGVer.SpecIris
      RiscvPmp.CFGVer.Verifier
+     RiscvPmp.CFGVer.TablesRel
      RiscvPmp.IrisModel
      RiscvPmp.IrisModelBinary
      RiscvPmp.IrisInstance
@@ -273,15 +274,62 @@ Section CFGVerificationDerived.
     (* returned as is: nothing here needs it to be SyncVal, because the       *)
     (* resumed executor's own RVToOption probe is where that is decided.      *)
     (* ===================================================================== *)
-    Definition cexec_block (b : BlkAnnot) (v : bv xlenbits) :
-      CHeapSpec (RelVal ty_xlenbits) :=
-      ι <- lift_purespec (CPureSpec.angelic_ctx (blk_ctx b)) ;;
+    (* AT GIVEN FIXED PARAMETERS (PLAN-arrv-auto D1/D5, R2 "pinned
+       mirror"): mirrors Verifier.sexec_block_at -- only the ENTRY
+       parameters are angelic, the fixed ones are `fx`.  A loop's self-call
+       (cexec_cfg_addr's self arm) supplies the caller's own fixed
+       parameters, read off the run's valuation (cself_of). *)
+    Definition cexec_block_at (b : BlkAnnot) (fx : Valuation (blk_fixed b))
+        (v : bv xlenbits) : CHeapSpec (RelVal ty_xlenbits) :=
+      ent <- lift_purespec (CPureSpec.angelic_ctx (blk_entry b)) ;;
+      let ι := env.cat fx ent in
       _ <- consume (extend_to_minimal_pre (cfg_precondition (blk_contract b))) ι.["a"∷ty_xlenbits ↦ ty.SyncVal v] ;;
       let ex := inst (T := fun Σ => Term Σ ty_xlenbits)
                   (cfg_exit (blk_contract b)) ι in
       _ <- produce (cfg_postcondition (blk_contract b))
              ι.["a"∷ty_xlenbits ↦ ty.SyncVal v].["an"∷ty_xlenbits ↦ ex] ;;
       pure ex.
+
+    (* An ordinary firing: every parameter angelic, the fixed ones first,
+       mirroring Verifier.sexec_block. *)
+    Definition cexec_block (b : BlkAnnot) (v : bv xlenbits) :
+      CHeapSpec (RelVal ty_xlenbits) :=
+      fx <- lift_purespec (CPureSpec.angelic_ctx (blk_fixed b)) ;;
+      cexec_block_at b fx v.
+
+    (* THE CONCRETE SELF-CALL (R2): the loop's block with its fixed
+       parameters already instantiated.  The symbolic side's
+       `SelfCall Σ0` carries them as terms over the run's context; the
+       concrete side reads them off the run's valuation `ι0`, which is what
+       rexec_cfg_addr relates to `trans`. *)
+    Definition CSelf : Type := option {b : BlkAnnot & Valuation (blk_fixed b)}.
+
+    Definition cself_of {Σ0 : LCtx} (self : option (SelfCall Σ0))
+        (ι0 : Valuation Σ0) : CSelf :=
+      option_map (fun sc => existT (sc_blk sc) (inst (sc_fix sc) ι0)) self.
+
+    (* THE CONCRETE AUTO GHOSTS (PLAN-arrv-auto D6a, Emiel "Angelic ghost
+       list").  The symbolic auto_open / auto_close only CHOOSE ghosts from a
+       scan of the symbolic heap; the concrete side has no such heap, so it
+       chooses the ghost list ANGELICALLY.  The refinement (rauto_open,
+       rauto_close) instantiates `gs` with the symbolic choice, which is a
+       closed `list Annot` (a CLem carries only nat/Z/string/RegIdx).  A local `∃`,
+       not CHeapSpec.angelic: that ranges over RelVal only. *)
+    Definition cauto_ghosts : CHeapSpec unit :=
+      fun Φ h => exists gs, cexec_ghosts gs Φ h.
+
+    (* sexec_before's mirror, as ONE action, so that rexFS keeps its four
+       box layers (drop, before, instruction, after). *)
+    Definition cexec_before (ai : AnnotInstr) : CHeapSpec unit :=
+      _ <- cexec_ghosts (ai_ghost_before ai) ;; cauto_ghosts.
+
+    (* auto_close runs only at a LOOP VC's stop (Emiel "Only when self =
+       Some"), as on the symbolic side. *)
+    Definition cauto_close (self : CSelf) : CHeapSpec unit :=
+      match self with
+      | Some _ => cauto_ghosts
+      | None   => pure tt
+      end.
 
     (* THE CONCRETE MIRROR of Verifier.blk_code_in (PLAN-valid-blk-annot.md
        §1c), pointwise: each block instruction is the program's instruction at
@@ -346,12 +394,15 @@ Section CFGVerificationDerived.
 
     Fixpoint cexec_cfg_addr (instrs : gmap (bv xlenbits) AnnotInstr)
       (words : bv xlenbits -> bv word) (cexit : RelVal ty_xlenbits) (fuel : nat)
-      (* mirror sexec_cfg_addr's flags.  The concrete STOP is still an angelic
-         choice, and a loop VC may stop anywhere: which address it stopped at
-         is the loop post's business (its pc equations, Contracts.loop_post).
-         `first` forbids stopping at the entry step, which the soundness side
-         needs: the entry step always takes a machine step (Adequacy.v). *)
-      (loop first : bool) :
+      (* mirror sexec_cfg_addr's arguments.  `self` is the loop's SELF-CALL
+         (PLAN-arrv-auto D5, R2 "pinned mirror"), its fixed parameters
+         already instantiated (cself_of).  The concrete STOP and SELF-CALL are
+         ANGELIC choices, where the symbolic side decides (is_exit / is_head):
+         both symbolic tests are sound one way only, so the symbolic side may
+         be strictly more decisive.  `first` forbids stopping or calling at
+         the entry step, which the soundness side needs: the entry step always
+         takes a machine step (Adequacy.v). *)
+      (self : CSelf) (first : bool) :
       RelVal ty_xlenbits -> RelVal ty_xlenbits -> CHeapSpec (RelVal ty_xlenbits) :=
       fun apc anp =>
         match fuel with
@@ -361,7 +412,21 @@ Section CFGVerificationDerived.
             | None   => error
             | Some v =>
                 angelic_binary
-                  (if negb first && (loop || exit_hit cexit v) then pure apc else error)
+                  (if negb first && exit_hit cexit v
+                   then (_ <- cauto_close self ;; pure apc) else error)
+                (angelic_binary
+                  (* THE SELF-CALL: the loop's own block at the caller's fixed
+                     parameters, then on at its exit with a demonic nextpc
+                     (as for any block firing).  No containment check: the
+                     block's code is this very program's. *)
+                  (match self with
+                   | Some (existT b fx) =>
+                       if first then error else
+                       apc' <- cexec_block_at b fx v ;;
+                       np'  <- demonic _ ;;
+                       cexec_cfg_addr instrs words cexit n' self false apc' np'
+                   | None => error
+                   end)
                   (match instrs !! v with
                    | None    => error
                    | Some ai =>
@@ -379,17 +444,17 @@ Section CFGVerificationDerived.
                             epilogue was consumed here, so nothing forces the
                             nextpc register's value -- see Verifier.v. *)
                          np'  <- demonic _ ;;
-                         cexec_cfg_addr instrs words cexit n' loop false apc' np'
+                         cexec_cfg_addr instrs words cexit n' self false apc' np'
                      | None =>
                          _ <- cchunk_gc ;;
                          _ <- cdrop_dead ;;
-                         _ <- cexec_ghosts (ai_ghost_before ai) ;;
+                         _ <- cexec_before ai ;;
                          apc' <- cexec_instruction (ai_instr ai) apc anp
                                    (ty.SyncVal (words v)) ;;
                          _ <- cexec_ghosts (ai_ghost_after ai) ;;
-                         cexec_cfg_addr instrs words cexit n' loop false apc' apc'
+                         cexec_cfg_addr instrs words cexit n' self false apc' apc'
                      end
-                   end)
+                   end))
             end
         end.
 
@@ -409,6 +474,25 @@ Section CFGVerificationDerived.
       Monotonic (MHeapSpec eq) (cexec_ghosts gs).
     Proof. induction gs; cbn; typeclasses eauto. Qed.
 
+    #[export] Instance mono_cauto_ghosts :
+      Monotonic (MHeapSpec eq) cauto_ghosts.
+    Proof.
+      intros P Q PQ h [gs H]. exists gs.
+      exact (mono_cexec_ghosts PQ h H).
+    Qed.
+
+    #[export] Instance mono_cexec_before {ai} :
+      Monotonic (MHeapSpec eq) (cexec_before ai).
+    Proof. unfold cexec_before. typeclasses eauto. Qed.
+
+    #[export] Instance mono_cauto_close {self} :
+      Monotonic (MHeapSpec eq) (cauto_close self).
+    Proof. destruct self; cbn; typeclasses eauto. Qed.
+
+    #[export] Instance mono_cexec_block_at {b fx v} :
+      Monotonic (MHeapSpec eq) (cexec_block_at b fx v).
+    Proof. unfold cexec_block_at. typeclasses eauto. Qed.
+
     #[export] Instance mono_cexec_block {b v} :
       Monotonic (MHeapSpec eq) (cexec_block b v).
     Proof. unfold cexec_block. typeclasses eauto. Qed.
@@ -417,14 +501,15 @@ Section CFGVerificationDerived.
       Monotonic (MHeapSpec eq) (cexec_block_chk instrs b v).
     Proof. unfold cexec_block_chk, cexec_block. typeclasses eauto. Qed.
 
-    #[export] Instance mono_cexec_cfg_addr {instrs words cexit fuel loop first apc anp} :
-      Monotonic (MHeapSpec eq) (cexec_cfg_addr instrs words cexit fuel loop first apc anp).
+    #[export] Instance mono_cexec_cfg_addr {instrs words cexit fuel self first apc anp} :
+      Monotonic (MHeapSpec eq) (cexec_cfg_addr instrs words cexit fuel self first apc anp).
     Proof.
       revert first apc anp. induction fuel; intros first apc anp.
       - typeclasses eauto.
       - cbn [cexec_cfg_addr]. destruct (ty.RVToOption apc) as [v|].
         + cbn [CHeapSpec.angelic_binary].
-          destruct (negb first && (loop || exit_hit cexit v));
+          destruct (negb first && exit_hit cexit v);
+            destruct self as [[b fx]|]; destruct first;
             cbn [CHeapSpec.pure CHeapSpec.error bind];
             try destruct (instrs !! v) as [ai|]; try destruct (ai_block ai);
             unfold cexec_block_chk, cexec_block; typeclasses eauto.
@@ -520,242 +605,6 @@ Section CFGVerificationDerived.
 
     Import PureSpec.
 
-    (* ------------------------------------------------------------------ *)
-    (* Table faithfulness: bridge between the term-table symbolic executor *)
-    (* (sexec_cfg_addr) and the gmap-based concrete executor            *)
-    (* (cexec_cfg_addr).  itable_rel/etable_rel are Pred-level premises:    *)
-    (* every key term must instantiate to a SyncVal address that the gmap   *)
-    (* maps to the paired instruction (resp. that IS the exit, cexit).      *)
-    (* The ∃-SyncVal form is essential: with an implication form the        *)
-    (* concrete executor errors at RVToOption on NonSyncVal keys while the  *)
-    (* symbolic one proceeds, breaking refinement.                          *)
-    (* ------------------------------------------------------------------ *)
-
-    (* TODO: All this machinery surrounding SInstrTable and gmap and SExitTable deserves its own section, module or even file. *)
-    Definition itable_rel {w} (instrs : gmap (bv xlenbits) AnnotInstr) (tbl : SInstrTable w) : Pred w :=
-      fun ι => List.Forall
-        (fun p => exists v, inst (fst p) ι = ty.SyncVal v /\ instrs !! v = Some (snd p)) tbl.
-
-    (* itable_relW: the same faithfulness statement for the EXECUTOR's table
-       (SInstrTableW), i.e. with the word column.  Because one table entry
-       carries both, the two gmap lookups the concrete executor performs are
-       tied together here — which is what makes cexec_cfg_addr's
-       `words !! v = None` branch unreachable under this relation.
-
-       This is DERIVED, not assumed: the assumed guard stays the word-free
-       itable_rel at the contract context Σ (so TablesRel.v's faith lemmas and
-       EndToEnd.v are untouched), and itable_relW_zip below builds this from it
-       plus the refinement of the per-address word variables. *)
-    Definition itable_relW {w} (instrs : gmap (bv xlenbits) AnnotInstr)
-        (words : bv xlenbits -> bv word) (tbl : SInstrTableW w) : Pred w :=
-      fun ι => List.Forall
-        (fun '(t,x,i) => exists v,
-           inst (T := fun Σ => Term Σ ty_xlenbits) t ι = ty.SyncVal v
-           /\ instrs !! v = Some i
-           /\ inst (T := fun Σ => Term Σ ty_word) x ι = ty.SyncVal (words v)) tbl.
-
-    (* wtable_rel: the boundary bookkeeping for the per-address words.  The n
-       demonically chosen word values must be exactly the ones `words` holds at
-       the table's addresses.  Used at TWO worlds: as the concrete-side assumed
-       guard at the contract context Σ (cexec_triple_addr, alongside
-       itable_rel), and as the transported fact at the executor's world
-       (wtable_rel_of_faith_forget) that itable_relW_zip then consumes.
-
-       Note what this is NOT: loop-carried.  It is consumed once, at the entry
-       point, to build itable_relW — which is the payoff of fusing the word
-       into the table instead of keeping a parallel word table.  Only ONE
-       relation has to survive the induction on fuel, and it needs no
-       persist/forgetting/lookup family of its own. *)
-    Definition wtable_rel {w} (words : bv xlenbits -> bv word)
-        (tbl : SInstrTable w) (cws : list (RelVal ty_word)) : Pred w :=
-      fun ι => List.Forall2
-        (fun p cx => exists v,
-           inst (T := fun Σ => Term Σ ty_xlenbits) (fst p) ι = ty.SyncVal v
-           /\ cx = ty.SyncVal (words v)) tbl cws.
-
-    (* ONE exit term, instantiating to the concrete exit (PLAN-exit-targets.md).
-       The ∃-SyncVal form is essential for the same reason as itable_rel's: at
-       a stop the symbolic side is `pure`, so the concrete pc must pass its
-       RVToOption probe, and only a SyncVal exit guarantees that.  A block
-       discharges it from its precondition (blockFaithful's exit half). *)
-    Definition etable_rel {w} (cexit : RelVal ty_xlenbits) (exits : SExitTable w) : Pred w :=
-      fun ι => exists v,
-        inst (T := fun Σ => Term Σ ty_xlenbits) exits ι = ty.SyncVal v /\ cexit = ty.SyncVal v.
-
-    (* TODO: It feels like this does not belong here. Maybe in PartialEvalution or in instantiation. *)
-    Lemma peval_eqb_inst {Σ : LCtx} {σ} (t1 t2 : Term Σ σ) (ι : Valuation Σ) :
-      Term_eqb (peval t1) (peval t2) = true -> inst t1 ι = inst t2 ι.
-    Proof.
-      intros H.
-      destruct (Term_eqb_spec (peval t1) (peval t2)) as [e|]; [|discriminate].
-      rewrite <- (peval_sound t1 ι), <- (peval_sound t2 ι).
-      now rewrite e.
-    Qed.
-
-    (* One lookup yields BOTH the word term and the instruction, so this
-       returns the gmap facts for both columns at once. *)
-    (* The loop head is the table's first key, so a head hit IS a lookup hit:
-       List.find stops at the first entry.  This is how the stop case of
-       rexFS learns that the pc is a SyncVal at a loop head. *)
-    Lemma is_head_lookup {w} (tbl : SInstrTableW w) (apc : STerm ty_xlenbits w) :
-      is_head tbl apc = true -> exists e, lookup_instr tbl apc = Some e.
-    Proof.
-      unfold is_head, lookup_instr.
-      destruct tbl as [|[[t x] i] tbl]; [discriminate|].
-      cbn. intros ->. eexists; reflexivity.
-    Qed.
-
-    Lemma lookup_instr_sound {w} (instrs : gmap (bv xlenbits) AnnotInstr)
-        (words : bv xlenbits -> bv word) (tbl : SInstrTableW w)
-        (apc : STerm ty_xlenbits w) (x : Term (wctx w) ty_word) (i : AnnotInstr)
-        (ι : Valuation w) :
-      lookup_instr tbl apc = Some (x, i) ->
-      itable_relW instrs words tbl ι ->
-      exists v, inst apc ι = ty.SyncVal v /\ instrs !! v = Some i
-                /\ inst (T := fun Σ => Term Σ ty_word) x ι = ty.SyncVal (words v).
-    Proof.
-      unfold lookup_instr, itable_relW.
-      intros Hlk Hrel.
-      destruct (List.find _ tbl) as [[[t x'] i']|] eqn:Hfind; cbn in Hlk; [|discriminate].
-      injection Hlk as -> ->.
-      apply find_some in Hfind as [Hin Heqb].
-      rewrite List.Forall_forall in Hrel.
-      specialize (Hrel _ Hin) as (v & Hv & Hmap & Hx).
-      exists v.
-      split; [|split; [exact Hmap|exact Hx]].
-      rewrite (peval_eqb_inst apc t ι Heqb).
-      exact Hv.
-    Qed.
-
-    Lemma is_exit_sound {w} (cexit : RelVal ty_xlenbits) (exits : SExitTable w)
-        (apc : STerm ty_xlenbits w) (ι : Valuation w) :
-      is_exit exits apc = true ->
-      etable_rel cexit exits ι ->
-      exists v, inst apc ι = ty.SyncVal v /\ cexit = ty.SyncVal v.
-    Proof.
-      unfold is_exit, etable_rel.
-      intros Hex (v & Hv & Hc).
-      exists v. split; [|exact Hc].
-      rewrite (peval_eqb_inst apc exits ι Hex). exact Hv.
-    Qed.
-
-    Lemma forgetting_itable_rel {w1 w2} (θ : Acc w1 w2)
-        (instrs : gmap (bv xlenbits) AnnotInstr) (tbl : SInstrTable w1) :
-      (forgetting θ (itable_rel instrs tbl) ⊣⊢ itable_rel instrs (persist_itable θ tbl))%I.
-    Proof.
-      constructor.
-      intros ι.
-      unfold forgetting, itable_rel, persist_itable.
-      rewrite List.Forall_map.
-      cbn.
-      split; apply List.Forall_impl; intros [t i] (v & Hv & Hm);
-        exists v; (split; [|exact Hm]); cbn in *;
-        rewrite inst_persist in Hv + rewrite inst_persist; exact Hv.
-    Qed.
-
-    Lemma forgetting_itable_relW {w1 w2} (θ : Acc w1 w2)
-        (instrs : gmap (bv xlenbits) AnnotInstr) (words : bv xlenbits -> bv word)
-        (tbl : SInstrTableW w1) :
-      (forgetting θ (itable_relW instrs words tbl)
-       ⊣⊢ itable_relW instrs words (persist_itableW θ tbl))%I.
-    Proof.
-      constructor.
-      intros ι.
-      unfold forgetting, itable_relW, persist_itableW.
-      rewrite List.Forall_map.
-      cbn.
-      split; apply List.Forall_impl; intros [[t x] i] (v & Hv & Hm & Hx);
-        exists v; cbn in *;
-        rewrite ?inst_persist in Hv, Hx |- *;
-        (split; [exact Hv|split; [exact Hm|exact Hx]]).
-    Qed.
-
-    Lemma persist_itableW_refl {w} (tbl : SInstrTableW w) :
-      persist_itableW acc_refl tbl = tbl.
-    Proof.
-      unfold persist_itableW.
-      induction tbl as [|[[t x] i] tbl' IH]; cbn; [reflexivity|].
-      cbn in IH.
-      f_equal.
-      exact IH.
-    Qed.
-
-    Lemma persist_itableW_trans {w1 w2 w3} (θ12 : Acc w1 w2) (θ23 : Acc w2 w3)
-        (tbl : SInstrTableW w1) :
-      persist_itableW θ23 (persist_itableW θ12 tbl) = persist_itableW (acc_trans θ12 θ23) tbl.
-    Proof.
-      unfold persist_itableW.
-      rewrite List.map_map.
-      apply List.map_ext.
-      intros [[t x] i].
-      now rewrite !persist_trans.
-    Qed.
-
-    Lemma forgetting_etable_rel {w1 w2} (θ : Acc w1 w2)
-        (cexit : RelVal ty_xlenbits) (exits : SExitTable w1) :
-      (forgetting θ (etable_rel cexit exits) ⊣⊢ etable_rel cexit (persist_etable θ exits))%I.
-    Proof.
-      constructor.
-      intros ι.
-      unfold forgetting, etable_rel, persist_etable.
-      cbn. now rewrite inst_persist.
-    Qed.
-
-    Lemma persist_itable_refl {w} (tbl : SInstrTable w) :
-      persist_itable acc_refl tbl = tbl.
-    Proof.
-      unfold persist_itable.
-      induction tbl as [|[t i] tbl' IH]; cbn; [reflexivity|].
-      cbn in IH.
-      f_equal.
-      exact IH.
-    Qed.
-
-    Lemma persist_etable_refl {w} (exits : SExitTable w) :
-      persist_etable acc_refl exits = exits.
-    Proof.
-      unfold persist_etable. reflexivity.
-    Qed.
-
-    Lemma persist_itable_trans {w1 w2 w3} (θ12 : Acc w1 w2) (θ23 : Acc w2 w3) (tbl : SInstrTable w1) :
-      persist_itable θ23 (persist_itable θ12 tbl) = persist_itable (acc_trans θ12 θ23) tbl.
-    Proof.
-      unfold persist_itable.
-      rewrite List.map_map.
-      apply List.map_ext.
-      intros [t i].
-      now rewrite persist_trans.
-    Qed.
-
-    Lemma persist_etable_trans {w1 w2 w3} (θ12 : Acc w1 w2) (θ23 : Acc w2 w3) (exits : SExitTable w1) :
-      persist_etable θ23 (persist_etable θ12 exits) = persist_etable (acc_trans θ12 θ23) exits.
-    Proof.
-      unfold persist_etable. now rewrite persist_trans.
-    Qed.
-
-    (* The word column comes out as a repₚ rather than a pure fact: the
-       refinement of the recursive call needs ℛ⟦RVal ty_word⟧ (SyncVal y) x,
-       which is exactly repₚ (SyncVal y) x. *)
-    Lemma lookup_instr_sound_repₚ {w} (instrs : gmap (bv xlenbits) AnnotInstr)
-        (words : bv xlenbits -> bv word) (tbl : SInstrTableW w)
-        (apc : STerm ty_xlenbits w) (x : Term (wctx w) ty_word) (i : AnnotInstr)
-        (a : RelVal ty_xlenbits) :
-      lookup_instr tbl apc = Some (x, i) ->
-      (itable_relW instrs words tbl ∗ repₚ (T := fun Σ => Term Σ ty_xlenbits) a apc ⊢
-       ∃ v, ⌜a = ty.SyncVal v /\ instrs !! v = Some i⌝ ∗
-            repₚ (T := fun Σ => Term Σ ty_word) (ty.SyncVal (words v)) x)%I.
-    Proof.
-      intros Hlk.
-      constructor.
-      intros ι Hpc H.
-      cbn in H.
-      destruct H as [Hrel Ha].
-      destruct (lookup_instr_sound apc Hlk Hrel) as (v & Hv & Hm & Hx).
-      exists v.
-      split; [split; [|exact Hm]|exact Hx].
-      now rewrite <- Ha.
-    Qed.
-
     (* THE BLOCK CONTAINMENT CHECK IS SOUND: a passing symbolic blk_code_in
        gives the concrete cblk_code_in at the pc's value.  Per address it is
        lookup_instr_sound; the address steps as `apc + 4` on both sides. *)
@@ -818,23 +667,6 @@ Section CFGVerificationDerived.
       cbn in Ha. now rewrite Ha.
     Qed.
 
-
-    Lemma is_exit_sound_repₚ {w} (cexit : RelVal ty_xlenbits) (exits : SExitTable w)
-        (apc : STerm ty_xlenbits w) (a : RelVal ty_xlenbits) :
-      is_exit exits apc = true ->
-      (etable_rel cexit exits ∗ repₚ (T := fun Σ => Term Σ ty_xlenbits) a apc ⊢
-       ⌜exists v, a = ty.SyncVal v /\ cexit = ty.SyncVal v⌝)%I.
-    Proof.
-      intros Hex.
-      constructor.
-      intros ι Hpc H.
-      cbn in H.
-      destruct H as [Hrel Ha].
-      destruct (is_exit_sound apc Hex Hrel) as (v & Hv & Hc).
-      exists v. split; [|exact Hc].
-      now rewrite <- Ha.
-    Qed.
-
     Lemma rexec_ghosts (gs : list Annot) {w} :
       ⊢ ℛ⟦RHeapSpec RUnit⟧ (cexec_ghosts gs) (sexec_ghosts gs (w := w)).
     Proof.
@@ -862,6 +694,59 @@ Section CFGVerificationDerived.
         (cexec_ghosts gs) w (sexec_ghosts gs (w := w)) _ :=
       MkRefineCompat (rexec_ghosts gs).
 
+    (* ---- THE AUTO GHOSTS (PLAN-arrv-auto D6a) ---------------------------
+       The concrete side has no opened-cells record (it is symbolic
+       bookkeeping, not mirrored), so the relation on it is trivial.  Each
+       lemma instantiates cauto_ghosts' angelic `gs` with the list the
+       symbolic scan chose, then is rexec_ghosts.  Developed in
+       Example/ZZD6aRefineProbe.v. *)
+    Definition ROpened : Rel SOpened unit :=
+      MkRel (fun _ w _ => True%I).
+
+    Lemma rprop_exists {A} (P : A -> Prop) (x : A) {w : World} (s : 𝕊 w) :
+      ℛ⟦LogicalSoundness.RProp⟧ (P x) s -∗
+      ℛ⟦LogicalSoundness.RProp⟧ (exists y, P y) s.
+    Proof.
+      unfold LogicalSoundness.RProp; cbn.
+      iIntros "H HS". iDestruct ("H" with "HS") as %Hp.
+      iPureIntro. now exists x.
+    Qed.
+
+    Lemma rauto_close {w} (os : SOpened w) :
+      ⊢ ℛ⟦RHeapSpec RUnit⟧ cauto_ghosts (auto_close os).
+    Proof.
+      iIntros (cΦ sΦ) "rΦ %ch %sh rh".
+      unfold auto_close, cauto_ghosts.
+      iApply (rprop_exists _ (auto_close_lems os sh)).
+      iApply (rexec_ghosts (auto_close_lems os sh) with "rΦ rh").
+    Qed.
+
+    Lemma rauto_open (i : AST) {w} (os : SOpened w) :
+      ⊢ ℛ⟦RHeapSpec ROpened⟧ cauto_ghosts (auto_open i os).
+    Proof.
+      iIntros (cΦ sΦ) "rΦ %ch %sh rh".
+      unfold auto_open, cauto_ghosts.
+      destruct (auto_open_pick i sh) as [[[[k s] t] p]|].
+      - iApply (rprop_exists _ (List.cons (AnnotCLemma (clem_arrv_take_first k s t)) List.nil)).
+        iApply (rexec_ghosts with "[rΦ] rh").
+        iIntros (w1 θ1) "!> %cu %su _ %ch1 %sh1 rh1".
+        (* the _drastic form: the plain one leaves acc_trans θ1 acc_refl *)
+        iPoseProof (forgetting_unconditionally_drastic with "rΦ") as "rΦ1".
+        iApply ("rΦ1" with "[] rh1"). now cbn.
+      - iApply (rprop_exists _ List.nil). cbn [cexec_ghosts]. unfold CHeapSpec.pure.
+        iPoseProof (unconditionally_T with "rΦ") as "rΦ0".
+        iApply ("rΦ0" with "[] rh"). now cbn.
+    Qed.
+
+    Lemma rexec_before (ai : AnnotInstr) {w} (os : SOpened w) :
+      ⊢ ℛ⟦RHeapSpec ROpened⟧ (cexec_before ai) (sexec_before ai os).
+    Proof.
+      unfold cexec_before, sexec_before.
+      iApply (HeapSpec.refine_bind (RA := RUnit) with "[] []").
+      - iApply rexec_ghosts.
+      - iIntros (w1 θ1) "!> %cu %su _". iApply rauto_open.
+    Qed.
+
     (* ---- THE BLOCK STEP'S REFINEMENT -------------------------------------
        `sexec_block` and `cexec_block` are structural mirrors, so rsolve
        dispatches all three binds AND -- now that the concrete exit pc is
@@ -886,6 +771,37 @@ Section CFGVerificationDerived.
 
        Developed in Example/ZZBlkProbe.v -- pet OOMs at 7.6 GB opening THIS
        file at any position, so the goals are unreadable in place. *)
+    Lemma rexec_block_at (b : BlkAnnot) (fx : Valuation (blk_fixed b)) (v : bv xlenbits)
+        {w : World} (sevs : SHeapSpec.EvList w) (sfx : Sub (blk_fixed b) w) (ta : STerm ty_xlenbits w) :
+      ⊢ (ℛ⟦RNEnv LVar (blk_fixed b)⟧ fx sfx -∗
+         ℛ⟦RVal ty_xlenbits⟧ (ty.SyncVal v) ta -∗
+         ℛ⟦RHeapSpec (RVal ty_xlenbits)⟧ (cexec_block_at b fx v) (sexec_block_at b sevs sfx ta)).
+    Proof.
+      iIntros "#Hf #Ha".
+      unfold cexec_block_at, sexec_block_at.
+      rsolve.
+      (* rsolve closes the HEAP goals on its own (the value goals are the ones
+         it cannot, since `Hf`/`Ha` are hypotheses rather than instances).
+         Developed in Example/ZZBlkExitProbe.v / ZZBlkAtProbe.v. *)
+      all: try solve [rsolve].
+      (* Four value goals remain, each one or two world hops in: the ENTRY pc;
+         the block valuation `fx ►► ent` (twice: once per environment it is
+         threaded through); and the EXIT pc, the block contract's cfg_exit
+         instantiated at that valuation -- `inst e ι` against `subst e ζ`,
+         i.e. refine_inst_subst fed the (persisted) valuation refinement.
+         `AT := Sub _` must be given: the valuation refinement is stated at
+         `RNEnv`, which only unifies with RInst's `Sub` once the carrier is
+         named. *)
+      all: rewrite ?forgetting_trans; iModIntro.
+      all: try (iApply (refine_inst_persist with "Ha"); fail).
+      all: try (iApply (refine_inst_subst (T := fun Σ => Term Σ ty_xlenbits));
+                iApply (refine_inst_persist (AT := Sub (blk_ctx b))); iModIntro).
+      all: iApply (refine_namedenv_cat with "[] []");
+           [iApply (refine_inst_persist with "Hf") | iAssumption].
+    Qed.
+
+    (* An ordinary firing: the fixed parameters are angelic too, and rsolve
+       pairs that choice, leaving exactly rexec_block_at. *)
     Lemma rexec_block (b : BlkAnnot) (v : bv xlenbits) {w : World} (ta : STerm ty_xlenbits w) :
       ⊢ (ℛ⟦RVal ty_xlenbits⟧ (ty.SyncVal v) ta -∗
          ℛ⟦RHeapSpec (RVal ty_xlenbits)⟧ (cexec_block b v) (sexec_block b ta)).
@@ -893,26 +809,7 @@ Section CFGVerificationDerived.
       iIntros "#Ha".
       unfold cexec_block, sexec_block.
       rsolve.
-      (* Two shapes remain: the ENTRY pc (once per environment it is threaded
-         through), from "Ha" by refine_inst_persist; and the EXIT pc, which
-         since PLAN-exit-targets.md is the block contract's cfg_exit
-         instantiated at the angelic valuation -- `inst e ι` against
-         `subst e ζ`, i.e. refine_inst_subst fed the (persisted) valuation
-         refinement rsolve introduced.  It used to be `v + blk_off`, peeled
-         with refine_term_binop back to the entry-pc shape. *)
-      (* `solve [rsolve]` first: rsolve closes the HEAP goal on its own (the
-         value goals are the ones it cannot, since `Ha` is a hypothesis rather
-         than an instance).  Developed in Example/ZZBlkExitProbe.v. *)
-      all: try solve [rsolve].
-      - rewrite forgetting_trans; iModIntro.
-        iApply (refine_inst_persist with "Ha").
-      - (* `AT := Sub _` must be given: rsolve introduced the valuation's
-           refinement at `RNEnv`, which only unifies with RInst's `Sub` once
-           the carrier is named. *)
-        rewrite !forgetting_trans; iModIntro.
-        iApply (refine_inst_subst (T := fun Σ => Term Σ ty_xlenbits)).
-        iApply (refine_inst_persist (AT := Sub (blk_ctx b))).
-        iAssumption.
+      iApply (rexec_block_at with "[] []"); [iAssumption | iApply (refine_inst_persist with "Ha")].
     Qed.
 
 
@@ -1057,7 +954,23 @@ Section CFGVerificationDerived.
     exact (wb_of_ocok xIn v Hb t1 t2).
   Qed.
 
-  (* SIX components, not five.  `wd` (the instruction word out of lookup_instr)
+  (* D6a: the opened-cells list (Verifier.SOpened) as a carrier column. *)
+  Definition OpenedC : LCtx -> Type :=
+    fun Sg => list (nat * Z * string * Term Sg ty_xlenbits).
+
+  Lemma wb_opened {w : World} {x σ} (xIn : (x∷σ ∈ w)%katamaran) (os : SOpened w) :
+    opened_free xIn os = true ->
+    @WitnessBlind OpenedC _ w x σ xIn os.
+  Proof.
+    unfold opened_free. rewrite forallb_sc_spec. intros H t1 t2.
+    induction os as [|[[[k s] t] p] os' IH]; cbn in *; [reflexivity|].
+    apply Bool.andb_true_iff in H as [Hp H2].
+    rewrite (IH H2). f_equal. f_equal.
+    exact (wb_of_ocok xIn p Hp t1 t2).
+  Qed.
+
+  (* SEVEN components since D6a (os, the opened-cells list, after exits).
+     SIX components, not five.  `wd` (the instruction word out of lookup_instr)
      is captured by the drop's continuation -- step_after_drop persists it by
      theta_d like everything else -- so the Factors carrier must cover it or the
      witness does not exist.  It costs nothing operationally: var_dead's new
@@ -1066,24 +979,28 @@ Section CFGVerificationDerived.
     fun Sg => (Sub Sg0 Sg *
                list (Term Sg ty_xlenbits * Term Sg ty_word * AnnotInstr) *
                Term Sg ty_xlenbits *
+               OpenedC Sg *
                Term Sg ty_xlenbits *
                Term Sg ty_xlenbits *
                Term Sg ty_word)%type.
 
   Definition dbundle {Sg0 : LCtx} {w : World}
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+      (os : SOpened w)
       (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
       : dcarrier Sg0 (wctx w) :=
-    (trans, tbl, exits, apc, anp, wd).
+    (trans, tbl, exits, os, apc, anp, wd).
 
   Lemma wb_bundle {Sg0 : LCtx} {w : World} {x σ} (xIn : (x∷σ ∈ w)%katamaran)
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+      (os : SOpened w)
       (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
       (h : SHeap (wctx w)) :
-    var_dead xIn trans tbl exits apc anp wd h = true ->
-    @WitnessBlind (dcarrier Sg0) _ w x σ xIn (dbundle trans tbl exits apc anp wd).
+    var_dead xIn trans tbl exits os apc anp wd h = true ->
+    @WitnessBlind (dcarrier Sg0) _ w x σ xIn (dbundle trans tbl exits os apc anp wd).
   Proof.
     intros H t1 t2. rewrite var_dead_andb in H.
+    apply Bool.andb_true_iff in H as [H Hos].
     apply Bool.andb_true_iff in H as [H Hwd].
     apply Bool.andb_true_iff in H as [H Hex].
     apply Bool.andb_true_iff in H as [H Htbl].
@@ -1092,10 +1009,11 @@ Section CFGVerificationDerived.
     apply Bool.andb_true_iff in H as [H Htr].
     apply Bool.andb_true_iff in H as [Hpc Hh].
     unfold dbundle. cbn.
-    f_equal. f_equal. f_equal. f_equal. f_equal.
+    f_equal. f_equal. f_equal. f_equal. f_equal. f_equal.
     - exact (wb_of_ocok xIn trans Htr t1 t2).
     - exact (wb_itableW xIn tbl Htbl t1 t2).
     - exact (wb_etable xIn exits Hex t1 t2).
+    - exact (wb_opened xIn os Hos t1 t2).
     - exact (wb_of_ocok xIn apc Hapc t1 t2).
     - exact (wb_of_ocok xIn anp Hanp t1 t2).
     - exact (wb_of_ocok xIn wd Hwd t1 t2).
@@ -1124,18 +1042,31 @@ Section CFGVerificationDerived.
     unfold persist_etable, persist__term. destruct th; cbn; now rewrite ?subst_sub_id.
   Qed.
 
+  Lemma zz_persist_opened_subst {w1 w2 : World} (th : Acc w1 w2) (os : SOpened w1) :
+    persist_opened th os = subst (T := OpenedC) os (sub_acc th).
+  Proof.
+    unfold persist_opened. cbn. destruct th; cbn.
+    - induction os as [|[[[k s] t] p] os' IH]; cbn; [reflexivity|].
+      rewrite IH. now rewrite !subst_sub_id.
+    - induction os as [|[[[k s] t] p] os' IH]; cbn; [reflexivity|].
+      now rewrite IH.
+  Qed.
+
   (* CLOSURE at the value level: the bundle commutes with persisting, and the
      right-hand side is literally what drop_dead passes to its recursive call. *)
   Lemma dbundle_persist {Sg0 : LCtx} {w1 w2 : World} (om : Acc w1 w2)
       (trans : Sub Sg0 w1) (tbl : SInstrTableW w1) (exits : SExitTable w1)
+      (os : SOpened w1)
       (apc anp : Term (wctx w1) ty_xlenbits) (wd : Term (wctx w1) ty_word) :
-    persist (A := dcarrier Sg0) (dbundle trans tbl exits apc anp wd) om
+    persist (A := dcarrier Sg0) (dbundle trans tbl exits os apc anp wd) om
     = dbundle (persist (A := Sub Sg0) trans om) (persist_itableW om tbl)
-        (persist_etable om exits) (persist__term apc om) (persist__term anp om)
+        (persist_etable om exits) (persist_opened om os)
+        (persist__term apc om) (persist__term anp om)
         (persist__term wd om).
   Proof.
     unfold dbundle, dcarrier.
     rewrite zz_persist_itableW_subst. rewrite zz_persist_etable_subst.
+    rewrite zz_persist_opened_subst.
     unfold persist__term. destruct om; cbn; now rewrite ?subst_sub_id.
   Qed.
 
@@ -1153,14 +1084,14 @@ Section CFGVerificationDerived.
 
   Lemma rdrop_dead_base {Sg0 : LCtx} : forall (w : World)
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-      (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
+      (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
       (cPhi : unit -> SCHeap -> Prop)
       (sPhi : forall w2 : World, Acc w w2 -> Unit w2 -> SHeap w2 -> 𝕊 w2)
       (ch : SCHeap) (sh : SHeap (wctx w))
       (iota : Valuation w) (Hpc : instprop (wco w) iota),
       ℛ⟦RBox (RImpl RUnit (RImpl RHeap LogicalSoundness.RProp))⟧ cPhi sPhi iota ->
       ℛ⟦RHeap⟧ ch sh iota ->
-      LogicalSoundness.psafe (drop_dead 0 trans tbl exits apc anp wd sPhi sh) iota ->
+      LogicalSoundness.psafe (drop_dead 0 trans tbl exits os apc anp wd sPhi sh) iota ->
       cPhi tt ch.
   Proof.
     intros. cbn in *.
@@ -1184,17 +1115,17 @@ Section CFGVerificationDerived.
      the destruct's equation no longer matches syntactically. *)
   Lemma find_dead_sound {Sg0 : LCtx} {w : World}
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-      (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
+      (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
       (h : SHeap (wctx w)) (c : drop_candidate w) :
-    find_dead trans tbl exits apc anp wd h = Some c ->
-    var_dead (projT1 (projT2 c)) trans tbl exits apc anp wd h = true.
+    find_dead trans tbl exits os apc anp wd h = Some c ->
+    var_dead (projT1 (projT2 c)) trans tbl exits os apc anp wd h = true.
   Proof.
     unfold find_dead.
     generalize (all_ins (wctx w)) as l. intros l.
     revert c. induction l as [|p l' IH]; intros c; cbn [List.fold_right]; [discriminate|].
     destruct (List.fold_right _ None l') as [c'|] eqn:E.
     - exact (IH c).
-    - destruct (var_dead (projT2 p) trans tbl exits apc anp wd h) eqn:Ev; [|discriminate].
+    - destruct (var_dead (projT2 p) trans tbl exits os apc anp wd h) eqn:Ev; [|discriminate].
       destruct (ty.inhabit (type (projT1 p))) as [v|]; [|discriminate].
       intros Hc. inversion Hc. cbn. exact Ev.
   Qed.
@@ -1370,24 +1301,24 @@ Section CFGVerificationDerived.
          passes to its recursive call.  That is why drop_dead threads one. *)
   Lemma rdrop_dead {Sg0 : LCtx} (fuel : nat) : forall (w : World)
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-      (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
+      (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
       (cPhi : unit -> SCHeap -> Prop)
       (sPhi : forall w2 : World, Acc w w2 -> Unit w2 -> SHeap w2 -> 𝕊 w2)
       (ch : SCHeap) (sh : SHeap (wctx w))
-      (Hfac : Factors (dbundle trans tbl exits apc anp wd) sPhi)
+      (Hfac : Factors (dbundle trans tbl exits os apc anp wd) sPhi)
       (iota : Valuation w) (Hpc : instprop (wco w) iota),
       ℛ⟦RBox (RImpl RUnit (RImpl RHeap LogicalSoundness.RProp))⟧ cPhi sPhi iota ->
       ℛ⟦RHeap⟧ ch sh iota ->
-      LogicalSoundness.psafe (drop_dead fuel trans tbl exits apc anp wd sPhi sh) iota ->
+      LogicalSoundness.psafe (drop_dead fuel trans tbl exits os apc anp wd sPhi sh) iota ->
       cPhi tt ch.
   Proof.
     induction fuel as [|n IH];
-      intros w trans tbl exits apc anp wd cPhi sPhi ch sh Hfac iota Hpc HB Hheap Hsafe.
+      intros w trans tbl exits os apc anp wd cPhi sPhi ch sh Hfac iota Hpc HB Hheap Hsafe.
     - exact (rdrop_leaf Hpc HB Hheap Hsafe).
     - cbn [drop_dead] in Hsafe.
-      destruct (find_dead trans tbl exits apc anp wd sh) as [c|] eqn:Ec;
+      destruct (find_dead trans tbl exits os apc anp wd sh) as [c|] eqn:Ec;
         [|exact (rdrop_leaf Hpc HB Hheap Hsafe)].
-      pose proof (find_dead_sound trans tbl exits apc anp wd sh Ec) as Hdead.
+      pose proof (find_dead_sound trans tbl exits os apc anp wd sh Ec) as Hdead.
       destruct c as [b [bIn t0]]. cbn [projT1 projT2] in Hsafe, Ec, Hdead.
       destruct (occurs_check bIn sh) as [h'|] eqn:Eh;
         [|exact (rdrop_leaf Hpc HB Hheap Hsafe)].
@@ -1399,8 +1330,8 @@ Section CFGVerificationDerived.
       intros v e Hsafe.
       cbn [LogicalSoundness.psafe] in Hsafe.
       unfold forgetting, acc_forget in Hsafe. cbn [sub_acc] in Hsafe.
-      pose proof (wb_bundle bIn trans tbl exits apc anp wd sh Hdead) as Hbl.
-      refine (IH (@wdrop w (name b) (type b) bIn) _ _ _ _ _ _ cPhi
+      pose proof (wb_bundle bIn trans tbl exits os apc anp wd sh Hdead) as Hbl.
+      refine (IH (@wdrop w (name b) (type b) bIn) _ _ _ _ _ _ _ cPhi
                 (four sPhi (acc_drop e t0)) ch h' _ (inst (sub_shift bIn) iota) _ _ _ Hsafe).
       + rewrite <- dbundle_persist. exact (factors_four _ Hfac).
       + rewrite (wco_wdrop e).
@@ -1430,16 +1361,18 @@ Section CFGVerificationDerived.
   (* CONTINUATIONS are only POINTWISE equal, and cext_step_after_drop is what   *)
   (* turns that into the tree equality Factors asks for. *)
   (* ================================================================== *)
-  Lemma factors_drop_cont {Sg0 : LCtx} {w : World} (n' : nat) (loop : bool) (ai : AnnotInstr)
+  Lemma factors_drop_cont {Sg0 : LCtx} {w : World} (n' : nat) (self : option (SelfCall Sg0)) (ai : AnnotInstr)
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+      (os : SOpened w)
       (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
       (Phi : forall w2 : World, Acc w w2 -> STerm ty_xlenbits w2 -> SHeap w2 -> 𝕊 w2)
-      (HPhi : Factors (dbundle trans tbl exits apc anp wd) Phi) :
-    Factors (dbundle trans tbl exits apc anp wd)
+      (HPhi : Factors (dbundle trans tbl exits os apc anp wd) Phi) :
+    Factors (dbundle trans tbl exits os apc anp wd)
       (fun w1 (om : Acc w w1) (_ : Unit w1) =>
-         step_after_drop (@sexec_cfg_addr Sg0 n' loop false) ai
+         step_after_drop (@sexec_cfg_addr Sg0 n' self false) ai
            (persist (A := Sub Sg0) trans om) (persist_itableW om tbl)
-           (persist_etable om exits) (persist__term apc om) (persist__term anp om)
+           (persist_etable om exits) (persist_opened om os)
+           (persist__term apc om) (persist__term anp om)
            (persist__term wd om) (four Phi om)).
   Proof.
     destruct HPhi as [g Hg].
@@ -1448,8 +1381,8 @@ Section CFGVerificationDerived.
        "Found a constructor of inductive type Reg while a constructor of Term
        is expected". *)
     exists (fun w1 (bnd : dcarrier Sg0 (wctx w1)) (_ : Unit w1) =>
-              let '(q1, q2, q3, q4, q5, q6) := bnd in
-              step_after_drop (@sexec_cfg_addr Sg0 n' loop false) ai q1 q2 q3 q4 q5 q6
+              let '(q1, q2, q3, q4, q5, q6, q7) := bnd in
+              step_after_drop (@sexec_cfg_addr Sg0 n' self false) ai q1 q2 q3 q4 q5 q6 q7
                 (fun w' om' => g w' (persist (A := dcarrier Sg0) bnd om'))).
     intros w2 om v h.
     rewrite dbundle_persist. cbn [dbundle].
@@ -1475,20 +1408,23 @@ Section CFGVerificationDerived.
     fun Sg => (Sub Sg0 Sg *
                list (Term Sg ty_xlenbits * Term Sg ty_word * AnnotInstr) *
                Term Sg ty_xlenbits *
+               OpenedC Sg *
                Term Sg ty_xlenbits *
                Term Sg ty_xlenbits)%type.
 
   Definition dbundle5 {Sg0 : LCtx} {w : World}
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+      (os : SOpened w)
       (apc anp : Term (wctx w) ty_xlenbits) : dcarrier5 Sg0 (wctx w) :=
-    (trans, tbl, exits, apc, anp).
+    (trans, tbl, exits, os, apc, anp).
 
   (* The six-tuple IS the five-tuple paired with wd, definitionally -- which is
      what makes factors_pair_l applicable without any repackaging. *)
   Lemma dbundle6_eq {Sg0 : LCtx} {w : World}
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+      (os : SOpened w)
       (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word) :
-    dbundle trans tbl exits apc anp wd = (dbundle5 trans tbl exits apc anp, wd).
+    dbundle trans tbl exits os apc anp wd = (dbundle5 trans tbl exits os apc anp, wd).
   Proof. reflexivity. Qed.
 
   Lemma factors_pair_l {A B : LCtx -> Type}
@@ -1507,13 +1443,16 @@ Section CFGVerificationDerived.
 
   Lemma dbundle5_persist {Sg0 : LCtx} {w1 w2 : World} (om : Acc w1 w2)
       (trans : Sub Sg0 w1) (tbl : SInstrTableW w1) (exits : SExitTable w1)
+      (os : SOpened w1)
       (apc anp : Term (wctx w1) ty_xlenbits) :
-    persist (A := dcarrier5 Sg0) (dbundle5 trans tbl exits apc anp) om
+    persist (A := dcarrier5 Sg0) (dbundle5 trans tbl exits os apc anp) om
     = dbundle5 (persist (A := Sub Sg0) trans om) (persist_itableW om tbl)
-        (persist_etable om exits) (persist__term apc om) (persist__term anp om).
+        (persist_etable om exits) (persist_opened om os)
+        (persist__term apc om) (persist__term anp om).
   Proof.
     unfold dbundle5, dcarrier5.
     rewrite zz_persist_itableW_subst. rewrite zz_persist_etable_subst.
+    rewrite zz_persist_opened_subst.
     unfold persist__term. destruct om; cbn; now rewrite ?subst_sub_id.
   Qed.
 
@@ -1524,16 +1463,18 @@ Section CFGVerificationDerived.
      factors_pair_l's A and B must be given EXPLICITLY -- the goal's carrier is
      `dcarrier Sg0`, not syntactically `fun Sg => (?A Sg * ?B Sg)`, so
      unification cannot invert it. *)
-  Lemma factors_drop_at_step {Sg0 : LCtx} {w : World} (n' : nat) (loop : bool) (ai : AnnotInstr)
+  Lemma factors_drop_at_step {Sg0 : LCtx} {w : World} (n' : nat) (self : option (SelfCall Sg0)) (ai : AnnotInstr)
       (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+      (os : SOpened w)
       (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
       (Phi : forall w2 : World, Acc w w2 -> STerm ty_xlenbits w2 -> SHeap w2 -> 𝕊 w2)
-      (HPhi : Factors (dbundle5 trans tbl exits apc anp) Phi) :
-    Factors (dbundle trans tbl exits apc anp wd)
+      (HPhi : Factors (dbundle5 trans tbl exits os apc anp) Phi) :
+    Factors (dbundle trans tbl exits os apc anp wd)
       (fun w1 (om : Acc w w1) (_ : Unit w1) =>
-         step_after_drop (@sexec_cfg_addr Sg0 n' loop false) ai
+         step_after_drop (@sexec_cfg_addr Sg0 n' self false) ai
            (persist (A := Sub Sg0) trans om) (persist_itableW om tbl)
-           (persist_etable om exits) (persist__term apc om) (persist__term anp om)
+           (persist_etable om exits) (persist_opened om os)
+           (persist__term apc om) (persist__term anp om)
            (persist__term wd om) (four Phi om)).
   Proof.
     apply factors_drop_cont.
@@ -1553,8 +1494,9 @@ Section CFGVerificationDerived.
 
     Lemma dbundle5_eq {Sg0 : LCtx} {w : World}
         (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+        (os : SOpened w)
         (apc anp : Term (wctx w) ty_xlenbits) :
-      dbundle5 trans tbl exits apc anp = ((dbundle3 trans tbl exits, apc), anp).
+      dbundle5 trans tbl exits os apc anp = (((dbundle3 trans tbl exits, os), apc), anp).
     Proof. reflexivity. Qed.
 
     Lemma dbundle3_persist {Sg0 : LCtx} {w1 w2 : World} (om : Acc w1 w2)
@@ -1570,15 +1512,20 @@ Section CFGVerificationDerived.
 
     Lemma factors_widen5 {Sg0 : LCtx} {w : World} {V : TYPE}
         (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
+        (os : SOpened w)
         (apc anp : Term (wctx w) ty_xlenbits)
         (Phi : forall w2 : World, Acc w w2 -> V w2 -> SHeap w2 -> 𝕊 w2) :
       Factors (dbundle3 trans tbl exits) Phi ->
-      Factors (dbundle5 trans tbl exits apc anp) Phi.
+      Factors (dbundle5 trans tbl exits os apc anp) Phi.
     Proof.
+      (* os is NOT in the loop-carried premise (D6a): it enters only here. *)
       intros H. rewrite dbundle5_eq.
-      apply (factors_pair_l (A := fun Sg => (dcarrier3 Sg0 Sg * Term Sg ty_xlenbits)%type)
+      apply (factors_pair_l
+               (A := fun Sg => (dcarrier3 Sg0 Sg * OpenedC Sg * Term Sg ty_xlenbits)%type)
+               (B := fun Sg => Term Sg ty_xlenbits)).
+      apply (factors_pair_l (A := fun Sg => (dcarrier3 Sg0 Sg * OpenedC Sg)%type)
                             (B := fun Sg => Term Sg ty_xlenbits)).
-      apply (factors_pair_l (A := dcarrier3 Sg0) (B := fun Sg => Term Sg ty_xlenbits)).
+      apply (factors_pair_l (A := dcarrier3 Sg0) (B := OpenedC)).
       exact H.
     Qed.
 
@@ -1726,15 +1673,15 @@ Section CFGVerificationDerived.
        `constructor. intros iota Hpc _. rewrite !wand_unfold.` *)
     Lemma rdrop_dead_iris {Sg0 : LCtx} (fuel : nat) {w : World}
         (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (apc anp : Term w ty_xlenbits) (wd : Term w ty_word)
+        (os : SOpened w) (apc anp : Term w ty_xlenbits) (wd : Term w ty_word)
         (cPhi : unit -> SCHeap -> Prop)
         (sPhi : forall w2 : World, Acc w w2 -> Unit w2 -> SHeap w2 -> 𝕊 w2)
         (ch : SCHeap) (sh : SHeap w)
-        (Hfac : Factors (dbundle trans tbl exits apc anp wd) sPhi) :
+        (Hfac : Factors (dbundle trans tbl exits os apc anp wd) sPhi) :
       ℛ⟦□ᵣ (RUnit -> RHeap -> LogicalSoundness.RProp)⟧ cPhi sPhi -∗
       ℛ⟦RHeap⟧ ch sh -∗
       ℛ⟦LogicalSoundness.RProp⟧ (cPhi tt ch)
-         (drop_dead fuel trans tbl exits apc anp wd sPhi sh).
+         (drop_dead fuel trans tbl exits os apc anp wd sPhi sh).
     Proof.
       constructor. intros iota Hpc _.
       rewrite !wand_unfold. intros HB Hheap Hsafe.
@@ -1744,20 +1691,21 @@ Section CFGVerificationDerived.
     Lemma rexF0 (instrs : gmap (bv xlenbits) AnnotInstr)
         (words : bv xlenbits -> bv word) (cexit : RelVal ty_xlenbits)
         {Σ0 : LCtx} :
-      forall (loop first : bool) (w : World) (trans : Sub Σ0 w)
-        (tbl : SInstrTableW w) (exits : SExitTable w),
-      (itable_relW instrs words tbl ∗ etable_rel cexit exits ⊢
+      forall (self : option (SelfCall Σ0)) (ι0 : Valuation Σ0) (first : bool) (w : World) (trans : Sub Σ0 w)
+        (tbl : SInstrTableW w) (exits : SExitTable w) (os : SOpened w),
+      (itable_relW instrs words tbl ∗ etable_rel cexit exits ∗
+        ℛ⟦RInst (Sub Σ0) (Valuation Σ0)⟧ ι0 trans ⊢
        ∀ a ta, ℛ⟦RVal ty_xlenbits⟧ a ta -∗
        ∀ na tna, ℛ⟦RVal ty_xlenbits⟧ na tna -∗
        ∀ cΦ sΦ, ⌜Factors (dbundle3 trans tbl exits) sΦ⌝ -∗
          ℛ⟦□ᵣ (RVal ty_xlenbits -> RHeap -> LogicalSoundness.RProp)⟧ cΦ sΦ -∗
        ∀ ch sh, ℛ⟦RHeap⟧ ch sh -∗
          ℛ⟦LogicalSoundness.RProp⟧
-            (cexec_cfg_addr instrs words cexit 0 loop first a na cΦ ch)
-            (sexec_cfg_addr 0 loop first trans tbl exits ta tna sΦ sh))%I.
+            (cexec_cfg_addr instrs words cexit 0 (cself_of self ι0) first a na cΦ ch)
+            (sexec_cfg_addr 0 self first trans tbl exits os ta tna sΦ sh))%I.
     Proof.
-      intros loop first w trans tbl exits.
-      iIntros "#[Hi He]".
+      intros self ι0 first w trans tbl exits os.
+      iIntros "#(Hi & He & Htr)".
       iIntros (a ta) "#Ha". iIntros (na tna) "#Hna".
       iIntros (cΦ sΦ) "%Hfac". iIntros "#rΦ". iIntros (ch sh) "#rh".
       cbn [sexec_cfg_addr cexec_cfg_addr].
@@ -1767,57 +1715,62 @@ Section CFGVerificationDerived.
 
     Lemma rexFS (instrs : gmap (bv xlenbits) AnnotInstr)
         (words : bv xlenbits -> bv word) (cexit : RelVal ty_xlenbits)
-        {Σ0 : LCtx} (n' : nat) (loop first : bool)
+        {Σ0 : LCtx} (n' : nat) (self : option (SelfCall Σ0)) (ι0 : Valuation Σ0) (first : bool)
         (* the IH at every `first`: both branches recurse at `false` *)
         (IH : forall (first' : bool) (w : World) (trans : Sub Σ0 w)
-                (tbl : SInstrTableW w) (exits : SExitTable w),
-           (itable_relW instrs words tbl ∗ etable_rel cexit exits ⊢
+                (tbl : SInstrTableW w) (exits : SExitTable w) (os : SOpened w),
+           (itable_relW instrs words tbl ∗ etable_rel cexit exits ∗
+        ℛ⟦RInst (Sub Σ0) (Valuation Σ0)⟧ ι0 trans ⊢
             ∀ a ta, ℛ⟦RVal ty_xlenbits⟧ a ta -∗
             ∀ na tna, ℛ⟦RVal ty_xlenbits⟧ na tna -∗
             ∀ cΦ sΦ, ⌜Factors (dbundle3 trans tbl exits) sΦ⌝ -∗
               ℛ⟦□ᵣ (RVal ty_xlenbits -> RHeap -> LogicalSoundness.RProp)⟧ cΦ sΦ -∗
             ∀ ch sh, ℛ⟦RHeap⟧ ch sh -∗
               ℛ⟦LogicalSoundness.RProp⟧
-                 (cexec_cfg_addr instrs words cexit n' loop first' a na cΦ ch)
-                 (sexec_cfg_addr n' loop first' trans tbl exits ta tna sΦ sh))%I) :
+                 (cexec_cfg_addr instrs words cexit n' (cself_of self ι0) first' a na cΦ ch)
+                 (sexec_cfg_addr n' self first' trans tbl exits os ta tna sΦ sh))%I) :
       forall (w : World) (trans : Sub Σ0 w)
-        (tbl : SInstrTableW w) (exits : SExitTable w),
-      (itable_relW instrs words tbl ∗ etable_rel cexit exits ⊢
+        (tbl : SInstrTableW w) (exits : SExitTable w) (os : SOpened w),
+      (itable_relW instrs words tbl ∗ etable_rel cexit exits ∗
+        ℛ⟦RInst (Sub Σ0) (Valuation Σ0)⟧ ι0 trans ⊢
        ∀ a ta, ℛ⟦RVal ty_xlenbits⟧ a ta -∗
        ∀ na tna, ℛ⟦RVal ty_xlenbits⟧ na tna -∗
        ∀ cΦ sΦ, ⌜Factors (dbundle3 trans tbl exits) sΦ⌝ -∗
          ℛ⟦□ᵣ (RVal ty_xlenbits -> RHeap -> LogicalSoundness.RProp)⟧ cΦ sΦ -∗
        ∀ ch sh, ℛ⟦RHeap⟧ ch sh -∗
          ℛ⟦LogicalSoundness.RProp⟧
-            (cexec_cfg_addr instrs words cexit (S n') loop first a na cΦ ch)
-            (sexec_cfg_addr (S n') loop first trans tbl exits ta tna sΦ sh))%I.
+            (cexec_cfg_addr instrs words cexit (S n') (cself_of self ι0) first a na cΦ ch)
+            (sexec_cfg_addr (S n') self first trans tbl exits os ta tna sΦ sh))%I.
     Proof.
-      intros w trans tbl exits.
-      iIntros "#[Hi He]".
+      intros w trans tbl exits os.
+      iIntros "#(Hi & He & Htr)".
       iIntros (a ta) "#Ha". iIntros (na tna) "#Hna".
       iIntros (cΦ sΦ) "%Hfac". iIntros "#rΦ". iIntros (ch sh) "#rh".
       cbn [sexec_cfg_addr cexec_cfg_addr].
-      (* THREE cases, not four.  sexec_cfg_addr has NO angelic_binary any more
+      (* sexec_cfg_addr has NO angelic_binary any more
          (Verifier.v, 2026-09-07): it stops iff `negb first && is_exit`, so the
          symbolic side is always a SINGLE branch while cexec_cfg_addr still
          produces a disjunction -- hence rprop_left / rprop_right below instead
          of rprop_or.  When the guard holds the lookup result is irrelevant, so
          the old exit-hit/exit-miss pair MERGES, and that deletes the old case 1,
          which was a verbatim 58-line copy of the core case glued on by
-         rprop_or.  Goals below: 1 = stop, 2 = run/lookup-hit,
-         3 = run/lookup-miss. *)
-      destruct (andb (negb first) (is_exit exits ta || (loop && is_head tbl ta))) eqn:Hcol.
-      2: destruct (lookup_instr tbl ta) as [[wd ai]|] eqn:Hlk.
-      2: destruct (ai_block ai) as [blk|] eqn:Hblk.
+         rprop_or.  Since PLAN-arrv-auto D5 a self-call case sits between:
+         1 = stop, 2 = self-call, 3 = block, 4 = core instruction,
+         5 = lookup-miss. *)
+      destruct (andb (negb first) (is_exit exits ta)) eqn:Hcol.
+      2: destruct (if andb (negb first) (is_head tbl ta) then self else None)
+           as [sc|] eqn:Hsc.
+      3: destruct (lookup_instr tbl ta) as [[wd ai]|] eqn:Hlk.
+      3: destruct (ai_block ai) as [blk|] eqn:Hblk.
 
-      (* ---- 4: no-exit / block-miss / lookup-miss.  The symbolic side is a
+      (* ---- 5: no-exit / no-self / lookup-miss.  The symbolic side is a
          bare error now (no angelic wrapper), so psafe is outright False. *)
-      4: { unfold LogicalSoundness.RProp; cbn;
+      5: { unfold LogicalSoundness.RProp; cbn;
            iIntros "%HF"; destruct HF. }
 
       (* ---- 3: no-exit / lookup-hit / NO block.  THE CORE -- this is the   *)
       (* branch that actually contains the drop.  Driven to the frontier below.*)
-      3: { iDestruct (lookup_instr_sound_repₚ instrs words _ _ a Hlk with "[$Hi $Ha]")
+      4: { iDestruct (lookup_instr_sound_repₚ instrs words _ _ a Hlk with "[$Hi $Ha]")
              as (v) "[%Hfact #Hx]".
            destruct Hfact as (-> & Hm).
            (* `rewrite Hblk` is REQUIRED and is new with the payload hook: the
@@ -1833,7 +1786,7 @@ Section CFGVerificationDerived.
               so the concrete exit branch may well be `pure`; rprop_right
               ignores it. *)
            unfold CHeapSpec.angelic_binary.
-           iApply rprop_right.
+           iApply rprop_right. iApply rprop_right.
            (* Eliminate both chunk_gc binds and the concrete drop bind.  After
               this the goal is EXACTLY rdrop_dead_iris's shape. *)
            rewrite cgc_binds_heap cdrop_binds gc_binds_heap.
@@ -1886,9 +1839,12 @@ Section CFGVerificationDerived.
                 refinement keeps sΦ concrete, which is what lets factors_four
                 re-establish Factors at the recursive call. *)
              unfold CHeapSpec.bind at 1, SHeapSpec.bind at 1.
-             iApply (rexec_ghosts (ai_ghost_before ai)).
+             (* D6a: the before-step is ghosts THEN auto-open, one bind on
+                each side (cexec_before / sexec_before), so the box lockstep
+                is unchanged; its result is the opened-cells list os1. *)
+             iApply (rexec_before ai _).
              2: iApply "rh'".
-             iIntros (w0 θ0). iModIntro. iIntros (u0 tu0) "_".
+             iIntros (w0 θ0). iModIntro. iIntros (u0 os1) "_".
              iIntros (ch0 sh0) "#rh0".
              iPoseProof (forgetting_unconditionally with "rQ1") as "rQ2".
              iClear "rQ1".
@@ -1938,12 +1894,13 @@ Section CFGVerificationDerived.
                 backwards collapses `trans` to an acc_trans chain that then cannot
                 match F4. *)
              rewrite forgetting_itable_relW. rewrite forgetting_etable_rel.
+             iPoseProof (refine_inst_persist (AT := Sub Σ0) with "Htr") as "Htr1".
              rewrite <- !persist_itableW_trans. rewrite <- !persist_etable_trans.
              rewrite !(persist_trans (A := Sub Σ0)).
              (* The IH is a PLAIN COQ hypothesis applied directly -- `w` is
                 generalised in the statement and this is a plain `induction fuel`,
                 so there is no boxed IH and no forgetting_unconditionally_drastic. *)
-             iApply (IH false _ _ _ _ with "[$Hi $He]").
+             iApply (IH false _ _ _ _ _ with "[$Hi $He $Htr1]").
              1: iApply (refine_inst_persist with "Hapc").
              1: iApply (refine_inst_persist with "Hapc").
              1: (iPureIntro; exact F4).
@@ -1967,7 +1924,7 @@ Section CFGVerificationDerived.
          angelic_binary), and that `is_exit = false` tells us nothing about
          `cexit v` -- is_exit_sound runs the other way -- so the exit
          disjunct may well be `pure`; rprop_right ignores it either way. *)
-      2: { (* v and `instrs !! v = Some ai` come from the SAME lookup the
+      3: { (* v and `instrs !! v = Some ai` come from the SAME lookup the
               instruction case uses -- the block rides in `ai`, so no second
               faithfulness lemma is needed.  `rewrite Hblk` then fixes the
               concrete side's payload match; it is RIGID on both sides, so
@@ -1978,7 +1935,7 @@ Section CFGVerificationDerived.
            destruct Hfact as (-> & Hm).
            rewrite RVToOption_sync. rewrite Hm. rewrite Hblk.
            unfold CHeapSpec.angelic_binary.
-           iApply rprop_right.
+           iApply rprop_right. iApply rprop_right.
            unfold CHeapSpec.bind at 1, SHeapSpec.bind at 1.
            iApply (rexec_block_chk instrs words blk v tbl ta with "Hi Ha").
            2: iApply "rh".
@@ -2008,9 +1965,64 @@ Section CFGVerificationDerived.
            rewrite !dbundle3_persist in F2.
            clear F1.
            rewrite forgetting_itable_relW. rewrite forgetting_etable_rel.
+           iPoseProof (refine_inst_persist (AT := Sub Σ0) with "Htr") as "Htr1".
            rewrite <- !persist_itableW_trans. rewrite <- !persist_etable_trans.
            rewrite !(persist_trans (A := Sub Σ0)).
-           iApply (IH false _ _ _ _ with "[$Hi $He]").
+           iApply (IH false _ _ _ _ _ with "[$Hi $He $Htr1]").
+           1: iApply (refine_inst_persist with "Hapc").
+           1: iApply "Hnp".
+           1: (iPureIntro; exact F2).
+           1: iApply "rQ2".
+           1: iApply "rh2". }
+
+      (* ---- 2: THE SELF-CALL (PLAN-arrv-auto D5).  A non-entry arrival at
+         the loop head with `self` set: the symbolic side fires the loop's own
+         block at the PINNED fixed parameters `subst (sc_fix sc) trans`, the
+         concrete side (cself_of) at `inst (sc_fix sc) ι0` -- related by
+         refine_inst_subst from "Htr", which is what the ι0/trans premise is
+         for.  That the pc is a SyncVal comes from the head being the table's
+         first key, i.e. a lookup hit.  Concretely this is the MIDDLE
+         disjunct: rprop_right past the exit, rprop_left into the self arm.
+         After the block it is the block case verbatim (demonic nextpc, two
+         hops, IH). *)
+      2: { destruct (andb (negb first) (is_head tbl ta)) eqn:Hhd; [|discriminate].
+           subst self.
+           apply andb_prop in Hhd as [Hfirst Hhd].
+           apply negb_true_iff in Hfirst; subst first.
+           destruct (is_head_lookup tbl ta Hhd) as [[x i] Hlk'].
+           iDestruct (lookup_instr_sound_repₚ instrs words _ _ a Hlk' with "[$Hi $Ha]")
+             as (v) "[%Hfact _]".
+           destruct Hfact as [-> _].
+           rewrite RVToOption_sync. cbn [cself_of option_map].
+           unfold CHeapSpec.angelic_binary.
+           iApply rprop_right. iApply rprop_left.
+           cbn beta iota.
+           unfold CHeapSpec.bind at 1, SHeapSpec.bind at 1.
+           iApply (rexec_block_at (sc_blk sc) (inst (sc_fix sc) ι0) v
+                     nil (subst (sc_fix sc) trans) ta with "[] Ha").
+           { iApply (refine_inst_subst (T := Sub (blk_fixed (sc_blk sc))) (sc_fix sc)).
+             iApply "Htr". }
+           2: iApply "rh".
+           iIntros (w1 θ1). iModIntro. iIntros (apc' tapc') "#Hapc".
+           iIntros (ch1 sh1) "#rh1".
+           iPoseProof (forgetting_unconditionally with "rΦ") as "rQ1".
+           iClear "rΦ".
+           unfold CHeapSpec.bind at 1, SHeapSpec.bind at 1.
+           iApply HeapSpec.refine_demonic.
+           2: iApply "rh1".
+           iIntros (w2 θ2). iModIntro. iIntros (np' tnp') "#Hnp".
+           iIntros (ch2 sh2) "#rh2".
+           iPoseProof (forgetting_unconditionally with "rQ1") as "rQ2".
+           iClear "rQ1".
+           pose proof (factors_four θ1 Hfac) as F1.
+           pose proof (factors_four θ2 F1) as F2.
+           rewrite !dbundle3_persist in F2.
+           clear F1.
+           rewrite forgetting_itable_relW. rewrite forgetting_etable_rel.
+           iPoseProof (refine_inst_persist (AT := Sub Σ0) with "Htr") as "Htr1".
+           rewrite <- !persist_itableW_trans. rewrite <- !persist_etable_trans.
+           rewrite !(persist_trans (A := Sub Σ0)).
+           iApply (IH false _ _ _ _ _ with "[$Hi $He $Htr1]").
            1: iApply (refine_inst_persist with "Hapc").
            1: iApply "Hnp".
            1: (iPureIntro; exact F2).
@@ -2025,35 +2037,33 @@ Section CFGVerificationDerived.
          first bullet verbatim: both `pure`s bind at acc_refl, so unfolding T
          collapses the world bookkeeping and what is left is the continuation
          applied at acc_refl -- i.e. unconditionally_T. *)
-      apply andb_prop in Hcol as [Hfirst Hstop].
+      apply andb_prop in Hcol as [Hfirst Hex].
       apply negb_true_iff in Hfirst; subst first.
-      apply orb_prop in Hstop as [Hex | Hhd].
-      { iPoseProof (is_exit_sound_repₚ cexit _ _ _ Hex with "[$He $Ha]")
-          as "%Hfact".
-        destruct Hfact as (v & -> & Hcond).
-        rewrite RVToOption_sync.
-        rewrite (proj2 (exit_hit_spec cexit v) Hcond). rewrite orb_true_r.
-        unfold CHeapSpec.angelic_binary.
-        iApply rprop_left.
-        unfold CHeapSpec.pure, SHeapSpec.pure, T; cbv beta.
-        iPoseProof (unconditionally_T with "rΦ") as "rΦ0".
-        iDestruct ("rΦ0" $! (SyncVal v) ta with "Ha") as "rΦ1".
-        iApply ("rΦ1" $! ch sh with "rh"). }
-      (* the LOOP HEAD (PLAN-loop-rule.md): `loop` is true, so the concrete
-         side may stop here too; that the pc is a SyncVal comes from the head
-         being the table's first key, i.e. a lookup hit. *)
-      apply andb_prop in Hhd as [-> Hhd].
-      destruct (is_head_lookup tbl ta Hhd) as [[x i] Hlk'].
-      iDestruct (lookup_instr_sound_repₚ instrs words _ _ a Hlk' with "[$Hi $Ha]")
-        as (v) "[%Hfact _]".
-      destruct Hfact as [-> _].
-      rewrite RVToOption_sync. cbn [negb andb orb].
+      iPoseProof (is_exit_sound_repₚ cexit _ _ _ Hex with "[$He $Ha]")
+        as "%Hfact".
+      destruct Hfact as (v & -> & Hcond).
+      rewrite RVToOption_sync.
+      rewrite (proj2 (exit_hit_spec cexit v) Hcond). cbn [negb andb].
       unfold CHeapSpec.angelic_binary.
       iApply rprop_left.
-      unfold CHeapSpec.pure, SHeapSpec.pure, T; cbv beta.
-      iPoseProof (unconditionally_T with "rΦ") as "rΦ0".
-      iDestruct ("rΦ0" $! (SyncVal v) ta with "Ha") as "rΦ1".
-      iApply ("rΦ1" $! ch sh with "rh").
+      (* D6a: a LOOP VC (self = Some) folds its opened cells back first
+         (auto_close / cauto_close); an ordinary VC stops outright. *)
+      destruct self as [sc|]; cbn [cself_of option_map cauto_close].
+      - unfold CHeapSpec.bind at 1, SHeapSpec.bind at 1.
+        iApply (rauto_close os).
+        2: iApply "rh".
+        iIntros (w1 θ1). iModIntro. iIntros (u tu) "_".
+        iIntros (ch1 sh1) "#rh1".
+        iPoseProof (forgetting_unconditionally with "rΦ") as "rQ1".
+        iClear "rΦ".
+        unfold CHeapSpec.pure, SHeapSpec.pure, T; cbv beta.
+        iPoseProof (unconditionally_T with "rQ1") as "rQ0".
+        iApply ("rQ0" with "[] rh1").
+        iApply (refine_inst_persist with "Ha").
+      - unfold CHeapSpec.bind, CHeapSpec.pure, SHeapSpec.pure, T; cbv beta.
+        iPoseProof (unconditionally_T with "rΦ") as "rΦ0".
+        iDestruct ("rΦ0" $! (SyncVal v) ta with "Ha") as "rΦ1".
+        iApply ("rΦ1" $! ch sh with "rh").
     Qed.
 
     (* rexec_cfg_addr: refinement of the gmap concrete executor by the  *)
@@ -2086,30 +2096,30 @@ Section CFGVerificationDerived.
         (* `{w : World}` must be ANNOTATED: `trans : Sub Σ0 w` now precedes the
            table arguments, and `Sub` takes an LCtx, so leaving `w` to be
            inferred elaborates it as an LCtx and `SInstrTableW w` then fails. *)
-        (fuel : nat) (loop first : bool) {w : World} {Σ0 : LCtx} (trans : Sub Σ0 w)
-        (tbl : SInstrTableW w) (exits : SExitTable w) :
-      (itable_relW instrs words tbl ∗ etable_rel cexit exits ⊢
+        (fuel : nat) {Σ0 : LCtx} (self : option (SelfCall Σ0)) (ι0 : Valuation Σ0)
+        (first : bool) {w : World} (trans : Sub Σ0 w)
+        (tbl : SInstrTableW w) (exits : SExitTable w) (os : SOpened w) :
+      (itable_relW instrs words tbl ∗ etable_rel cexit exits ∗
+        ℛ⟦RInst (Sub Σ0) (Valuation Σ0)⟧ ι0 trans ⊢
        ∀ a ta, ℛ⟦RVal ty_xlenbits⟧ a ta -∗
        ∀ na tna, ℛ⟦RVal ty_xlenbits⟧ na tna -∗
        ∀ cΦ sΦ, ⌜Factors (dbundle3 trans tbl exits) sΦ⌝ -∗
          ℛ⟦□ᵣ (RVal ty_xlenbits -> RHeap -> LogicalSoundness.RProp)⟧ cΦ sΦ -∗
        ∀ ch sh, ℛ⟦RHeap⟧ ch sh -∗
          ℛ⟦LogicalSoundness.RProp⟧
-            (cexec_cfg_addr instrs words cexit fuel loop first a na cΦ ch)
-            (sexec_cfg_addr fuel loop first trans tbl exits ta tna sΦ sh))%I.
+            (cexec_cfg_addr instrs words cexit fuel (cself_of self ι0) first a na cΦ ch)
+            (sexec_cfg_addr fuel self first trans tbl exits os ta tna sΦ sh))%I.
     Proof.
       (* The flags are REVERTED along with the rest: the goal fixes them, but
          the recursive calls inside sexec_cfg_addr pass other values, so the
          induction hypothesis is needed at every flag pair. *)
-      revert first w trans tbl exits.
-      induction fuel as [|n' IH]; intros first w trans tbl exits.
+      revert first w trans tbl exits os.
+      induction fuel as [|n' IH]; intros first w trans tbl exits os.
       - apply rexF0.
-      - (* `Set Implicit Arguments` (file top) makes rexFS's instrs/words/
-           cexit IMPLICIT -- they are inferable from IH -- so its first
-           EXPLICIT arguments are n', loop and first.  Passing them
-           positionally mis-slots and reports "instrs ... expected to have
-           type nat". *)
-        apply (rexFS n' loop first IH).
+      - (* `Set Implicit Arguments` (file top) makes every rexFS argument
+           that IH determines IMPLICIT (instrs, words, cexit, self, ι0), so
+           positional arguments mis-slot; hence the fully explicit `@`. *)
+        apply (@rexFS instrs words cexit Σ0 n' self ι0 first IH).
     Qed.
 
     (* ------------------------------------------------------------------ *)
@@ -2149,7 +2159,7 @@ Section CFGVerificationDerived.
     Section ConcreteTriple.
       Import CHeapSpec.notations.
 
-      Definition cexec_triple_addr {Σ : LCtx} (loop : bool)
+      Definition cexec_triple_addr {Σ : LCtx} (self : option (SelfCall (Σ ▻ "a"∷ty_xlenbits)))
         (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
         (words : bv xlenbits -> bv word)
         (cexit : RelVal ty_xlenbits) (fuel : nat)
@@ -2170,7 +2180,10 @@ Section CFGVerificationDerived.
            step.  See exec_instruction_prologue (Verifier.v). *)
         np <- CHeapSpec.demonic _ ;;
         _  <- CHeapSpec.produce req lenv.["a"∷ty_xlenbits ↦ a] ;;
-        na <- cexec_cfg_addr instrs words cexit fuel loop true a np ;;
+        (* The self-call's fixed parameters are pinned through THIS run's
+           valuation, as sexec_triple_addr pins them through δ1. *)
+        na <- cexec_cfg_addr instrs words cexit fuel
+                (cself_of self lenv.["a"∷ty_xlenbits ↦ a]) true a np ;;
         CHeapSpec.consume ens lenv.["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ na].
 
     End ConcreteTriple.
@@ -2698,7 +2711,7 @@ Section CFGVerificationDerived.
     (* the latter cannot work here.  Otherwise this is the old proof:       *)
     (* the guard, the four _forget transports, itable_relW_zip_pred, and    *)
     (* the executor dispatched by rexec_cfg_addr are all unchanged.         *)
-    Lemma rexec_triple_addr {Σ : LCtx} (loop : bool)
+    Lemma rexec_triple_addr {Σ : LCtx} (self : option (SelfCall (Σ ▻ "a"∷ty_xlenbits)))
       (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
       (words : bv xlenbits -> bv word)
       (cexit : RelVal ty_xlenbits) (fuel : nat)
@@ -2710,8 +2723,8 @@ Section CFGVerificationDerived.
         ℛ⟦□ᵣ (RUnit -> RHeap -> LogicalSoundness.RProp)⟧ cPhi sPhi -∗
         ∀ (ch : SCHeap) (sh : SHeap w), ℛ⟦RHeap⟧ ch sh -∗
           ℛ⟦LogicalSoundness.RProp⟧
-            (cexec_triple_addr loop req instrs words cexit fuel ens tbl exits cPhi ch)
-            (sexec_triple_addr loop req tbl exits fuel ens (w := w) sPhi sh).
+            (cexec_triple_addr self req instrs words cexit fuel ens tbl exits cPhi ch)
+            (sexec_triple_addr self req tbl exits fuel ens (w := w) sPhi sh).
     Proof.
       iIntros (cPhi sPhi) "%Hoi #rPhi". iIntros (ch sh) "#rh".
       unfold cexec_triple_addr, sexec_triple_addr.
@@ -2771,9 +2784,12 @@ Section CFGVerificationDerived.
                                 (words_of_env (@wterm_take _) (@wterm_drop _)
                                    (env.take (words_ctx (length tbl)) δw))))) as "#Hi".
                { iApply (itable_relW_zip_pred with "[$Hi0 $Hws $Hw0]"). }
+               (* rexec_cfg_addr's ι0/trans premise: the run's own valuation
+                  against δ1, i.e. "Hd1" carried across th2. *)
+               iPoseProof (refine_inst_persist with "Hd1") as "#Htr".
                unfold CHeapSpec.bind. unfold SHeapSpec.bind.
-               iApply (rexec_cfg_addr instrs words cexit fuel loop true _ _ _
-                         with "[$Hi $He]").
+               iApply (rexec_cfg_addr instrs words cexit fuel self _ true _ _ _ _
+                         with "[$Hi $He $Htr]").
                (* FIVE premises: two RVal, the Factors one, then the □ᵣ/RHeap
                   pair, which the RHeapSpec-folded statement used to supply
                   automatically. *)
@@ -2799,13 +2815,14 @@ Section CFGVerificationDerived.
        rcfg_verification_condition's bare `rsolve`, which now applies the
        lemma by hand (three goals, two of them still rsolve). *)
 
-    Definition ccfg_verification_condition {Σ : LCtx} (loop : bool)
+    Definition ccfg_verification_condition {Σ : LCtx}
+      (self : option (SelfCall (Σ ▻ "a"∷ty_xlenbits)))
       (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
       (words : bv xlenbits -> bv word)
       (cexit : RelVal ty_xlenbits) (fuel : nat)
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
       (tbl : SInstrTable (wlctx Σ)) (exits : SExitTable (wlctx Σ)) : Prop :=
-      CHeapSpec.run (cexec_triple_addr loop req instrs words cexit fuel ens tbl exits).
+      CHeapSpec.run (cexec_triple_addr self req instrs words cexit fuel ens tbl exits).
 
     Lemma rcfg_verification_condition {Σ : LCtx}
       (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
@@ -2814,7 +2831,7 @@ Section CFGVerificationDerived.
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
       (tbl : SInstrTable (wlctx Σ)) (exits : SExitTable (wlctx Σ)) {w} :
       ⊢ RSat LogicalSoundness.RProp (w := w)
-          (ccfg_verification_condition false req instrs words cexit fuel ens tbl exits)
+          (ccfg_verification_condition None req instrs words cexit fuel ens tbl exits)
           (scfg_verification_condition req tbl exits fuel ens w).
     Proof.
       unfold ccfg_verification_condition, scfg_verification_condition.
@@ -2824,26 +2841,28 @@ Section CFGVerificationDerived.
          constant continuation `fun w1 θ1 _ h1 => block` is what makes the
          premise true, by omega_indep_block. *)
       unfold CHeapSpec.run. unfold SHeapSpec.run.
-      iApply (rexec_triple_addr false req instrs words cexit fuel ens tbl exits).
+      iApply (rexec_triple_addr None req instrs words cexit fuel ens tbl exits).
       - iPureIntro. apply omega_indep_block.
       - rsolve.
       - rsolve.
     Qed.
 
-    (* The same for a LOOP VC (PLAN-loop-rule.md): only the flag differs. *)
-    Lemma rcfg_loop_verification_condition {Σ : LCtx}
-      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
+    (* The same for a LOOP VC (PLAN-arrv-auto D5): only `self` differs, the
+       loop's own block called back at its head. *)
+    Lemma rcfg_loop_verification_condition (b : BlkAnnot)
+      (req : Assertion (blk_ctx b ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
       (words : bv xlenbits -> bv word)
       (cexit : RelVal ty_xlenbits) (fuel : nat)
-      (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
-      (tbl : SInstrTable (wlctx Σ)) (exits : SExitTable (wlctx Σ)) {w} :
+      (ens : Assertion (blk_ctx b ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
+      (tbl : SInstrTable (wlctx (blk_ctx b))) (exits : SExitTable (wlctx (blk_ctx b))) {w} :
       ⊢ RSat LogicalSoundness.RProp (w := w)
-          (ccfg_verification_condition true req instrs words cexit fuel ens tbl exits)
-          (scfg_loop_verification_condition req tbl exits fuel ens w).
+          (ccfg_verification_condition (Some (self_of_blk b)) req instrs words cexit fuel
+             ens tbl exits)
+          (scfg_loop_verification_condition b req tbl exits fuel ens w).
     Proof.
       unfold ccfg_verification_condition, scfg_loop_verification_condition.
       unfold CHeapSpec.run. unfold SHeapSpec.run.
-      iApply (rexec_triple_addr true req instrs words cexit fuel ens tbl exits).
+      iApply (rexec_triple_addr (Some (self_of_blk b)) req instrs words cexit fuel ens tbl exits).
       - iPureIntro. apply omega_indep_block.
       - rsolve.
       - rsolve.
@@ -2856,7 +2875,7 @@ Section CFGVerificationDerived.
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
       (tbl : SInstrTable (wlctx Σ)) (exits : SExitTable (wlctx Σ)) {w} :
       RefineCompat (LogicalSoundness.RProp)
-        (ccfg_verification_condition false req instrs words cexit fuel ens tbl exits) w
+        (ccfg_verification_condition None req instrs words cexit fuel ens tbl exits) w
         (scfg_verification_condition req tbl exits fuel ens w) _ :=
       MkRefineCompat (rcfg_verification_condition req instrs words cexit fuel ens tbl exits).
 

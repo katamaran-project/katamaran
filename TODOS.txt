@@ -349,13 +349,14 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	  (2) state take_first's precondition as `vs <> []` instead of `n <> 0` (equivalent given the arrv, w >= 1), so a
 	  known cons value discharges it in the solver (Verifier.v + SpecIris.v + AUDIT row; check whether the loop-glue
 	  takes also have a known cons value); (3) leave it. Claude's recommendation: (2).
-	+ try_isolate_inner (Solver.v, 8ee330d7): its secLeakT s guard is "load-bearing" only because of the tag
-	  (y - s is NonSyncVal a a <> SyncVal a). Under pairs the inversion is exact; drop the guard (relval_isolate).
+	+ DONE 2026-11-09 (PLAN-bv-arith-solver O6): try_isolate_inner REMOVED, replaced by the unguarded S2
+	  lin_isolate + pick_pref (archive .claude/archive/old-bvadd-rules-2026-11-09.md).
 	Pre-RSA, same cause (used by RSA, lower priority):
 	+ same_leaves guard on peval's ring normalisation and the kept `0 * a` atoms (PartialEvaluation.v, 09-30);
 	  "solver drops public zero atoms" only for PUBLIC atoms (Solver.v, a1eb199a): x - x -> 0 becomes sound outright.
 	+ the commented-out generic peval_bvand/bvor (9478b8d2) and the missing xor rules (O4 survey).
-	+ the try_bvadd_cancel_* family's secLeak/SyncVal guards (Solver.v, check-scalar era).
+	+ DONE 2026-11-09: try_bvadd_cancel / try_bvadd_cancel_propeq REMOVED (subsumed by S1 lin_decide, unguarded);
+	  try_bvadd_cancel_val_propeq is kept (it weakens, unguarded).
 	The RSA peval rules (bvtake_zext, rev, append, same-width sext, regroup) are plain bv identities and simply port.
 	MIGRATION RISK, not a workaround (corrected 2026-10-30): arrv publicness-by-framing (PLAN-arrv §1.2, Emiel's
 	"framing does the publicness") relies on the TAGGED split secLeak (op t1 t2) <-> secLeak t1 /\ secLeak t2, and so
@@ -374,11 +375,31 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 	+ A. AUTOMATIC take/add: when a load/store address lands inside an arrv chunk, the executor opens the cell and
 	  closes it again itself (VeriFast-style auto-open), instead of take_first/take_last/add_first/add_last
 	  annotations at every access. Removes most per-instruction annotations; LoopN's generated ones go too.
+	  STATUS (2026-11-10, PLAN-arrv-auto D3): the OPEN half is built (Verifier.v auto_open / sexec_before, light side
+	  only, heavy side red until D4 + D6a); the close half is D4.
+	  STATUS (2026-11-10, D4): the CLOSE half is built too (Verifier.v auto_close at a loop-VC stop: fold the cells
+	  auto_open opened, count0 on shape-unique count-0 arrays), light side only; heavy side waits for D6a.
+	  STATUS (2026-11-16, PLAN-arrv-auto P4): DONE. Heavy side D6a green; every loop migrated to the suffix form
+	  (P3), where the self-call consumes the tail and no loop carries ghosts.
+	+ peval is NOT a normal form for bv sums (found by PLAN-arrv-auto D3's census, 2026-11-10):
+	  peval(4+(-c+nl+s)) = 4 +ᵇ (s +ᵇ nl -ᵇ c) but peval(4+(0xffffffff*c+nl+s)) = 4 +ᵇ (s +ᵇ nl +ᵇ 0xffffffff *ᵇ c),
+	  Term_eqb false. Every syntactic-modulo-peval match (auto_open's cell test, lookup_instr, is_exit, blk_code_in)
+	  can miss equal addresses. Harmless so far (auto_open skips empty arrays, so a miss cannot force a doomed
+	  open); fix by canonicalising `-ᵇ c` and `0xffffffff *ᵇ c` to one form in peval if a match ever needs it.
 	+ B. ONE array with a cursor instead of the done/rest split in loop invariants: a load reads element i of vs, a
 	  store updates element i. No split, so no seeds/glue at loop boundaries: empty, empty_at, join, pad, split,
 	  empty_elim, nonempty, lockstep, flip become unnecessary. Needs solver/peval support for list index/update
 	  terms and their bounds. Interacts with diagnostics/arrv-loop-cost-drivers.md: the angelic ambiguity it measured
 	  was between done and rest chunks of the same shape.
+	  EVIDENCE (2026-11-05, PLAN-rsa 3c, montymul outer body): a READ-ONLY array split by take_first loses its bare
+	  value (VY := cons x r), and two inner-loop blocks' value equations (`cons x r = rev yd ++ yr`, then
+	  `rev yd ++ yr = rev yd' ++ yr'`) must then be chained by a stopgap closer (RsaMontymulOuter.rv_chain).
+	  With B, y stays `arrv y n VY` throughout and framing alone carries it. A take_first-style auto-open (A
+	  without B's index terms) would reproduce the same elimination.
+	  STATUS (2026-11-16, PLAN-arrv-auto P4): NOT built, mostly moot. The suffix form (block pre/post state only the
+	  unprocessed suffix; a read-only array keeps ONE value) removed the done/rest split inside loops, and
+	  rv_chain is deleted (7c0ca291). The glue CLems that keep users (empty_at, flip, empty_elim, take_last, join;
+	  Memmove (b), CheckScalar, Muladd, RsaMontymulOuter) stay; lockstep had none and is deleted.
 	Possibilities, only if needed:
 	+ Before planning A: a short feasibility probe of where it hooks in -- how mem_read/mem_write's contracts
 	  consume ptstomem, and whether a fallback can open an enclosing arrv chunk when no cell chunk matches.
@@ -389,10 +410,19 @@ Would it make sense to have an invariant like the leakage invariant for the pc?
 - skills describe the TAGGED RelVal model (2026-11-03, Emiel: leave them for now, he is streamlining the skills): after
 	the relval-pair merge, formula_bool/formula_relop are POINTWISE (P l /\ P r) and secLeak rv := projLeft rv =
 	projRight rv; there is no "NonSyncVal => False" any more. Stale text in secret-data-walls (whole premise),
-	relval-model, relval-rewrite-over-secrets, core-executor-internals, cfgver-solve-vc, cfgver-executor,
+	relval-model, relval-rewrite-over-secrets, core-solver/core-monads, cfgver-solve-vc, cfgver-executor,
 	rocq-implementation + references/peval-mask-algebra.md (grep 'NonSyncVal.*False' under .claude/skills).
 - merge gate DISABLED (2026-11-03, Emiel: "cost us more than it has gained us"): .git/hooks/pre-merge-commit renamed to
 	pre-merge-commit.disabled-2026-11-03; scripts/gate.sh kept for manual use. Docs still describe it as mandatory:
 	branch-workflow + phase-check skills ("runs once, at the merge", the accepted-risk section), CLAUDE.md (Results.v
 	"the merge gate's build target", phase-check paragraph), git-workflow-guard.sh's deny text. Fold into the skill
 	streamlining. Also decide the phase-check step 2: -vos/-vok leaves no .vo (measured slower than a full rebuild).
+- S4 closer hardening: DESIGNED, NOT BUILT (Emiel, 2026-11-09: "If we ever run into such a problem again, we should
+	definitely do S4."). Design: case_study/RiscvPmp/CFGVer/plans/PLAN-bv-arith-solver.md, "S4 closer hardening (C)".
+	+ Trigger: a closer leaf (rv_leaf / bv_lin, Example/Muladd/MuladdParamClose.v) that times out in lia, a FALSE
+	  ground leaf reaching the closer, or true leaves spending their time translating irrelevant hypotheses.
+	+ Fix: (1) precheck -- fail a leaf at once if its negation is ground-decidable; (2) relevance filter -- run bv_lin
+	  first on the hypotheses transitively connected to the goal through shared variables, full context as fallback.
+	+ Why deferred: the one motivating case (ZZMmqLeafPin.v, 2026-11-05: false `q = 0x180 + q` given 430 hypotheses,
+	  lia timeout 60 s; true leaves >98% of their time in translation) is refuted by solver rule S1 since O2; the
+	  2026-11-09 census (ZZMmqQPin.v) finds no 0x180 leaf among valid_mmq_loop's 10 remaining asserts.

@@ -32,8 +32,12 @@ out=$(printf '%s' "$input" | jq -r '
 out=${out:0:20000}
 [ -n "$out" ] || exit 0
 
+# JSON additionalContext, NOT plain stdout: a PostToolUse hook's plain stdout is
+# shown in the transcript view only and never reaches the model (verified
+# 2026-11-11; until then every pointer this hook produced was invisible).
 note() {
-  printf 'SKILL POINTER (rocq-error-injector): %s\n' "$1"
+  jq -n --arg m "SKILL POINTER (rocq-error-injector): $1" \
+    '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null
 }
 
 hit=""

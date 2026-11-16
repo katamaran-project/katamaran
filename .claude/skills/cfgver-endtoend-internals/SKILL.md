@@ -16,15 +16,14 @@ description: >
 How `cfg_instrs_endToEnd(_with_memory)` are proved inside — needed when extending
 them (as was done for the memory variant), not when calling them.
 
-> **Since 2026-10-02 only `cfg_instrs_endToEnd_gen` has a real proof body**
-> (data at any disjoint addresses, `Adequacy.instrsAndDataMemory_at`).
-> `cfg_instrs_endToEnd` (data = `[]`) and `cfg_instrs_endToEnd_with_memory`
-> (contiguous data, via `contig_data_layout`) are short `refine`s of it, and
-> the non-memory `cfg_instrs_verified`/`cfg_instrs_safe` were DELETED as dead.
-> The register-path body below is historical (the idioms still apply inside
-> `_gen`, which uses `cfg_instrs_safe_with_mem`).
+> Only `cfg_instrs_endToEnd_gen` has a real proof body (data at any disjoint
+> addresses, `Adequacy.instrsAndDataMemory_at`). `cfg_instrs_endToEnd` (data = `[]`)
+> and `cfg_instrs_endToEnd_with_memory` (contiguous data, via `contig_data_layout`)
+> are short `refine`s of it. The non-memory `cfg_instrs_verified`/`cfg_instrs_safe`
+> are deleted. The idioms below still apply inside `_gen`, which uses
+> `cfg_instrs_safe_with_mem`.
 
-## Register-path proof body (historical `cfg_instrs_endToEnd`)
+## Register-path proof body (idioms; `cfg_instrs_endToEnd` itself is a refine of `_gen`)
 
 ```coq
 iApply (cfg_instrs_safe γ1 γ2 valid_contract).   (* NOT `contract`: see below *)
@@ -35,8 +34,7 @@ iFrame "∗ #".
 by iFrame "∗ #".         (* second iFrame closes the residual after the first *)
 ```
 
-- **`contract` is IMPLICIT since 2026-09-28** (PLAN-valid-blk-annot Phase 4):
-  under `Set Implicit Arguments` it is inferable from
+- **`contract` is IMPLICIT**: under `Set Implicit Arguments` it is inferable from
   `valid_contract : ValidCFGVerifierContract contract`, so passing `contract`
   positionally is a type error ("`contract` has type `CFGVerifierContract` while
   it is expected to have type `ValidCFGVerifierContract ?contract`"). Pass the
@@ -81,8 +79,7 @@ argument is `γ1 : RegStore`) but **explicit** in `cfg_instrs_safe_with_mem`
 `RegStore` is expected is the tell.
 
 The same applies to the `gen_contract_noninterferent_rel*` **bridges**, and it
-bites when one bridge delegates to another (as `_param` does to `_rel_classed`
-since 2026-08-18). **Every** data argument — `reg_specs`, `mem_specs`, `instrs`,
+bites when one bridge delegates to another. **Every** data argument — `reg_specs`, `mem_specs`, `instrs`,
 `bound`, `fuel`, `init_addr` — is implicit, because
 each occurs in some premise's type, so the first *explicit* argument is `HND`. The
 tell is a type error naming `NoDup`:
@@ -99,8 +96,7 @@ Use the `(name := v)` form (implicits accept it; explicit arguments do not).
 float — and so does
 `mem_specs` when you are instantiating it at `[]`, for a reason worth knowing:
 
-> **Unification will not solve `map f ?l ≡ []`.** Verified in 9 ms on a scratch
-> probe — `eapply` on a `map S ?l = map S ?l` lemma against `[] = []` fails with
+> **Unification will not solve `map f ?l ≡ []`.** `eapply` on a `map S ?l = map S ?l` lemma against `[] = []` fails with
 > *"Unable to unify `map S ?M = map S ?M` with `[] = []`"*. The conclusion's data
 > slot is `map (concretize_mem init_addr) ?mem_specs`, so a bare `eapply` can never
 > pin `?mem_specs := []`. Supplying it by **name** succeeds instead, because that
@@ -116,18 +112,14 @@ the concretized form, since `map (concretize_reg ia) (map reg_spec_to_rel rs) = 
 
 ## The unified bridge (`gen_contract_noninterferent_u`)
 
-Since 2026-08-18 there are only **two** real bridge implementations —
-`gen_contract_noninterferent_u` (general) and `_u_simple` — over
-`gen_contract_u`'s two data lists. `_param`, `_param_simple`,
-`_rel_classed_simple` and `_rel_bytes_simple` survive as *thin delegations*, which
-is deliberate: calling `_u` directly costs a goal rewrite, two mandatory named
-implicits, an ordering line and two extra bullets **at every call site**, so the
-wrappers exist to absorb that instead of exporting it to 13 `Result` files. The
-three general bridges (`_rel`, `_rel_classed`, `_rel_bytes`) were deleted.
-**`_rel` came back 2026-09-29** as a THIRD real implementation (not a
-delegation: it is unclassed, so its memory half is `gen_mem_pre_rel_concretize`
-+ `gen_implpre_mem`, the pre-classing route) for the flat muladd with loop
-blocks, whose entry ghosts need one existential per cell. Its exit is
+Two real bridge implementations — `gen_contract_noninterferent_u` (general) and
+`_u_simple` — over `gen_contract_u`'s two data lists. `_param`, `_param_simple`,
+`_rel_classed_simple` and `_rel_bytes_simple` are *thin delegations*, deliberately:
+calling `_u` directly costs a goal rewrite, two mandatory named implicits, an
+ordering line and two extra bullets at every call site. `_rel` is a THIRD real
+implementation (unclassed: its memory half is `gen_mem_pre_rel_concretize` +
+`gen_implpre_mem`) for the flat muladd with loop blocks, whose entry ghosts need
+one existential per cell. Its exit is
 `init_addr + 4·|instrs|`; a caller stating a literal exit must `replace` it
 into that form first, or naming `bound`/`fuel` makes the `eapply` miss.
 
@@ -136,9 +128,7 @@ concatenation the trusted side already assumed. Its `ImplPre` therefore splits
 both the resource and the hypotheses, via three small lemmas added for it:
 `interp_mem_app` (just `map_app` + `big_sepL_app`, since
 `interp_mem_with_public_memory` is a `big_sepL`), `gen_init_mem_app`, and
-`declare_init_mem_app`. This is the generalisation the old `_bytes` bridge's
-header comment explicitly asked for, having fixed its word list to `[]` to avoid
-exactly this split.
+`declare_init_mem_app`.
 
 Three traps when delegating to it, each of which is a *different* answer for the
 two granularities:
@@ -166,8 +156,8 @@ The chain threads the gmap instruction ownership
 `instrs : list AST` (= `cfg_instrs contract`, via the `contractInstrs` premise),
 materialized from raw memory by `instrsMemory` (code only) / `instrsAndDataMemory`
 (code + data words) / `intro_ptsto_instrs` — internally via `big_sepM_insert` with
-side condition `instrs_of_list_fresh`. Since PLAN-valid-blk-annot Phase 4 there is
-no `strip`/`fmap` bridge in `cfg_instrs_endToEnd*` any more: that projection
+side condition `instrs_of_list_fresh`. There is no `strip`/`fmap` bridge in
+`cfg_instrs_endToEnd*`: that projection
 happens ONCE, where `cfg_instrs_verified[_with_mem]` unseal
 `ValidCFGVerifierContract` at the top of their proofs (the annotated `instrs'`
 exists only from there to the `Qed`; its `blocksSound` comes from
@@ -192,12 +182,12 @@ the rel assertion directly, in four moves:
 `big_opL_permutation` applies to index-INDEPENDENT bodies (`λ _ : nat, f`), and
 `interp_mem_with_public_memory`'s body ignores the index.
 
-Four traps, each of which cost a round trip:
+Four traps:
 
 - **The per-group lemmas need only the `is_pub` hypothesis, not `is_exist`.**
   `interp_mem_with_public_memory` branches on the publicness bit and ignores the
   value slot entirely, so the group conversion never has to know the group is
-  existential (`Secret`/`Public`; `PVExist` before 2026-10-09).
+  existential (`Secret`/`Public`).
 - **`μ1`/`μ2` are IMPLICIT in `gen_implpre_mem_class`** (they occur in
   `HInitMem1`'s type, under `Set Implicit Arguments`) — and this differs from the
   same statement at a file's top level. Passing them positionally reports

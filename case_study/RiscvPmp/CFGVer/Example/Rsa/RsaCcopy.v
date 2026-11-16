@@ -144,6 +144,7 @@ Ltac solve_cc_vc :=
   try solve_symbase_fetch;
   cbn [Erasure.inst_symprop];
   cbn -[Erasure.inst_symprop] in * |- ;
+  erasure_norm; cbn -[Erasure.inst_symprop];   (* Contracts.erasure_norm *)
   mb_search_cc.
 
 (* the whole discharge: an angelic step leaves `∃ (_ : P), Q`, and eexists
@@ -154,6 +155,7 @@ Ltac solve_cc_vc :=
 Ltac solve_cc_all :=
   solve [ unshelve solve_cc_vc;
           try (cbn [Erasure.inst_symprop]; cbn -[Erasure.inst_symprop] in * |- ;
+               erasure_norm; cbn -[Erasure.inst_symprop];
                unshelve mb_search_cc) ].
 
 Definition ccf_instrs : list AST :=
@@ -197,108 +199,131 @@ Definition lnil {Σ σ} : Term Σ (ty.list σ) := term_val (ty.list σ) nil.
 Definition hl4 {Σ σ} (a b c d : Term Σ σ) : list (Term Σ σ) :=
   List.cons a (List.cons b (List.cons c (List.cons d nil))).
 
-(* The loop takes each byte with clem_arrv_take_first in both phases.  In
-   the header phase the remainder is h_k :: .., and the take's equation
-   `h_k :: .. = x :: r` decomposes (cons is injective on the pair), so x IS
-   h_k and the stored byte stays syntactically h_k. *)
-
-(* the source's DONE array: a tag of br_ccopy's own *)
-Definition cc_sd : string := "ccopy.sd".
-
 (* ------------------------------------------------------------------------ *)
-(* 1. THE LOOP                                                              *)
+(* 1. THE LOOP (PLAN-arrv-auto P3: a non-tail self-call)                    *)
 (* ------------------------------------------------------------------------ *)
-(* Parameters: src s, dst d, the limb count nl (total n = nl + 4), the mask  *)
-(* M (A0 = -ctl), the header bytes h0..h3, the limbs' values sl (src) and   *)
-(* dl (dst, its old value).                                                 *)
-Definition cclCtx : LCtx :=
-  ["q"∷ty_xlenbits; "s"∷ty_xlenbits; "d"∷ty_xlenbits; "nl"∷ty_xlenbits; "M"∷ty_xlenbits;
+(* The contract states only the unprocessed SUFFIX.  FIXED: the code base q,*)
+(* the source START S and END E (A3), the destination end F, the mask M     *)
+(* (A0 = -ctl), the header bytes h0..h3 and the limbs' values sl (src), dl  *)
+(* (dst, old).  ENTRY: the cursors p (src), r (dst), the count c and the    *)
+(* two suffix values.  The PHASE is the cursor's offset p - S: header byte  *)
+(* k (p = S + k) has both suffixes `h_k :: .. :: h3 :: limbs`, so the take's *)
+(* equation decomposes, both bytes ARE h_k and the stored ((h ^ h) & M) ^ h  *)
+(* pevals to h_k; the limbs (4 <= p - S) are unconstrained.  At a self-call *)
+(* p - S is a literal plus one, so the solver folds every wrong phase guard *)
+(* to a false constant and prunes it while executing (an angelic phase      *)
+(* variable left them to the leaf search: 4x slower).  The limb disjunct   *)
+(* comes FIRST so a limb self-call takes it without trying the headers.    *)
+(* The post keeps the destination's remaining header bytes under the same  *)
+(* guards.  No ghosts: auto-open takes both cells, auto-close folds them    *)
+(* back onto what the self-call returned.                                   *)
+Definition cclF : LCtx :=
+  ["q"∷ty_xlenbits; "S"∷ty_xlenbits; "E"∷ty_xlenbits; "F"∷ty_xlenbits; "M"∷ty_xlenbits;
    "h0"∷clem_cell_ty 1; "h1"∷clem_cell_ty 1; "h2"∷clem_cell_ty 1; "h3"∷clem_cell_ty 1;
    "sl"∷clemv_ty 1; "dl"∷clemv_ty 1].
+Definition cclE : LCtx :=
+  ["p"∷ty_xlenbits; "r"∷ty_xlenbits; "c"∷ty_xlenbits;
+   "srest"∷clemv_ty 1; "drest"∷clemv_ty 1].
+Definition cclCtx : LCtx := cclF ▻▻ cclE.
 
-Definition ccl_annot (ts td : string) : list AnnotInstr :=
-  [ {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 ts) ]
-     ; ai_instr := LOAD (bv.of_Z 0) A2 A4 true BYTE
-     ; ai_ghost_after := [ AnnotCLemma (clem_arrv_add_last 1 1 cc_sd) ]; ai_block := None |}
-  ; {| ai_ghost_before := [ AnnotCLemma (clem_arrv_take_first 1 1 td) ]
-     ; ai_instr := LOAD (bv.of_Z 0) A1 A5 true BYTE
-     ; ai_ghost_after := nil; ai_block := None |}
-  ; AST_AnnotInstr (ITYPE (bv.of_Z 1) A2 A6 RISCV_ADDI)
-  ; AST_AnnotInstr (RTYPE A4 A5 A4 RISCV_XOR)
-  ; AST_AnnotInstr (RTYPE A0 A4 A4 RISCV_AND)
-  ; AST_AnnotInstr (RTYPE A5 A4 A4 RISCV_XOR)
-  ; {| ai_ghost_before := nil
-     ; ai_instr := STORE (bv.of_Z 0) A4 A1 BYTE
-     ; ai_ghost_after := [ AnnotCLemma (clem_arrv_add_last 1 1 td) ]; ai_block := None |}
-  ; AST_AnnotInstr (ITYPE (bv.of_Z 1) A1 A1 RISCV_ADDI)
-  ; AST_AnnotInstr (ITYPE (bv.of_Z 0) A6 A2 RISCV_ADDI)
-  ; AST_AnnotInstr (BTYPE (bv.of_Z (-36)) A3 A6 RISCV_BNE) ].
+(* header byte k: p = S + k *)
+Definition ccl_at {Σ} (p S : Term Σ ty_xlenbits) (k : nat) : Assertion Σ :=
+  asn.formula (formula_relop bop.eq p (t_end S (t_lit k))).
+(* the limbs: 4 <= p - S *)
+Definition ccl_limbs {Σ} (p S : Term Σ ty_xlenbits) : Assertion Σ :=
+  asn.formula (formula_relop bop.bvule (t_lit 4) (t_sub p S)).
 
-(* k done, cnt to go, cursors p (src) r (dst); E = s + n the src end *)
-Definition ccl_state {Σ} (ts td : string) (s d n M k cnt p r : Term Σ ty_xlenbits)
-    (sdv srv ddv drv : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  ( clem_arrv_angelic 1 1 cc_sd s k p sdv ∗ clem_arrv_angelic 1 1 ts p cnt (t_end s n) srv
-    ∗ clem_arrv_angelic 1 1 td d k r ddv ∗ clem_arrv_angelic 1 1 td r cnt (t_end d n) drv
-    ∗ A2 ↦ᵣ p ∗ A1 ↦ᵣ r ∗ A3 ↦ᵣ t_end s n ∗ A0 ↦ᵣ M )%asn.
-
-(* the header phase, at header byte k (0..3): everything a literal *)
-Definition ccl_hdr {Σ} (ts td : string) (s d nl M : Term Σ ty_xlenbits)
-    (hs : list (Term Σ (clem_cell_ty 1))) (sl dl : Term Σ (clemv_ty 1)) (k : nat) : Assertion Σ :=
-  ccl_state ts td s d (clem_off nl 4) M (t_lit k) (clem_off nl (4 - Z.of_nat k))
-    (clem_off s (Z.of_nat k)) (clem_off d (Z.of_nat k))
-    (cons_terms (List.firstn k hs) lnil) (cons_terms (List.skipn k hs) sl)
-    (cons_terms (List.firstn k hs) lnil)
-    (cons_terms (List.skipn k hs) dl).
-
-(* the limb phase, c to go: all addresses END - c *)
-Definition ccl_limb {Σ} (ts td : string) (s d nl M c : Term Σ ty_xlenbits)
-    (hs : list (Term Σ (clem_cell_ty 1))) (sd sr dd dr : Term Σ (clemv_ty 1)) : Assertion Σ :=
-  let n := clem_off nl 4 in
-  ccl_state ts td s d n M (t_sub n c) c (t_sub (t_end s n) c) (t_sub (t_end d n) c)
-    (cons_terms hs sd) sr (cons_terms hs dd) dr.
-
-Definition ccl_inv (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits) :=
-  let hs := (hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3")) in
-  let hdr := ccl_hdr ts td (term_var "s") (term_var "d") (term_var "nl") (term_var "M") hs
-               (term_var "sl") (term_var "dl") in
-  ( asn.or (hdr 0) (asn.or (hdr 1) (asn.or (hdr 2) (asn.or (hdr 3)
-      (asn.exist "c" ty_xlenbits (asn.exist "sd" (clemv_ty 1) (asn.exist "sr" (clemv_ty 1)
-       (asn.exist "dd" (clemv_ty 1) (asn.exist "dr" (clemv_ty 1)
-        ( ccl_limb ts td (term_var "s") (term_var "d") (term_var "nl") (term_var "M") (term_var "c")
-            (hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3"))
-            (term_var "sd") (term_var "sr") (term_var "dd") (term_var "dr")
-          ∗ secLeakvar "c" ∗ clem_nonzero (term_var "c")
-          ∗ asn.formula (formula_propeq (term_var "sl")
-              (term_binop bop.append (term_var "sd") (term_var "sr"))))))))))))
-    ∗ secLeakvar "s" ∗ secLeakvar "d" ∗ secLeakvar "nl"
-    (* 0 < nl < 2^31: limbs after the header, and nothing wraps -- the
-       header phase's counts and early exits close from these by bv_lin *)
-    ∗ clem_nonzero (term_var "nl")
-    ∗ asn.formula (formula_relop bop.bvult (term_var "nl") (term_val ty_xlenbits (bv.of_N 0x80000000)))
+(* `nz := false` drops `c <> 0` (negative control (c3)) *)
+Definition ccl_pre_g (nz : bool) (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits) :=
+  let hs := hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3") in
+  let hdr k :=
+    ( ccl_at (term_var "p") (term_var "S") k
+      ∗ asn.formula (formula_propeq (term_var "srest") (cons_terms (List.skipn k hs) (term_var "sl")))
+      ∗ asn.formula (formula_propeq (term_var "drest") (cons_terms (List.skipn k hs) (term_var "dl"))) )%asn in
+  ( A2 ↦ᵣ term_var "p" ∗ A1 ↦ᵣ term_var "r" ∗ A3 ↦ᵣ term_var "E" ∗ A0 ↦ᵣ term_var "M"
     ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4")
     ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5")
-    ∗ asn.exist "v6" ty_xlenbits (A6 ↦ᵣ term_var "v6") )%asn.
+    ∗ asn.exist "v6" ty_xlenbits (A6 ↦ᵣ term_var "v6")
+    ∗ secLeakvar "p" ∗ secLeakvar "r" ∗ secLeakvar "E" ∗ secLeakvar "S"
+    ∗ clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "E") (term_var "srest")
+    ∗ clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "drest")
+    ∗ secLeakvar "c" ∗ (if nz then clem_nonzero (term_var "c") else ⊤%asn)
+    ∗ asn.formula (formula_relop bop.eq (term_var "E") (t_end (term_var "p") (term_var "c")))
+    ∗ asn.or
+        ( ccl_limbs (term_var "p") (term_var "S")
+          ∗ asn.formula (formula_relop bop.bvult (t_sub (term_var "p") (term_var "S"))
+                                                 (t_sub (term_var "E") (term_var "S"))) )
+        (asn.or (hdr 0%nat) (asn.or (hdr 1%nat) (asn.or (hdr 2%nat) (hdr 3%nat))))
+    (* the count does not wrap (br_ccopy's n = nl + 4, nl < 2^31): at the
+       last header byte 3 + c must not wrap for the limb guard; on E - S it
+       could (c = -1) *)
+    ∗ asn.formula (formula_relop bop.bvult (term_var "c")
+                                           (term_val ty_xlenbits (bv.of_N 0x80000005))) )%asn.
+Definition ccl_pre := ccl_pre_g true.
 
-(* done: the limb phase with nothing to go *)
-Definition ccl_post (ts td : string) : Assertion (cclCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
-  ( asn.exist "sd" (clemv_ty 1) (asn.exist "sr" (clemv_ty 1)
-     (asn.exist "dd" (clemv_ty 1) (asn.exist "dr" (clemv_ty 1)
-      ( ccl_limb ts td (term_var "s") (term_var "d") (term_var "nl") (term_var "M")
-          (term_val ty_xlenbits bv.zero)
-          (hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3"))
-          (term_var "sd") (term_var "sr") (term_var "dd") (term_var "dr")
-        ∗ asn.formula (formula_propeq (term_var "sl")
-            (term_binop bop.append (term_var "sd") (term_var "sr")))))))
-    ∗ asn.exist "v4" ty_xlenbits (A4 ↦ᵣ term_var "v4")
-    ∗ asn.exist "v5" ty_xlenbits (A5 ↦ᵣ term_var "v5")
-    ∗ asn.exist "v6" ty_xlenbits (A6 ↦ᵣ term_var "v6") )%asn.
+(* the source suffix unchanged; the destination suffix keeps its remaining
+   header bytes, its limbs unnamed.  `_g`: the source's value `sv` and the
+   destination's limb-phase assertion `dlimb` as parameters (negative
+   controls (c1), (c2)) *)
+Definition cclP : LCtx := cclCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits.
+Definition ccl_post_g (ts td : string) (sv : Term cclP (clemv_ty 1)) (dlimb : Assertion cclP)
+    : Assertion cclP :=
+  let dst k :=
+    ( ccl_at (term_var "p") (term_var "S") k
+      ∗ asn.exist "dl'" (clemv_ty 1)
+          (clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "F")
+             (cons_terms (List.skipn k (hl4 (term_var "h0") (term_var "h1") (term_var "h2") (term_var "h3")))
+                (term_var "dl'"))) )%asn in
+  ( clem_arrv 1 1 ts (term_var "p") (term_var "c") (term_var "E") sv
+    ∗ asn.or (ccl_limbs (term_var "p") (term_var "S") ∗ dlimb)
+        (asn.or (dst 0%nat) (asn.or (dst 1%nat) (asn.or (dst 2%nat) (dst 3%nat))))
+    ∗ asn.exist "w0" ty_xlenbits (A0 ↦ᵣ term_var "w0")
+    ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
+    ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
+    ∗ asn.exist "w3" ty_xlenbits (A3 ↦ᵣ term_var "w3")
+    ∗ asn.exist "w4" ty_xlenbits (A4 ↦ᵣ term_var "w4")
+    ∗ asn.exist "w5" ty_xlenbits (A5 ↦ᵣ term_var "w5")
+    ∗ asn.exist "w6" ty_xlenbits (A6 ↦ᵣ term_var "w6") )%asn.
+Definition ccl_post (ts td : string) : Assertion cclP :=
+  ccl_post_g ts td (term_var "srest")
+    (asn.exist "dd" (clemv_ty 1)
+       (clem_arrv 1 1 td (term_var "r") (term_var "c") (term_var "F") (term_var "dd"))).
 
-Definition cclRec (ts td : string) : @CFGVerifierContract cclCtx :=
-  gen_seg_contract (term_var "q") (term_var "q") ccl_instrs 40 14 [] (ccl_inv ts td) (ccl_post ts td).
-Definition cclBlk (ts td : string) : BlkAnnot := {| blk_ctx := cclCtx ; blk_contract := cclRec ts td |}.
+Definition cclSpec (ts td : string) : SegSpec cclF cclE :=
+  MkSegSpec "q" (ExitOff 40) ccl_instrs 14 [] (ccl_pre ts td) (ccl_post ts td).
 
-Lemma valid_ccl_loop : cfg_vc_loop (cclRec "vs" "dv") (ccl_annot "vs" "dv").
+Definition cclRec (ts td : string) : @CFGVerifierContract cclCtx := ss_contract (cclSpec ts td).
+Definition cclBlk (ts td : string) : BlkAnnot := ss_blk (cclSpec ts td).
+
+Definition ccl_annot : list AnnotInstr := List.map AST_AnnotInstr ccl_instrs.
+
+Lemma valid_ccl_loop : cfg_vc_loop (cclBlk "vs" "dv") ccl_annot.
 Proof. Time solve_cc_all. Qed.
+
+(* NEGATIVE CONTROLS for the ghost-free loop (each must FAIL; the RsaMemcpy
+   template) *)
+Definition ccl_blk_with (pre : Assertion (cclCtx ▻ "a"∷ty_xlenbits)) (post : Assertion cclP)
+    : BlkAnnot :=
+  {| blk_fixed := cclF; blk_entry := cclE;
+     blk_contract := gen_seg_contract (term_var "q") (term_var "q") ccl_instrs 40 14 [] pre post |}.
+Definition ccl_dkeep : Assertion cclP :=
+  clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "drest").
+
+(* (c1) the destination's limbs keep their old value (under a secret ctl
+   they hold either array's bytes) *)
+Goal cfg_vc_loop (ccl_blk_with (ccl_pre "vs" "dv") (ccl_post_g "vs" "dv" (term_var "srest") ccl_dkeep))
+  ccl_annot.
+Proof. Time Fail solve_cc_all. Abort.
+(* (c2) the source claimed to hold the destination's old value *)
+Goal cfg_vc_loop (ccl_blk_with (ccl_pre "vs" "dv")
+  (ccl_post_g "vs" "dv" (term_var "drest")
+     (asn.exist "dd" (clemv_ty 1)
+        (clem_arrv 1 1 "dv" (term_var "r") (term_var "c") (term_var "F") (term_var "dd")))))
+  ccl_annot.
+Proof. Time Fail solve_cc_all. Abort.
+(* (c3) no `c <> 0`: auto-open's take_first cannot fire *)
+Goal cfg_vc_loop (ccl_blk_with (ccl_pre_g false "vs" "dv") (ccl_post "vs" "dv")) ccl_annot.
+Proof. Time Fail solve_cc_all. Abort.
 
 (* ------------------------------------------------------------------------ *)
 (* 2. br_ccopy, ITS EXIT THE RETURN ADDRESS                                 *)
@@ -349,41 +374,31 @@ Definition ccf_post (ts td : string) : Assertion (ccfCtx ▻ "a"∷ty_xlenbits �
 
 Definition ccf_regs : list reg_spec_rel := [ (A4, Secret); (A5, Secret); (A6, Secret) ].
 
+Definition ccfSpec_g (swap : bool) (ts td : string) : SegSpec ccfCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") ccopy_instrs 12 ccf_regs (ccf_pre_g swap ts td) (ccf_post ts td).
+
 Definition ccfRec_g (swap : bool) (ts td : string) : @CFGVerifierContract ccfCtx :=
-  gen_seg_contract_at (term_var "q") (term_var "q") (term_var "r")
-    ccopy_instrs 12 ccf_regs (secLeakvar "r" ∗ ccf_pre_g swap ts td)%asn (ccf_post ts td).
+  ss_contract (ccfSpec_g swap ts td).
 Definition ccfRec := ccfRec_g false.
-Definition ccfBlk (ts td : string) : BlkAnnot := {| blk_ctx := ccfCtx ; blk_contract := ccfRec ts td |}.
+Definition ccfBlk (ts td : string) : BlkAnnot := ss_blk (ccfSpec_g false ts td).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
-(* Entry, after the `add a3` (the beqz's taken path is refuted: n = nl + 4,
-   nl < 2^31): seed both DONE arrays at their array's start.  Exit, before
-   the ret: the source joins back; the destination's emptied remainder goes;
-   then, header byte by header byte, both heads come off by take_first (its
-   equation decomposes, so they are h_k); the cells go back at the end. *)
-Definition ccf_seeds (ts td : string) : list Annot :=
-  [ cl (clem_arrv_empty_at 1 1 ts cc_sd); cl (clem_arrv_empty_at 1 1 td td) ].
-Definition ccf_glue (ts td : string) : list Annot :=
-  let next := [cl (clem_arrv_take_first 1 1 td); cl (clem_arrv_take_first 1 1 ts)] in
-  [ cl (clem_arrv_join 1 1 cc_sd ts ts); cl (clem_arrv_empty_elim 1 1 td) ]
-  ++ next ++ next ++ next
-  ++ [ cl (clem_arrv_add_first 1 1 ts); cl (clem_arrv_add_first 1 1 ts); cl (clem_arrv_add_first 1 1 ts)
-     ; cl (clem_arrv_add_first 1 1 td); cl (clem_arrv_add_first 1 1 td); cl (clem_arrv_add_first 1 1 td) ].
-
+(* No ghosts: the loop block on instruction 3 (after the `add a3`; the
+   beqz's taken path is refuted, n = nl + 4 with nl < 2^31) takes the whole
+   arrays as its phase-0 suffixes and returns them, the destination with its
+   header bytes h0..h3 -- exactly the post. *)
 Definition ccf_annot (ts td : string) : list AnnotInstr :=
   List.map (fun '(i, ins) =>
-              {| ai_ghost_before := if Nat.eqb i 13 then ccf_glue ts td else nil
-               ; ai_instr := ins
-               ; ai_ghost_after := if Nat.eqb i 2 then ccf_seeds ts td else nil
+              {| ai_ghost_before := nil ; ai_instr := ins ; ai_ghost_after := nil
                ; ai_block := if Nat.eqb i 3 then Some (cclBlk ts td) else None |})
     (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs).
 
-Lemma valid_ccf : cfg_vc_loop (ccfRec "vs" "dv") (ccf_annot "vs" "dv").
+Lemma valid_ccf : cfg_vc_loop (selfBlk (ccfRec "vs" "dv")) (ccf_annot "vs" "dv").
 Proof. Time solve_cc_all. Qed.
 
 (* NEGATIVE CONTROL: the destination starts with the same header bytes in
    another order (h1 h0 h2 h3).  Under the secret ctl the result keeps either
    array's bytes, so the post's `h0 h1 h2 h3` is false -- refused *)
-Goal cfg_vc_loop (ccfRec_g true "vs" "dv") (ccf_annot "vs" "dv").
+Goal cfg_vc_loop (selfBlk (ccfRec_g true "vs" "dv")) (ccf_annot "vs" "dv").
 Proof. Fail solve_cc_all. Abort.

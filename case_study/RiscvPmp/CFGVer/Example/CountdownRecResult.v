@@ -96,16 +96,15 @@ Import iris.algebra.excl.
 Import iris.algebra.gmap.
 Import IrisModel.RiscvPmpIrisBase.
 
-(* THE LOOP BLOCK IS VALID ANYWHERE: blkValid_of_loop_seg, from the loop's
+(* THE LOOP BLOCK IS VALID ANYWHERE: blkValid_of_spec, from the loop's
    own LOOP VC (PLAN-loop-rule.md).  The loop's code carries no annotation, so
    its typed list is the plain code.  No fit premise (decision B:
    gen_base_bound in the loop's precondition) and no induction here: that is
-   the loop rule, inside blkValid_of_loop_seg. *)
+   the loop rule, inside blkValid_of_spec. *)
 Lemma cdRecBlk_valid : blkValid cdRecBlk.
 Proof.
-  exact (blkValid_of_loop_seg (term_var "q") (term_var "q") cd_instrs 8 4 []
-           cd_rec_inv cd_rec_post (List.map AST_AnnotInstrV cd_instrs)
-           (fun v iota => eq_refl) (map_aiv_instr_AST _) valid_cd_rec).
+  exact (blkValid_of_spec cdSpec (List.map AST_AnnotInstrV cd_instrs) _
+           (map_aiv_instr_AST _) eq_refl valid_cd_rec).
 Qed.
 
 (* THE LINK'S ANNOTATIONS, TYPED: its one block is the loop, carrying its
@@ -161,7 +160,9 @@ Proof.
     iPoseProof (gen_implpre [(X1, Known (bv.of_N 2)); (X2, Secret)]
                   _ HpubReg ltac:(apply Prelude.nodup_fixed; reflexivity)
                   HInitReg1 HInitReg2 with "Hregs") as "Hpre".
-    cbn -[bv.of_N].
+    (* the contract's pre is canonicalised (GenSegment §2b): read it back in
+       written order before matching its shape *)
+    cbn -[bv.of_N asn_canon]. rewrite asn_canon_interp. cbn -[bv.of_N].
     iDestruct "Hpre" as "(HX1 & HX2 & _)".
     iFrame "Hpriv Hinv HX1 HX2".
     repeat iSplit; try done; iPureIntro.

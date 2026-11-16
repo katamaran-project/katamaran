@@ -379,12 +379,16 @@ rows of 2026-11-05 for the measurements).
 ### Why now
 
 - **Elimination.** In montymul's 4-unrolled loop, `mm_bounds` with
-  `k = T + (-1)·c` eliminates the wrong existential. `try_isolate_inner` is
-  guarded by `secLeakT s`, and c's publicness fact (`c = R`) is produced after
-  `mm_bounds`, so the bare parameter T is substituted instead. Stopgap in use:
-  orient the equation `T = k + c` by hand (cfgver-contracts STOPGAP rule).
-- **Dead branches reach the closer.** With the reoriented contract,
-  `valid_mmq_loop` went from 361 s to more than 1800 s.
+  `T = k + c` (the committed form) eliminates the wrong existential.
+  `try_isolate_inner` is guarded by `secLeakT s`, and c's publicness fact
+  (`c = R`) is produced after `mm_bounds`, so the bare parameter T is
+  substituted instead. Stopgap tried: orient the equation by hand as
+  `k = T + (-1)·c`, the existential bare (cfgver-contracts STOPGAP rule).
+  (Corrected 2026-11-06: an earlier version of this bullet had the two
+  orientations swapped.)
+- **Dead branches reach the closer.** With the reoriented (stopgap)
+  contract, `valid_mmq_loop` went from 361 s to more than 1800 s, so the
+  stopgap was reverted in RsaMontymul.v; `T = k + c` stays committed.
   - The wrong branch's first leaf is the block-exit pc equation
     `q = 0x180 + q`, which is false from its syntax alone.
   - The solver does not decide it: `bvadd_cancel_pair` needs a `bvadd` on
@@ -493,9 +497,10 @@ S = solver (`issue/solver-o5`, `theories/`). C = closer (`issue/rsa-montymul`,
     the hole scan and the axiom probe by hand.
 - **O5 on `issue/rsa-montymul`.**
   - Merge KatamaranRel and rebuild the RSA chain.
-  - Revert the stopgaps: `mm_bounds` back to `k = T + (-1)·c`; the
-    `param_eliminated` lint kept as a lint; the cfgver-contracts STOPGAP
-    rule.
+  - Revert the stopgaps: `mm_bounds` stays `T = k + c` (the `k = T + (-1)·c`
+    stopgap is already reverted); the `param_eliminated` lint kept as a
+    lint; the cfgver-contracts STOPGAP rule; RsaMontymulOuter's
+    `rv_chain` / `x_state` orientation.
   - Add S4.
   - Measure `valid_mmq_loop` (baseline 361 s) and re-run the leaf-pin census.
 
@@ -710,6 +715,121 @@ max(1.5×, +10 s) of the baseline).
   with no new `Axiom`/`Parameter`, so the probe can only fail on something
   that predates this plan.
 
+### O5 PROGRESS (2026-11-06, on `issue/rsa-montymul`)
+
+- **Build A** (KR merged, stopgap reverted, S1–S3 as merged): mmq REGRESSED,
+  killed by the watchdog at 750 s (baseline 499 s on this box); mmt improved
+  (22.6 s against 30 s).
+- **Stage split** (`Example/Rsa/ZZMmqStageA.v`): VC construction 208 s against
+  101.5 s, cbn on hypotheses 94 s, and 6 of 14 goals fail or time out. The
+  pinned stuck leaves (`ZZMmqStuck.v`) are TRUE bound goals lia cannot close
+  in time. They are not a false-branch search.
+- **Mechanism.** S2 picked the innermost unit variable, so mmq's ASSUMEs
+  eliminated the PUBLIC bare variables (`R := T - L4`, `k := T - c`). The
+  bounds became wrap-around differences (`0xffffffff*c + T`), and T (with no
+  direct secLeak fact) stayed an unsplit NonSyncVal pair in rv_leaf.
+- **Fix (Emiel: "Reorder + decline").**
+  - S2 now isolates only a variable with no publicness fact (`secLeakT`
+    false), the innermost of those, and declines when every candidate is
+    public (`pick_pref`). An existential carries no facts, so the
+    eliminations O5 is for still happen. SolverLin rows `s2_pref_tests`.
+  - `mmq_inv` states `mm_bounds` after `secLeakvar c, k` (mmt_inv's order).
+    `mmq_state` no longer contains it, and `mmq_post` keeps its order.
+    Expected result: `T := k + c`, with `k + c = L4 + R` left as a hypothesis
+    (all four public, so S2 declines).
+  - A first variant, "prefer non-public, else innermost", was rejected
+    before building: with `T = k + c` assumed before any fact it still
+    eliminates k.
+- **Build B** (the fix above, 2026-11-06 12:45, log `scratchpad/o5/buildB.log`
+  of session e8983f70): GREEN. `valid_mmq_loop` 429.5 s (0.86× this box's
+  499 s baseline), `mmt` 19.0 s; RsaMontymul.vo 612 s user, peak 10.5 GB.
+  No sentinel run after the `pick_pref` change yet: it is done after the
+  KatamaranRel (pub-binders) merge, on the final base (Emiel, 2026-11-09).
+- **KR merged** (`c9ec77e4`, pub-binders) and phase-checked (2026-11-09):
+  mmq 269.4 s (0.54× of 499 s), mmt 16.2 s; RsaCcopy REGRESSED, 39.97 s
+  user against 29.7 s (`valid_ccl_loop` 19.2 s against build11's 7.55 s).
+- **RsaCcopy cause.** The loop exit assumes `5 - c + nl + s = 4 + nl + s`
+  with c public. After cancellation, c is the only candidate, and its rest
+  is a constant. `pick_pref` declined it because c is public.
+  `try_isolate_inner` does not match `-c`, so `c = 1` reached the closer
+  unsolved, costing 1.4–1.9 s on each of 5 leaves.
+- **Fix (Emiel: "make the constant-rest change").** `pick_pref` also
+  accepts a public candidate whose rest is variable-free: `x = constant` is
+  a pin, not an elimination in terms of other variables. Soundness is
+  untouched (`pick_pref_in` is membership only). SolverLin `s2_pref_tests`
+  gained a raw `c + 4 = 5` row and the RsaCcopy-exit row.
+- **Build C** (2026-11-09, `scratchpad/o5d/build2.log` of session
+  e8983f70): GREEN.
+  - `valid_ccl_loop` 8.07 s, RsaCcopy 27.75 s.
+  - mmq 267.6 s, mmt 15.3 s; RsaMontymul.vo 343 s user, peak 9.9 GB.
+  - LoopI 23.1 s, CSL2 14.4 s, Cmovznz4 15.5 s, Cmovznz4Result 17.9 s
+    (all within baseline).
+  - RsaCcopy's `Fail` control still fails.
+- **`x_state` revert (Emiel: "Try revert, demote lint").**
+  - Outer's `x_state` is back to the natural `n = u + cx`.
+  - `mm_param_lint` is a `Compute` diagnostic. It prints
+    `(["T"], ["T"], ["T"], [], ["n"], ["n"])`: the equations that COULD
+    eliminate a parameter. The negative control stays an `eq_refl`.
+  - Outer compiles: `valid_mmb` 86.0 s, file 116.6 s user, peak 6.5 GB.
+    It is the first compile since 2026-11-05.
+  - The lint's `++` parsed as term append; it is now `List.app`.
+  - Outer is not in `_CoqProject`; build it with direct `coqc` and the
+    `Makefile.coq.conf` flags.
+- **STOPGAP removed (Emiel: "delete the stopgap and all the associated
+  bloat", 2026-11-09).** The cfgver-contracts section "Orient bitvector
+  equations: the EXISTENTIAL bare, never the parameter" and Outer's whole
+  `param_eliminated` lint block (`term_vars`, `elim_side`, `ty_is_bv`,
+  `asn_param_elim`, the `Compute`, `mm_param_lint_neg`) are deleted, verbatim
+  copies in `.claude/archive/orient-stopgap-2026-11-09.md`; `pick_pref`
+  chooses the variable to eliminate, so contract authors need not orient
+  equations. Outer recompiled: `valid_mmb` 90.5 s, 123.7 s user, peak
+  6.5 GB. Kept: `mmb_lint` (InvLint's `unbare_exists`, a different check)
+  and Outer's `rv_chain` closer (O5(b) cursor arrays, not this plan).
+- **Leaf-pin census (2026-11-09, probe `Example/Rsa/ZZMmqQPin.v`,
+  untracked):** the postprocessed `valid_mmq_loop` tree has 10 `assertk`
+  leaves, and NO assert or assume mentions 0x180 (positive control: a
+  planted `q = 0x180 + q` is found). So `q = 0x180 + q` no longer reaches
+  the closer: S1 refutes it in the solver, as O0 Finding 1 predicted. With
+  mmq at 267.6 s against the 361 s baseline, the O5 gate is met.
+- **S4 NOT added (Emiel, 2026-11-09).** Its only motivating leaf is gone, and
+  "less complexity is always better". The design above stays. **If a closer
+  leaf ever times out in `lia`, a false ground leaf reaches the closer, or
+  leaves spend their time on irrelevant hypotheses again, do S4** rather
+  than a workaround. Recorded in `TODOS.txt` and as a symptom→fix line in
+  cfgver-solve-vc ("When the TACTIC, not the executor, is slow").
+- **Remaining for O5:** nothing. O6 cleanup/docs next (core-executor-
+  internals on `pick_pref`); Outer's `rv_chain` belongs to O5(b) cursor
+  arrays.
+
+### O6 RESULT (2026-11-09)
+
+- **Old rules removed (Emiel: "remove the old rules, remove as much bloat as
+  we can").** `try_bvadd_cancel`, `try_bvadd_cancel_propeq` and
+  `try_isolate_inner` with their specs are gone, verbatim in
+  `.claude/archive/old-bvadd-rules-2026-11-09.md`. The only casualty was
+  RsaMontymulOuter `valid_mmb` ("No applicable tactic").
+- **Cause.** At the mmq block entry the angelic block variable R is already
+  public (`mmq_inv` stated `secLeakvar "R"` before `T = L4 + R`), so
+  `pick_pref` declined `n = L4 + ?R` and the equation reached the closer
+  unsolved. `try_isolate_inner` used to isolate R there.
+- **Fix (Emiel: "pick_pref fallback", then "Fallback + reorder mmq_inv").**
+  - `pick_pref`: if no candidate is non-public or constant-rest, take the
+    innermost candidate of all; None only when there is no candidate.
+    `pick_pref_in` (membership) still carries soundness. SolverLin's two
+    all-public rows now expect `Some 0` (k).
+  - The fallback alone re-eliminated k in mmq's assumed `k + c = L4 + R`
+    (all public): mmq 271 s → 359 s (8.4 GB). `mmq_inv` now states
+    `secLeakvar "R"` AFTER `T = L4 + R`, so R is the one non-public
+    candidate and S2 eliminates `R := k + c - L4`: mmq 298.1 s (1.10×),
+    RsaMontymul.vo 387 s user, 9.4 GB.
+- **Results.** Solver.vo 316 s user, 3.67 GB. Outer `valid_mmb` 88.5 s
+  (119.8 s user, 6.45 GB). mmt 15.0 s. Sentinels (user s, baseline in
+  brackets): LoopI 24.2 (23.3), CSL2 14.3 (14.3), Cmovznz4 15.1 (16.1),
+  RsaCcopy 27.1 (26.8; `valid_ccl_loop` 7.9), BearSSLCheckScalarLoop1 27.9
+  (30.0), Cmovznz4Result 16.9 (17.5). RsaCcopy's `Fail` control still fails.
+- Docs: core-executor-internals (`pick_pref`, the old rules' removal),
+  cfgver-contracts, PLAN-rsa O5 RESULT, TODOS.txt, the relval-pair AUDIT.
+
 ### Timing
 
 | date | phase | start | end | wall min | CPU min | notes |
@@ -718,3 +838,129 @@ max(1.5×, +10 s) of the baseline).
 | 2026-11-05 | O2 | — | — | 26 | 21 | Solver.vo 306 s; sentinels 956 s user / 1191 s wall (incl. -vos closure); one earlier failed round (RsaCcopy, lin_view QSub) ~6 min + 5.3 min |
 | 2026-11-05 | O3 | — | — | 26 | 21 | Solver.vo 306 s (first try); sentinels + SolverLin 946 s user / 1183 s wall (incl. -vos closure); preamble port checks ~10 s |
 | 2026-11-05 | O4 | — | — | 67 | 58 | full closure forced -j1 TIMED: 3466 s user / 4027 s wall, peak 9.95 GB; 0.960× the relval-rsa baseline; no kills |
+| 2026-11-09 | O5 KR-merge check + pick_pref constant rest + x_state revert | — | — | ~85 | 69 | phase-check 2022 s; Solver.vo + failed SolverLin (unchecked test row) 635 s; Build C 1350 s; Outer 117 s + 11 s (lint `++` parse error); pet OOMs replaying Outer's prefix (>7.6 GB) |
+| 2026-11-09 | O5 stopgap removal + leaf-pin census | — | — | ~10 | 3 | Outer 123.7 s user / 132 s wall; ZZMmqQPin 51 s user / 57 s wall (vm_compute 45 s, peak 6.3 GB); preamble walker check < 1 s |
+| 2026-11-09 | O6 old-rule removal + pick_pref fallback + mmq_inv reorder | — | — | ~75 | ~60 | Solver.vo ×2 (308 s, 316 s user); RsaMontymul ×3 incl. a 359 s mmq; Outer ×3 (one failing, 59 s); sentinels + -vos chain ~1100 s wall; no kills |
+| 2026-11-12 | M1-M4 (REVISION 2026-11-12) | — | — | ~50 | ~33 | Solver.vo ×2 (one killed at 542 s user: kernel Qed through an unfolded decider; 288 s user / 3.67 GB green); RsaCcopy 30.3 s user; -vos chain 701 s user; sentinels ~92 s user; RsaMem{cpy,set,move} 50.6 s user; no cap hit |
+
+## REVISION 2026-11-12: M1-M4, linear-form ranges + a relational no-wrap rule (DONE 2026-11-12, see "M1-M4 RESULT")
+
+Asked by Emiel during PLAN-arrv-auto P3 (RsaCcopy): "Fix it by adding better
+support for bitvector equalities and inequalities Solver-side, it is in
+general inefficient to do this only at the end". Branch `issue/arrv-auto`
+(Emiel: "On issue/arrv-auto"); lands with arrv-auto at its P4.
+
+### Why (RsaCcopy suffix form, 222fd786)
+
+The suffix-form `RsaCcopy.v` costs 64.45 s user / 5.94 GB vs 31.3 s / 5.18 GB
+for the old invariant form (`valid_ccl_loop` solve 23.2 s vs 10.0 s; its
+negative-control `Fail` 14.1 s vs 2.2 s). Census of the postprocessed loop
+tree (`Example/Rsa/ZZCclShapes.v`, untracked): 0 `error`, every phase guard
+decided; the cost is `lia` in the leaves on the surviving asserts, re-run by
+backtracking in the `Fail` control. 25 bv formulas reach the leaves
+undecided (U = assume, A = assert; X = `p -ᵇ S`):
+
+| formula | what decides it |
+|---|---|
+| U `c ≠ 0`, `4 ≤u X`, `X <u c+p−S`, `c <u 0x80000005`, `1+p ≠ c+p` | (facts) |
+| A `0xffffffff + c ≠ 0` ×7 | M1: `lin_diff(1+p, c+p) = 1 − c` matches `c − 1` up to sign |
+| A `4 ≤u 1 + X` | M1 (offset match of `X`) + M3 (`X <u …` ⇒ X ≤ m−2, no wrap) |
+| A `1 + X <u c + p − S` | M4: `D = (c+p−S) − X = c`, c ≥ 2 by M1+M2 |
+| U `1+S ≠ c+S`, `2+S ≠ 1+(c+S)`, … (all `c ≠ 1`) | (facts; header branch) |
+| A `4 <u 3 + c` | M2 (`c ∈ [1, 0x80000004]`, `c ≠ 1` ⇒ `[2, …]`) + M1 (see `c ≠ 1`) |
+
+### Why not lia / a Fourier-Motzkin inside the solver (asked by Emiel)
+
+- lia's SEARCH is OCaml; only its certificate checker
+  (`ZMicromega.ZTautoChecker`) is Gallina. The solver must search inside
+  `vm_compute`.
+- mod 2^32 needs integer tightening of the wrap quotients (rational FM allows
+  q = ½): that is a verified Omega test.
+- The solver is queried at every bv assume/assert against hundreds of `wco`
+  facts; an exponential procedure there is a risk on every example.
+- Offered alternatives (zone/DBM domain, a verified Omega-lite) were not
+  taken: Emiel chose "M1-M4".
+
+### Design (decide-only; every None falls through to today's rules)
+
+- **M1 seeds keyed by LINEAR FORM.** Every `wco` relop/propeq fact gives a
+  bound on a linear form (`lin_view` of the non-literal side; an eq/neq
+  between two non-literals gives `lin_diff(a,b) R 0`). A query's form
+  matches a seed's up to a constant OFFSET (shift the interval, then
+  `rng_wrapf`) and up to SIGN (negate: `[lo,hi]` ↦ `[m−hi, m−lo]`, exact
+  only when 0 ∉ the interval; handle `≠ 0` specially, it is sign-invariant).
+  Compare linear forms with `Term_eqb` on atoms after a canonical ordering
+  (they come from `canon_term`, so the atom order is already canonical;
+  check this on the dumped shapes before relying on it).
+- **M2 `≠ k` trims an endpoint** for any constant k (today only k = 0):
+  `[lo,hi] ∧ ≠ lo ⇒ [lo+1,hi]`, symmetric at hi.
+- **M3 a symbolic `a <u b`** gives `a ≤ m−2` and `b ≥ 1`
+  (optionally one level: `a ≤ hi(b)−1`, `b ≥ lo(a)+1`).
+- **M4 relational no-wrap rule.** A fact `a <u b` / `a ≤u b` gives
+  `u(b) = u(a) + u(D)` exactly, with `D = lin_diff(b, a)` (no wrap since
+  u(a) ≤ u(b)). A goal `t1 <u/≤u t2` with `lin_const(t1, a) = j`,
+  `lin_const(t2, b) = k`: if the intervals show `a + j` and `b + k` do not
+  wrap, decide from `rng_iv D` shifted by `k − j`.
+- **Cost guard.** Build the seed table once per query (one `lin_view` per
+  fact), not once per atom per fuel level; guard on `ty.bvec` relops only.
+
+### Steps
+
+1. Prototype in a preamble (`From Katamaran Require Import Context
+   RiscvPmp.Base RiscvPmp.Sig. Import RiscvPmpBase RiscvPmpSignature
+   GenericSolver DList.`, iris.proofmode, `Local Set Implicit Arguments`),
+   the generalised `rng_seed_core`/`rng_pc_seed` (M1, M2, M3), then M4 as a
+   new arm of `rng_ultb`/`rng_uleb`. Unit-test with `Eval vm_compute` on
+   the shapes above, plus negatives.
+2. Port to `Solver.v` (Section RngA/RngB/RngDec, ~3294-3690); extend
+   `rng_seed_core_sound`, `rng_pc_seed_sound`, `rng_sound`,
+   `rng_ultb_sound`/`rng_uleb_sound`. One `make … Solver.vo` (~6 min).
+3. `Example/SolverLin.v` rows: the four positives above; negatives: D0 must
+   stay undecided; a WRAPPING control (`a <u b` with `a + 1` able to wrap
+   must not give `a + 1 <u b + 1`); a sign control.
+4. Re-measure `RsaCcopy.v` (one coqc, user CPU; target near 31 s), then the
+   sentinels (phase-check).
+5. Docs: core-solver S3 section; this file's progress log; memory.
+
+### M1-M4 RESULT (2026-11-12)
+
+Built in `theories/Symbolic/Solver.v` (Sections `RngC` defs, `RngP` lemmas,
+`RngE` decider soundness, after `End RngDec`); 288 s user / 3.67 GB.
+Emiel chose "canon_term per side" for M1's seed forms.
+
+- **M1** `rng_table (wco w)`: each bv relop fact becomes seeds on LINEAR
+  FORMS (`canon_term` per side): an interval `RngIn lo hi` or an excluded
+  point `RngNe v`. A query form matches a seed up to an offset or a
+  negation. **M2** excluded points trim endpoints. **M3** an ult/ule
+  between two non-constants bounds each side by the other's constant
+  bound. **M4** `rng_m4`: a fact `a ≤u b` decides `a + j <u/≤u b + k` when
+  neither side wraps, from the interval of `b − a`.
+- The per-term seed machinery it replaced (`rng_qval`, `rng_seed_core`,
+  `rng_pc_seed`, old `rng_iv`/`rng_sound`, ...) is gone, verbatim in
+  `.claude/archive/old-rng-seeds-2026-11-12.md`. `rng_relop_prj` stays.
+- **Kernel trap (cost one killed build):** `rng_decb_sound`'s `Qed` never
+  finished while every tactic was instant -- the kernel unfolded a decider
+  while re-checking `cbn [rng_decb] in Hb` / `exact Hb` and reduced
+  `canon_term` on open terms. Fix: `#[local] Opaque rng_eqb rng_ultb
+  rng_uleb.` after `End RngE` (probe: Qed timeout vs 0.03 s). Recorded in
+  core-solver S3 ("Any new decider needs the same"). Also `clear Hc` in
+  `simplify_relop_spec`'s eq/neq fall-through arms (precaution).
+- **`Example/SolverLin.v`** rows (after `s3_neg_ok`), all pass: the four
+  positives of the "Why" table (`s3m_pos`), D0 undecided (`s3m_d0`), a
+  wrapping control (`s3m_wrap`, no `4 ≤u X` fact: `2 + X` can wrap at
+  X = m−2, so `2 + X <u c+q−T` stays undecided while M3 still refutes
+  `1 + X = 0`), a sign control (`s3m_sign`), and end-to-end
+  `classify (sf …)` Valid/Refuted/Open (`s3m_tests`). The old rows lost
+  nothing.
+- **RsaCcopy.v: 30.3 s user / 5.07 GB** (was 64.45 s / 5.94 GB; old
+  invariant form 31.3 s / 5.18 GB). `valid_ccl_loop` solve 5.36 s + Qed
+  3.37 s (was 23.2 s; old form 10.0 s). Its `Fail` control 7.9 s (was
+  14.1 s; old form 2.2 s) -- the remaining gap, if anyone chases it, is in
+  the control's backtracking, not the proof.
+- **Phase check (phase-check sentinels, user s, baseline in parentheses):**
+  LoopN 9.05 (7.8), LoopI 23.97 (24.2), CSL1 13.21 (13.85), CSL2 11.87
+  (14.3), Cmovznz4 15.18 (15.1), Cmovznz4Result `.vok` 18.19 (17.9);
+  out-of-gate RsaMemcpy 18.23 (proofs ~2 s, ~10 s is the Require),
+  RsaMemset 13.58 (13.93), RsaMemmove 18.82 (19.58). All GREEN, every
+  in-file negative control still fails. No other `.v` uses a removed name.
+- Not checked: RsaMontymul/Outer, the top-level VCs (full gate's job).
