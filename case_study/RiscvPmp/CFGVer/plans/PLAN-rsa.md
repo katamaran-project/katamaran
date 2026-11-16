@@ -1,5 +1,26 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-16, Phase 4 in progress) — 4a + 4b GREEN; 4c (muladd_small, hardened) is next
+
+Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D8 and
+steps are in §4 Phase 4. Supersedes the "evening" block below for what is
+next; its Phase 3 notes stay accurate.
+
+**GREEN:**
+- `Example/Rsa/RsaDivrem.v` (4a, `ff0fe03a`): `valid_drl_loop`,
+  `valid_divrem`; `divremBlk` is the call-site block (out-cell public `o`).
+- `Example/Rsa/RsaAdd.v` (4b): `valid_add_loop`, `valid_add`; `addBlk ta tb`
+  is tag-parametric like `subBlk`, and reuses RsaSpikeSub's `subCtx`,
+  `sub_mem`, `sub_mem_out`.
+
+**NEXT: 4c** — the linked per-file hardened `muladd_small` (muladd + divrem
++ memmove + add + sub), q-loop on `LoopN`, callees as blocks, light VC
+file + heavy validity file (`withBlksV`), as for montymul.
+
+**Uncommitted, deliberately (do not commit; do not delete without Emiel):**
+`Example/Rsa/ZZArrvOfBytesAl.v`, `ZZMontymulFnEqs.v`, `ZZMontymulFnDbg.v`,
+`plans/PLAN-triple-shape.md`.
+
 ## HANDOFF (2026-11-16, evening) — Phase 3 DONE: GATE 3 passed (`fn_valid : blkValid fnBlk`); Phase 4 is next
 
 Branch `issue/rsa-montymul-fn`. Supersedes the "late" block below; its file
@@ -1226,6 +1247,8 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | Phase 3c (5): callee VCs at montymul's tags, light `RsaMontymulCallees.v` (msl "dd", mfs "dd", sub loop ("dd","mv"), sub ("dd","mv")) | not stamped | 13:49 | — | stale heavy chain after the SpecIris rebuild: TablesRel, VerifierRel, Adequacy, Validity, GenCompose, EndToEnd, GenProg, RsaSpikeSubResult 5:45 wall, 299 s user, 7.6 GB | — | msl 0.23 s, mfs 0.13 s, sub loop 5.8 s, sub 1.8 s; file 22.3 s / 4.8 GB | 33 | 1 | the same proofs as at "dv" / ("va","vb"), unchanged. RsaMontymulFn.vo had only a comment newer than the .vo (glob offsets identical up to fn_annot) → touched instead of a 10.5-min rebuild |
 | 2026-11-16 | Phase 3c (6): heavy `RsaMontymulValid.v`, the blkValid chain mmt, mmq → mmb (16, 122) → mmo (5); msl → mfs (2); sub (`sub_valid_g`); fn (48, 53, 230, 237) = `fn_valid : blkValid fnBlk` | 13:54 | 13:58 | ~4 | 0.5 | ~3 | rocq-mcp: whole chain 0.5 s (fn_erase 0.11 s); make: 29.8 s wall, 18.2 s user, 7.45 GB (imports) | 174 (helpers `withBlksV`/`noBlk`/`blkAt` = 11) | 1 | green first try |
 | 2026-11-16 | **GATE 3** cost per VC (br_i31_montymul and callees): `valid_mmt_loop` 29.8 s; `valid_mmq_loop` 361 s (RsaMontymul file 577 s / 10.2 GB); `valid_mmb` + `valid_mmo` together RsaMontymulOuter 111–118 s / 6.4 GB (not split); `valid_fn` 422 s (file 10.5 min / 10.6 GB); callees at montymul's tags 8 s total; validity chain 18 s | — | — | — | — | — | as listed | — | — | callee contract valid (`fn_valid`). GATE 3 PASSED; no end theorem yet |
+| 2026-11-16 | Phase 4 survey + plan (D6–D8, Emiel ~3 min) + 4a `RsaDivrem.v`: br_divrem k-loop (G renamed, d secret) + function contract `ExitRet "r"`, 2 Fail controls | ~14:03 | 14:19 | ~16 | ~0.6 (make 29.5 s + interactive ~5 s) | ~12 | loop 2.0 s / fn 2.7 s interactive; make: 25.2 s user, 5.08 GB (loop 5.4 s, fn 2.6 s) | 82 (non-comment, excl. 54 instr lines) | 1 (vos: inline MkSegSpec could not infer F/E → typed builder `drlSpec_with`) | both controls rejected (A7 pinned to 1; secret out-pointer) |
+| 2026-11-16 | 4b `RsaAdd.v`: br_i31_add, the twin of sub (LoopN x ptr A3, carry A0, regs A2..A6, no A7), tag-parametric `addSpec`, Fail control (a unchanged) | 14:19 | 14:23 | ~4 | ~0.5 (make 25.1 s + interactive ~7 s) | ~3.5 | loop 2.1 s / fn 2.0 s interactive; make: 20.0 s user, 4.85 GB (loop 6.4 s, fn 1.8 s) | 75 (excl. 32 instr lines) | 0 | green first try; control rejected (No applicable tactic, 2.7 s) |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
