@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, 22:50) — 4d DONE: both secret branches of the unmodified build rejected (`RsaMuladdReject.v`, `d9410fe5`); 4e (to_monty) is next
+## HANDOFF (2026-11-16, 23:05) — 4e DONE: `br_i31_to_monty` is a valid block (`RsaTmont.v`, `RsaTmontValid.v`); 4f (from_monty) is next
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
 steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4).
@@ -36,8 +36,29 @@ from the limbs' ownership instead is untested.
   127..140) and `reject_beq_a4_a7` / `valid_ul_pub` (q-loop 141..165, head
   at the latch half). Residuals: §4 step 4d.
 
-**NEXT: 4e** `to_monty` (a loop calling muladd_small: the block is
-`RsaMuladdFn.fnBlk`, valid by `ms_fn_valid`), then 4f `from_monty`, GATE 4.
+- `Example/Rsa/RsaTmont.v` (4e, light, 190 s user with its control /
+  6.0 GB): the linked listing `tm_instrs` (function index = (addr-8)/4;
+  muladd_small and its callees at 23, `skipn 23 tm_instrs = ms_instrs`),
+  the do-while loop `tmlSpec`/`tmlBlk`/`valid_tm_loop` (function indices
+  11..16; its code runs to the end of the listing; muladd_small a block at
+  loop index 12; entry params c and VX), the function
+  `tmSpec`/`tmBlk`/`valid_tm` (frame = 24 words below sp; domain
+  0 < h < 2^16; muladd's `x + 8 <= maxAddr` premise passed on as
+  `tm_x_range`), and the loop's negative control. No ghosts.
+- `Example/Rsa/RsaTmontValid.v` (4e, heavy, 33 s / 7.5 GB):
+  `tm_loop_valid`, `tm_fn_valid : blkValid tmBlk`.
+
+pet cannot open RsaTmont.v either (it imports RsaMuladdFn): one `make`
+under the watchdog.
+
+**NEXT: 4f** `from_monty` (`listings/hardened/i31_fmont.s`, same in both
+builds): a 32-byte frame (ra, s0..s3), an outer loop over the limbs whose
+body has a `beq a3, 1` path that skips the inner loop, an inner loop that
+reads m[v] and x[v] and writes x[v-1] (montymul's shape, NOT unrolled), a
+store of the top limb at the latch, then `br_i31_sub` twice (one call, one
+tail call). ASK EMIEL the design questions first (reuse montymul's
+inner/outer invariants or write new ones; the `ninv31` argument a2 secret
+or public). Then GATE 4.
 
 **Waiting on Emiel:** nothing.
 
@@ -1130,7 +1151,10 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
     & s5)) & s5))`, the m limb against the limb just stored.
   The q-loop is rotated in this build, so its block's head is the latch
   half (141) and its exit (91) lies before the block.
-- **4e `to_monty`** (a loop calling muladd_small) and **4f `from_monty`**
+- **4e `to_monty`**: DONE (`Example/Rsa/RsaTmont.v`, `RsaTmontValid.v`).
+  The loop is a do-while with a public count; its contract needs no fact
+  about the count, and muladd_small's contract is used as it is.
+- **4f `from_monty`**
   (montymul-like loops + two sub calls, one a tail call).
 - GATE 4: every function contract valid (blkValid), both rejections
   recorded, and the §5 cost rows.
@@ -1295,6 +1319,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | 4c (3) `RsaMuladdFn.v`: br_i31_muladd_small as a function (`fnSpec`, ExitRet, fuel 80; blocks S 20, M 30, q-loop 105, T 134, divrem 171; frame 20 secret cells at sp-80; segment posts S/T/M gained `gen_regs_at a msX_regs` so the function keeps the scratch) | not stamped | not stamped | — | 1 make, 4:36 wall (pet cannot open the file: RSS cap 7656 MB) | — | `valid_fn` 169.2 s (stock `solve_mb_vc`); make 267 s user, 9.56 GB | ~120 (0 ghosts) | 0 | green first try; `fn_pre` carries `unsigned x + 8 <= maxAddr` (from M's memmove), not tested whether droppable (D9) |
 | 2026-11-16 | 4c (4) `RsaMuladdValid.v` (heavy): blkValid of drl, divrem, mwl, mwf, add loop, add, q-loop, S, M, T, fn (`ms_fn_valid`), each one `blkValid_of_spec` with `eq_refl` code/erase | not stamped | 16:00 | — | 1 make, 31 s wall | — | make 19.5 s user, 7.46 GB | ~100 | 0 | green first try; reuses `withBlksV`/`blkAt`/`noBlk` of RsaMontymulValid and `sub_valid` of RsaSpikeSubResult |
 | 2026-11-16 | 4d `RsaMuladdReject.v`: the UNMODIFIED build rejected (D7). Listing `listings/linked/muladd_small_unmodified_linked.{dis,v}` (RsaMuladd's recipe on `unmodified/i31_muladd.s`; the recipe first reproduced the hardened `.dis` byte for byte). Q-step 127..140 (exit 152): `reject_bne_s8_s3`, one failing leaf `secLeak (hi ≠ b0)`; twin `valid_uq_pub` (hi, b0 public). Q-loop 141..165, rotated (latch half first), head 141, exit 91 = offset 2^32-200, invariant with the pointers one cell behind the n cells to do (n may be 0), LoopN's post: `reject_beq_a4_a7`, one failing leaf `secLeak (m[u] = new x[u])`; twin `valid_ul_pub` (both arrays + q, carry, half-trip values, mask public) | not stamped | 22:46 | — | pet only, ~10 compiles of ≤ 20 s | — | twins 1.9 s + 3.6 s, Fails 4.8 s + ~1.5 s; file ~25 s | ~75 | 2 | attempt 1: LoopN's own ln_pre at the head (cursor ON the first cell) died at a bare `False` in BOTH versions — after the latch's += 4 the load reads the suffix's 2nd cell, auto-open takes only the head cell; found by the debug leaf. The two pieces do not compose (the code enters the loop at 152, not at its head 141): a rejection needs no composition |
+| 2026-11-16 | 4e `RsaTmont.v` + `RsaTmontValid.v`: `br_i31_to_monty` (23 instrs + muladd_small linked; listing `listings/linked/to_monty_linked.{dis,v}`, harness `spike/harness_tmont.s`; the link recipe reproduced the muladd `.dis` first). Do-while loop as a self-calling block with `RsaMuladdFn.fnBlk` inside, function with the loop as a block; blkValid chain | 22:51 | 23:01 | ~10 | ~7 (3 makes) | ~3 | loop 16.1 s, fn 21.6 s, control 95.8 s; RsaTmont 190 s user (86 s without the control) / 6.0 GB; Valid 32.7 s / 7.46 GB | ~110 | 0 | green on the first run; pet OOMs opening the file (7.6 GB cap), so make + watchdog; control (x's limbs unchanged) rejected |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
