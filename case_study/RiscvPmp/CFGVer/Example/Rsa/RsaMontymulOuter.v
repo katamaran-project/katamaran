@@ -4,10 +4,12 @@
 (* blocks.                                                                   *)
 (*                                                                           *)
 (* Source: tools/bearssl/listings/unmodified/i31_montmul.s, lines 59..224   *)
-(* (.LBB0_2 .. `j .LBB0_2`) plus a trailing `.LBB0_11:` label so the        *)
-(* latch's exit resolves to one past the end, translated with               *)
+(* (.LBB0_2 .. `j .LBB0_2`), translated with                               *)
 (*   asm_to_ast.py --tables-aliases --name mmo                               *)
-(* Regenerate, do not edit.                                                  *)
+(* Regenerate, do not edit -- except the latch's `beq`: its target .LBB0_11 *)
+(* lies one instruction PAST the end, behind `.LBB0_10: li s7, 0` (the      *)
+(* n = 0 path), so imm 604 / exit offset 620 (checked against the linked    *)
+(* function, RsaMontymulFn.v; 600/616 before 2026-11-16 was wrong).         *)
 (*                                                                           *)
 (* The loop is ROTATED (D6): the prologue jumps into the body (.LBB0_3), the *)
 (* latch (.LBB0_2) sits in front of it.  So:                                 *)
@@ -16,7 +18,7 @@
 (*           .LBB0_2 (after the 4-unrolled loop when no tail is left, the   *)
 (*           never-taken `bgeu zero, s6`, and the closing `j`).             *)
 (*   mmoRec  the LOOP, latch + body from .LBB0_2, the body a block at 5;    *)
-(*           exit .LBB0_11 = one past the end (offset 616).                 *)
+(*           exit .LBB0_11 = end + 4 (offset 620), past `.LBB0_10`.         *)
 (*                                                                           *)
 (* d is WHOLE at the body's entry (D7): the body splits it into the inner   *)
 (* loops' start shape (done empty, window d[0], rest d[1..n], the rest cut  *)
@@ -39,7 +41,7 @@ Definition mmo_latch : list AST :=
   ; RTYPE A3 S7 T0 RISCV_AND   (* and	t0, s7, a3 *)
   ; STORE (bv.of_Z 0) T0 A4 WORD   (* sw	t0, 0(a4) *)
   ; SHIFTIOP (bv.of_Z 31) S7 S7 RISCV_SRLI   (* srli	s7, s7, 31 *)
-  ; BTYPE (bv.of_Z 600) S6 A0 RISCV_BEQ   (* beq	a0, s6, .LBB0_11 *)
+  ; BTYPE (bv.of_Z 604) S6 A0 RISCV_BEQ   (* beq	a0, s6, .LBB0_11 *)
   ].
 
 Definition mmb_instrs : list AST :=
@@ -404,7 +406,7 @@ Definition mmo_post_g (vy vm : Term (mmbCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_
 Definition mmo_post := mmo_post_g (term_var "VY") (term_var "VM").
 
 Definition mmoSpec : SegSpec mmbCtx [ctx] :=
-  MkSegSpec "q" (ExitOff 616) mmo_instrs 20 [] mmo_pre mmo_post.
+  MkSegSpec "q" (ExitOff 620) mmo_instrs 20 [] mmo_pre mmo_post.
 Definition mmoRec : @CFGVerifierContract mmbCtx := ss_contract mmoSpec.
 Definition mmoBlk : BlkAnnot := ss_blk mmoSpec.
 
@@ -437,7 +439,7 @@ Proof. Time solve_mb_vc. Qed.
 
 (* negative controls *)
 (* (c1) y's and m's values swapped in the post *)
-Goal cfg_vc_loop (ss_blk (MkSegSpec (F := mmbCtx) (E := [ctx]) "q" (ExitOff 616) mmo_instrs 20 []
+Goal cfg_vc_loop (ss_blk (MkSegSpec (F := mmbCtx) (E := [ctx]) "q" (ExitOff 620) mmo_instrs 20 []
                     mmo_pre (mmo_post_g (term_var "VM") (term_var "VY")))) mmo_annot.
 Proof. Time Fail solve [solve_mb_vc]. Abort.
 (* (c2) no latch merge: the body's end shape never becomes its start shape *)
