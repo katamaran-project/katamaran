@@ -1,5 +1,77 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-16) — 3c FUNCTION HALF BLOCKED on ghost-variable machinery (NEEDS-EMIEL)
+
+Supersedes the "PAUSED 2026-11-05" banner and the status line below: O5 and
+PLAN-arrv-auto are DONE and merged (KatamaranRel `d6deaac0`). Branch
+`issue/rsa-montymul-fn`.
+
+**GREEN (committed).**
+- `c0dbfeb4`: outer loop `mmoRec` latch fix (beq imm 600→604, exit 616→620);
+  RsaMontymulOuter 118 s / 6.1 GB.
+- `8413d8ae`:
+  - `br_i31_sub` is TAG-PARAMETRIC (`subSpec ta tb`, `subBlk ta tb`, generic
+    chain `sub_valid_g ta tb Hloop Hsub` in RsaSpikeSubResult.v); its VCs are
+    proven at ("va","vb"), and montymul needs them at ("dd","mv").
+  - `rw_land_negpow` closer (`x & -2^k`) in MuladdParamClose.v.
+  - Phase check: LoopN, Sub, Sub2, SubResult, Sub2Result, LoopI, CSL1, CSL2,
+    RsaCcopy, RsaMemset, RsaMontymul and RsaMontymulOuter were all rebuilt
+    full. Make exited 0, there was no watchdog kill, and all negative
+    controls still fail. Timings are in §5.
+
+**BLOCKER (Emiel's decision, 2026-11-16).** The function's memset round trip
+cannot be stated with existing machinery.
+- Prologue: `a2 := ((h+31) >> 3) & -4` and `jal memset`, with `mfsBlk td`.
+- `mfs_pre` lists `A2 ↦ᵣ n` before the array chunk, so the block's `n` is
+  pinned to A2's TERM `land (shiftr (h+31) 3) -4`.
+- `mfs_post`'s byte count is that land term. `clem_arrv_of_bytes` /
+  `of_bytes_any` MATCH the count syntactically as `4 *ᵇ k` (PLAN-arrv D7),
+  so the bytes cannot go back to words.
+- The issue is SPELLING DEPENDENCE, not consume order (the scheduler fixed
+  when pure atoms run, not which chunk pins an evar).
+
+Rejected alternatives:
+- a CLem reading k from a REGISTER. Emiel: "we don't want to affect the
+  real program with our proving shenanigans. It would have to be a ghost
+  register or something like that";
+- reordering `mfs_pre` to fit the system. Emiel: make the system deal with
+  natural pre/posts, not the reverse;
+- a peval rewrite of `land (shiftr …) -4` into `4 * …`. It is
+  program-specific spelling.
+
+**Chosen: "Ghost-variable machinery".** Annotations can name a logic term
+(a ghost variable), and a CLem can take it, e.g. as the word count k. This
+is a FRAMEWORK change (Verifier.v annotation/CLem plus SpecIris soundness),
+so it is STUCK territory. It needs a design discussion with Emiel FIRST
+(memory feedback_involve_in_planning), then its own PLAN on a branch off
+KatamaranRel. Montymul waits for it.
+
+**Function design notes (for when it resumes)**, function-relative indices:
+- `.LBB0_2` = 48, `.LBB0_3` = 53, memset call = 230, sub calls 237 + the
+  tail.
+- Linked listing: job tmp `mm.dis` / `mmf.v` (268 instrs) is gone with the
+  job. Regenerate from `tools/bearssl` (montymul + memset + sub linked).
+- d's pre is the natural sub_mem-like layout: a header cell at d, limbs at
+  d+4 (Emiel: "whatever is most natural").
+- Prologue ghosts: `to_bytes` on d's limbs before the jal, then `mfsBlk "dd"`
+  (needs a `valid_mfs` VC at "dd"), then bytes back to words (THE BLOCKER),
+  then `add_first` d's header cell, then the mmb_pre shape.
+- x: an empty flipped "xd" at x via `empty_at` + `flip`. Epilogue:
+  `flip 4 (-4) "xd"` + `join "xd" "xv" "xv"`, then `take_first "dd"` for the
+  sub header cell. `subBlk "dd" "mv"` needs `valid_sub_loop` / `valid_sub` at
+  that tag pair.
+- n := `(sext h + 31) >> 5` as the code computes it; the caller supplies
+  0 < h < 2^16. The n = 0 path (`beqz s6`) is infeasible, but the solver may
+  not refute it, so it may need the closer (from 0 < h).
+- The rest of 3c is unchanged: (3) heavy `RsaMontymulValid.v`, (4) GATE 3
+  with a cost per VC.
+- The HANDOFF rules of the 2026-11-05 block below still apply: lint before
+  each first VC, watchdog, a §5 row per step.
+
+Uncommitted, deliberately: `plans/PLAN-triple-shape.md` (an earlier draft,
+not started; not part of this work).
+
+
 Status 2026-11-04: Phases 0–2 DONE; the migration onto RelVal-as-pair is DONE
 and merged (`2e7b0ead`, PLAN-relval-pair §12.7). Phase 3a (spike S3, a toy
 nested loop) DONE on `issue/rsa-montymul` (`RsaSpikeNest.v` +
@@ -979,6 +1051,10 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-05 | Pause: traced-left probe ZZMmqOrientLeft.v (reoriented `k = T - c` copy; first disjunction forced LEFT under `timeout 420`, every nested disjunction/leaf logged) under the watchdog (1300 s / 11.5 GB) | 18:19 | 18:32 | ~13 | 12.3 (727 s user / 11.5 GB, KILLED at the RSS cap) | ~3 | vm_compute+solve_vc 92 s; top leaves 1.6 / 3.8 / 6.6 / 10.5 s; LEFT branch: NOT ONE leaf finished in 420 s and no nested disjunction was reached -- the FIRST leaf (a propeq `q = _ + _`, false in this branch) does not fail within 420 s. So mechanism = a false leaf no longer fails fast (rv_leaf ends in up to 5 bv_lin/lia attempts, each refuting by exhaustion), NOT a wrong leaf succeeding + nested backtracking. Right branch then hit the 11.5 GB cap after ~190 s (baseline: 87 s / 9.3 GB) -- unclear whether its own cost or residue of the aborted left | none | 0 | ZZ probe untracked |
 | 2026-11-05 | Pause: leaf-pin probe ZZMmqLeafPin.v (same reoriented copy; the wrong branch's first leaf printed after rv_leaf's preprocessing, each rv_leaf alternative timed separately at 60 s, bv_lin split into Z translation + lia) under the watchdog (1300 s / 11.5 GB) | 18:41 | 18:59 | ~18 | 17.4 (1045 s user / 10.5 GB) | ~6 | THE FALSE LEAF is the block-exit pc equation `q = 0x180 + q` (decidable from its own syntax: a nonzero constant difference). Every bv_lin-based alternative TIMES OUT at 60 s; the Z translation alone is 16-33 s and yields 430 hyps / 58 quotient+remainder vars (29 mod-2^32 divisions, from hyps with `0xffffffff * c` / `0xfffffffc * l4` terms that the goal never mentions); then lia > 60 s. Contrast, a TRUE leaf (2nd disjunction, `0xfffffffc + l4 <u 0x40000000`): f_equal;bv_lin 17-21 s, of which lia 0.2 s and translation ~17 s. So (1) lia only stalls when REFUTING; (2) the closer sends a ground-decidable control-flow fact to lia with the whole context; (3) even successful leaves spend >98% translating irrelevant hyps | none | 0 | ZZ probe untracked |
 | 2026-11-05 | Pause: does the SOLVER decide that leaf? `combined_solver` on `q = 0x180 + q` (preamble, vm_compute) | 19:30 | 19:33 | ~3 | 0.0 | ~1 | NO: `q = 0x180 + q`, `q = q + 0x180`, `q + 0x180 = q` all come back as a residual formula; `q + 4 = q + 0x180` IS refuted (None). try_bvadd_cancel_propeq needs an add on BOTH sides -- a bare var is not read as `var + 0`. A solver gap, not a closer one | none | 0 | |
+| 2026-11-16 | Phase 3c (1): mmoRec latch fix (beq imm 600→604, exit 616→620), `c0dbfeb4` | not stamped | not stamped | — | RsaMontymulOuter 118 s / 6.1 GB | — | green | Outer ±2 | — | protocol miss: session not stamped |
+| 2026-11-16 | Phase 3c: `& -2^k` closer (`unsigned_land_negpow`, `rw_land_negpow` after `rw_land_ones`, 4 regression Examples) | not stamped | not stamped | — | interactive only | — | — | MuladdParamClose +71 | ~3 interactive (SSReflect `rewrite A, B`/`by`, `0%N`, explicit implicit args) | Emiel chose the closer route |
+| 2026-11-16 | Phase 3c: br_i31_sub tag-parametric (Emiel: tag-parametric subSpec) + generic blkValid chain; phase check under the watchdog, `8413d8ae` | not stamped | not stamped | — | -j1 batch user: LoopN 9, Sub 20, Sub2 27, SubResult 19 (7.3 GB), Sub2Result 20, LoopI 43, CSL1 12, CSL2 11, RsaCcopy 49, RsaMemset 13, RsaMontymul 577 (10.2 GB), Outer 111 s (6.4 GB) | — | LoopI / RsaCcopy within PLAN-consume-scheduler §9 baselines (40.0 / 51.3 s) | Sub ±32, SubResult ±43, Sub2 / Sub2Result ±3 | 0 | all negative controls still fail |
+| 2026-11-16 | Phase 3c (2): function design (linked listing, prologue/epilogue ghost sequence) → BLOCKER: memset's byte count is pinned to A2's `land (shiftr (h+31) 3) -4` spelling; of_bytes needs `4 *ᵇ k` syntactically | not stamped | not stamped | — | 0 | — | — | none | — | 3 user decisions: d's shape "most natural"; no register-reading CLem; ghost-variable machinery (framework change, planned separately; montymul waits) |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
