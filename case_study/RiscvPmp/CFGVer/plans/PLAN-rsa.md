@@ -1,9 +1,10 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-16, 23:05) — 4e DONE: `br_i31_to_monty` is a valid block (`RsaTmont.v`, `RsaTmontValid.v`, `e87039ca`); 4f (from_monty) is next
+## HANDOFF (2026-11-17, 11:40) — Phase 4 DONE: 4f `br_i31_from_monty` is a valid block (`RsaFmont.v`, `RsaFmontValid.v`); GATE 4 met, awaiting Emiel's review
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
-steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4).
+steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4), 4d, 4e, 4f and
+GATE 4.
 
 **GREEN (all built with make, -j1):**
 - `Example/Rsa/RsaDivrem.v` (4a): `valid_drl_loop`, `valid_divrem`;
@@ -51,22 +52,42 @@ from the limbs' ownership instead is untested.
 pet cannot open RsaTmont.v either (it imports RsaMuladdFn): one `make`
 under the watchdog.
 
-**NEXT: 4f** `from_monty` (`listings/hardened/i31_fmont.s`, same in both
-builds): a 32-byte frame (ra, s0..s3), an outer loop over the limbs whose
-body has a `beq a3, 1` path that skips the inner loop, an inner loop that
-reads m[v] and x[v] and writes x[v-1] (montymul's shape, NOT unrolled), a
-store of the top limb at the latch, then `br_i31_sub` twice (one call, one
-tail call). ASK EMIEL the design questions first (reuse montymul's
-inner/outer invariants or write new ones; the `ninv31` argument a2 secret
-or public). Then GATE 4.
+- `Example/Rsa/RsaFmont.v` (4f, light, 107 s user / 6.5 GB): the linked
+  listing `fmm_instrs` (harness 2 instrs; `fm_instrs := skipn 2`, function
+  index = (addr-8)/4; br_i31_sub at 75, `fm_slice_sub`). FOUR VCs (the
+  design talk said three; the rotated outer loop needs montymul's cut):
+  inner loop `fmiSpec` (40..59, suffix form in montymul's vocabulary
+  `mm_d`/`mm_bounds`), body `fmbSpec` (24..60, exit = the latch, inner at
+  16; cuts x into done/window/rest and m at 1 by `split` on t2 = 1 BEFORE
+  `beq n, 1`, so both paths reach the latch in one shape), loop `fmoSpec`
+  (21..60, latch merge after the `sw`, body at 3), function `fmSpec`
+  (`ExitRet "r"`, frame 5 cells below sp, blocks 21/24/75, no ghosts).
+  m0i secret; domain 0 < h < 2^16. Controls: inner ×2, outer ×2.
+- `Example/Rsa/RsaFmontValid.v` (4f, heavy, 14.8 s / 7.46 GB):
+  `fm_inner_valid`, `fm_body_valid`, `fm_loop_valid`,
+  `fm_fn_valid : blkValid fmBlk`.
 
-**Waiting on Emiel:** nothing.
+**GATE 4 (§5 row "GATE 4"):** every Phase 4 function contract is valid
+(divrem, add, muladd_small, sub, to_monty, from_monty), both rejections of
+the unmodified muladd_small are recorded (4d), cost rows 4a–4f are in §5.
+
+**NEXT:** (1) Emiel reviews GATE 4 (comprehension check before a merge,
+memory `feedback_involve_in_planning`). (2) D8 lifts with Phase 4: merging
+`issue/rsa-muladd` into `KatamaranRel` is Emiel's call (`branch-workflow`;
+the RSA files lie outside Results.vo's closure, so the gate does not build
+them — see `phase-check`). (3) Phase 5 `br_i31_modpow_opt`; read the
+pre-Phase-5 note in §3 (x[0] public after the ccopy) first.
+
+**Waiting on Emiel:** the GATE 4 review and the merge decision; the
+open question above (muladd's `x + 8 <= maxAddr` premise, inherited by
+to_monty as `tm_x_range`) is still untested.
 
 **Uncommitted, deliberately (do not commit; do not delete without Emiel):**
 `Example/Rsa/ZZArrvOfBytesAl.v`, `ZZMontymulFnEqs.v`, `ZZMontymulFnDbg.v`,
 `plans/PLAN-triple-shape.md`, `plans/PLAN-cleanup.md`; `tools/reach.py`
 (appeared 2026-11-16 22:59, NOT made by the 4e session — Emiel's or another
-session's). The 4c probes (ZZMuladdMDbg/Path0/Path1/Whole,
+session's); `plans/PLAN-cleanup-2.md` (appeared during 4f, not made by
+that session). The 4c probes (ZZMuladdMDbg/Path0/Path1/Whole,
 ZZMuladdTCtl) were deleted after use; their numbers are in §5 4c (2).
 
 ## HANDOFF (2026-11-16, evening) — Phase 3 DONE: GATE 3 passed (`fn_valid : blkValid fnBlk`); Phase 4 is next
@@ -1156,8 +1177,16 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
 - **4e `to_monty`**: DONE (`Example/Rsa/RsaTmont.v`, `RsaTmontValid.v`).
   The loop is a do-while with a public count; its contract needs no fact
   about the count, and muladd_small's contract is used as it is.
-- **4f `from_monty`**
-  (montymul-like loops + two sub calls, one a tail call).
+- **4f `from_monty`**: DONE (`Example/Rsa/RsaFmont.v`, `RsaFmontValid.v`).
+  Emiel 2026-11-16: a new inner invariant in montymul's vocabulary (`mm_d`,
+  `mm_bounds`; RsaMontymul.v unchanged), m0i SECRET, full domain
+  0 < h < 2^16. FOUR VCs, not the three discussed: the rotated outer loop
+  needs montymul's cut (inner loop 40..59; body 24..60 with the inner loop
+  at 16; loop 21..60 = latch + body as a block; the function with the
+  loop at 21, the body at 24 (the prologue jumps into it) and br_i31_sub
+  at 75). The body cuts x into done/window/rest and m at 1 (`split` on
+  t2 = 1) before `beq n, 1`, so both paths reach the latch in one shape;
+  the latch's `sw` merges both back.
 - GATE 4: every function contract valid (blkValid), both rejections
   recorded, and the §5 cost rows.
 
@@ -1322,6 +1351,8 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | 4c (4) `RsaMuladdValid.v` (heavy): blkValid of drl, divrem, mwl, mwf, add loop, add, q-loop, S, M, T, fn (`ms_fn_valid`), each one `blkValid_of_spec` with `eq_refl` code/erase | not stamped | 16:00 | — | 1 make, 31 s wall | — | make 19.5 s user, 7.46 GB | ~100 | 0 | green first try; reuses `withBlksV`/`blkAt`/`noBlk` of RsaMontymulValid and `sub_valid` of RsaSpikeSubResult |
 | 2026-11-16 | 4d `RsaMuladdReject.v`: the UNMODIFIED build rejected (D7). Listing `listings/linked/muladd_small_unmodified_linked.{dis,v}` (RsaMuladd's recipe on `unmodified/i31_muladd.s`; the recipe first reproduced the hardened `.dis` byte for byte). Q-step 127..140 (exit 152): `reject_bne_s8_s3`, one failing leaf `secLeak (hi ≠ b0)`; twin `valid_uq_pub` (hi, b0 public). Q-loop 141..165, rotated (latch half first), head 141, exit 91 = offset 2^32-200, invariant with the pointers one cell behind the n cells to do (n may be 0), LoopN's post: `reject_beq_a4_a7`, one failing leaf `secLeak (m[u] = new x[u])`; twin `valid_ul_pub` (both arrays + q, carry, half-trip values, mask public) | not stamped | 22:46 | — | pet only, ~10 compiles of ≤ 20 s | — | twins 1.9 s + 3.6 s, Fails 4.8 s + ~1.5 s; file ~25 s | ~75 | 2 | attempt 1: LoopN's own ln_pre at the head (cursor ON the first cell) died at a bare `False` in BOTH versions — after the latch's += 4 the load reads the suffix's 2nd cell, auto-open takes only the head cell; found by the debug leaf. The two pieces do not compose (the code enters the loop at 152, not at its head 141): a rejection needs no composition |
 | 2026-11-16 | 4e `RsaTmont.v` + `RsaTmontValid.v`: `br_i31_to_monty` (23 instrs + muladd_small linked; listing `listings/linked/to_monty_linked.{dis,v}`, harness `spike/harness_tmont.s`; the link recipe reproduced the muladd `.dis` first). Do-while loop as a self-calling block with `RsaMuladdFn.fnBlk` inside, function with the loop as a block; blkValid chain | 22:51 | 23:01 | ~10 | ~7 (3 makes) | ~3 | loop 16.1 s, fn 21.6 s, control 95.8 s; RsaTmont 190 s user (86 s without the control) / 6.0 GB; Valid 32.7 s / 7.46 GB | ~110 | 0 | green on the first run; pet OOMs opening the file (7.6 GB cap), so make + watchdog; control (x's limbs unchanged) rejected |
+| 2026-11-16/17 | 4f `RsaFmont.v` + `RsaFmontValid.v`: `br_i31_from_monty` (103 instrs incl. br_i31_sub at 75, `fm_slice_sub`; listing `listings/linked/from_monty_linked.{dis,v}`, harness `spike/harness_fmont.s`). Design (Emiel, 3 questions): new inner spec in montymul's vocabulary, m0i secret, full domain. 4 VCs: inner loop (suffix form, 2 ghost pairs), body (x split + m `split` at t2, inner at 16), rotated outer loop (latch merge, body at 3), function (21, 24, 75; no ghosts); 4 negative controls | ~22:45 (design) / 23:46 (file) | 11:35 (next day; overnight idle + model switch) | — | ~2.5 (2 makes) | ~60 (precedent reading + design, before a compaction) | inner 16.9 s, body 2.2 s, outer 0.6 s, fn 34.4 s; controls inner 6.2 + 7.5 s, outer 2.0 + 2.1 s; RsaFmont 107 s user / 6.5 GB; Valid 14.8 s / 7.46 GB | ~330 (excl. 105 instr lines) | 0 | green on the first build of each file. Controls rejected: inner (done count stays k; no `c ≠ 0`), outer (m's value changed; no latch merge) |
+| 2026-11-17 | **GATE 4**: function contracts valid — divrem, add, muladd_small (`RsaMuladdValid`: `ms_fn_valid` and its callees), br_i31_sub (`sub_valid_dd`), to_monty (`tm_fn_valid`), from_monty (`fm_fn_valid`); the unmodified muladd_small's rejections recorded (4d: `reject_bne_s8_s3`, `reject_beq_a4_a7`, each with an accepted public twin); cost rows 4a–4f above | — | — | — | — | — | as in the rows above | — | — | GATE 4 met, pending Emiel's review; no end theorem (that is Phase 5) |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
