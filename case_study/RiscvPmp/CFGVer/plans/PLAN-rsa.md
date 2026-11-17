@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-17, 12:15) — Phase 5 PLANNED (D11–D14), 5a is next
+## HANDOFF (2026-11-17, 12:15) — Phase 5 PLANNED (`4a424948`, D11–D14), 5a is next
 
 Branch `issue/rsa-muladd` (Emiel: GATE 4 accepted, "continue on to phase
 5"; NOT merged — the merge into `KatamaranRel` is still Emiel's call).
@@ -17,7 +17,14 @@ word array with cursor cuts.
 BearSSL source is NOT in the repo (re-clone, pin 7bea48e) and the
 `build.sh` `.o`s must be regenerated. Then 5b (the riskiest).
 
-The Phase 4 block below is reference for the files Phase 5 reuses.
+The Phase 4 block below is reference for the files Phase 5 reuses. Its
+"Uncommitted, deliberately" list still holds unchanged (the 3 ZZ probes,
+PLAN-cleanup*, PLAN-triple-shape, tools/reach.py); the planning session
+created no probe, no build, no background job. Nothing is GREEN-new: the
+newest built files are 4f's `RsaFmont.vo` / `RsaFmontValid.vo`.
+
+**Waiting on Emiel (not blocking 5a):** the merge of `issue/rsa-muladd`
+into `KatamaranRel`.
 
 ## HANDOFF (2026-11-17, 11:40) — Phase 4 DONE: 4f `br_i31_from_monty` is a valid block (`RsaFmont.v`, `RsaFmontValid.v`, `8ff5d1a2`); GATE 4 met, awaiting Emiel's review
 
