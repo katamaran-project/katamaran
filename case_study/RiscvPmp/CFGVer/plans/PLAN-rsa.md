@@ -1,5 +1,24 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-17, 12:15) — Phase 5 PLANNED (D11–D14), 5a is next
+
+Branch `issue/rsa-muladd` (Emiel: GATE 4 accepted, "continue on to phase
+5"; NOT merged — the merge into `KatamaranRel` is still Emiel's call).
+Phase 5's survey, decisions D11–D14 and steps 5a–5h are in §4 Phase 5.
+In one line each: D11 link the modpow binary from per-caller COPIES of the
+proved families (every Phase 3/4 block reused at its offset); D12 a square
+variant of montymul's contract for `montymul(t1, x, x)`; D13 full domain
+(∀ twlen, both win_len paths); D14 the window table is one flat secret
+word array with cursor cuts.
+
+**NEXT: 5a** the linked listing. Recipe precedent: how
+`listings/linked/{to_monty,from_monty,muladd_small}_linked.*` were made
+(harness `.s` in `tools/bearssl/spike/`, `asm_to_ast.py --objdump`); the
+BearSSL source is NOT in the repo (re-clone, pin 7bea48e) and the
+`build.sh` `.o`s must be regenerated. Then 5b (the riskiest).
+
+The Phase 4 block below is reference for the files Phase 5 reuses.
+
 ## HANDOFF (2026-11-17, 11:40) — Phase 4 DONE: 4f `br_i31_from_monty` is a valid block (`RsaFmont.v`, `RsaFmontValid.v`, `8ff5d1a2`); GATE 4 met, awaiting Emiel's review
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
@@ -1198,6 +1217,73 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
   bytes with public `elen`, `m0i` secret, `tmp`/`twlen` scratch, public.
 - GATE 5: `modpow_opt_noninterferent` axiom-clean, ∀ length.
 
+**Survey (2026-11-17, listing `listings/hardened/i31_modpow2.s`, 253
+instrs; the unmodified listing is IDENTICAL — the patch does not touch
+modpow).**
+- Its own code is constant time: all 18 conditional branches are public
+  (window-size chain `bgeu a6,·` on twlen; `beqz s7` elen; `bge s6,s10`
+  acc_len vs win_len; the u-loop `beq a0,s9` vs `1<<k`; the v-loop pointer
+  bound `bne a3,s2`; the latch `bgtz s6` / `bnez s7`). `mask = -EQ(u,bits)`
+  is `xor; snez; addi -1` on secret data (as hardened muladd's EQ);
+  `NEQ(bits,0)` is `snez` → br_ccopy's secret ctl.
+- 13 calls: to_monty ×2 (one per win_len path), memcpy ×3, montymul ×3,
+  memset ×2 (inlined `br_i31_zero`, count `((h+31)>>3)&-4` = montymul's,
+  so `clem_arrv_of_bytes_al` applies), muladd_small ×1 (`x, 0, m`), br_ccopy,
+  from_monty. Raw `lw 0(m)` reads → `asn_in_range_at m`.
+- Window precompute `.LBB0_8`: do-while, `montymul(base+mwlen, base, x)`
+  (three distinct arrays), exit test `u >> win_len = 0`. The slot stride is
+  the PADDED mwlen (`mwlen += mwlen & 1`); memcpy lengths are the UNPADDED
+  word count ×4 — each slot has a never-written padding word.
+- Squaring loop `.LBB0_18`: `montymul(t1, x, x)` — x and y ALIAS. Phase 3's
+  `RsaMontymulFn.fn_pre` owns `fn_limbs "xv" x` ∗ `fn_limbs "yv" y`, two
+  disjoint chunks, so the stock contract cannot be used here.
+- Link layouts conflict: each Phase 3/4 function was proved for its OWN link
+  with sub at a fixed distance (`skipn 75 fm_instrs`, `skipn 237 fn_instrs`,
+  `skipn 264 ms_instrs` = `sub_instrs`, `skipn 23 tm_instrs = ms_instrs`);
+  jal immediates fix those distances, and one `ld` link has one sub.
+
+**DECIDED 2026-11-17 (Emiel), D11–D14:**
+- **D11 — link with per-caller COPIES.** The modpow binary is
+  modpow ++ to_monty family (`tm_instrs` = tm ++ muladd ++ divrem ++
+  memmove ++ add ++ sub) ++ montymul family (`fn_instrs` = mm ++ memset ++
+  sub) ++ from_monty family (`fm_instrs` = fm ++ sub) ++ memcpy ++ br_ccopy,
+  linked from symbol-renamed object copies. Every proved block is reused
+  unchanged at its offset; modpow's direct muladd_small / memset calls
+  target the copies inside the tm / mm families. Paper caveat: a real
+  linked binary, not plain `ld`'s (sub ×3).
+- **D12 — a SQUARE VARIANT of montymul** (same code, second contract, one
+  array for x = y): rejoin x's done/rest cut before the inner-loop blocks,
+  re-cut after; new outer-body, outer-loop and function VCs; the inner
+  loops reused.
+- **D13 — FULL domain**: ∀ twlen, both the `win_len = 1` path and the
+  2..5 path, loop bounds `1 << k` symbolic; 0 < h < 2^16 as the callees.
+  muladd's `x + 8 <= maxAddr` (to_monty's `tm_x_range`) is carried forward
+  (Emiel, 2026-11-17: not investigated now).
+- **D14 — the window table is ONE flat, secret, value-untracked word array**
+  over tmp, cut at the cursor into done / current slot / rest as
+  from_monty's body does. Slot headers are never read (the lookup copies
+  limbs v ≥ 1 only; t2's header is re-set by `br_i31_zero` each trip).
+
+**Steps (risk first, as D6):**
+- **5a** the linked listing (D11): harness + families in the order above,
+  `skipn` slice examples for every family and for memset/memcpy/ccopy;
+  check that Phase 2's memcpy/memset/br_ccopy contracts are stated over
+  exactly the code that lands in the link.
+- **5b** montymul square variant (D12) — the riskiest; RsaMontymul scale
+  (~10 min, ~10 GB). Light file + heavy validity file.
+- **5c** the lookup: v-loop (depth 3, `t2[v] |= mask & base[v]`) and u-loop
+  over the table with slot cuts (D14).
+- **5d** squaring loop (`i < k`: 5b's block + memcpy block, view change).
+- **5e** precompute loop (`.LBB0_8`, stock montymul block, slot cuts).
+- **5f** the rotated `while` loop: window fetch (`lbu` from secret e),
+  both `acc_len < win_len` paths, 5c/5d, montymul, br_ccopy keeping x[0]
+  public (Phase 2's resync; CHECK its post says so for word arrays).
+- **5g** the function: prologue (win_len chain, both paths, to_monty,
+  x := 1 via memset + store + muladd_small), the loop, from_monty; plus
+  the heavy validity file.
+- **5h** GATE 5 end theorem — statement design WITH Emiel first (memory
+  picture, define-before-use), then the Result file.
+
 ### Phase 6 — remaining helpers for the core
 - `ninv31` (straight line), `rshift`, `bit_length`, `decode`,
   `decode_reduce`, `reduce`, `mulacc`, `encode`, `add`.
@@ -1353,6 +1439,8 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-16 | 4e `RsaTmont.v` + `RsaTmontValid.v`: `br_i31_to_monty` (23 instrs + muladd_small linked; listing `listings/linked/to_monty_linked.{dis,v}`, harness `spike/harness_tmont.s`; the link recipe reproduced the muladd `.dis` first). Do-while loop as a self-calling block with `RsaMuladdFn.fnBlk` inside, function with the loop as a block; blkValid chain | 22:51 | 23:01 | ~10 | ~7 (3 makes) | ~3 | loop 16.1 s, fn 21.6 s, control 95.8 s; RsaTmont 190 s user (86 s without the control) / 6.0 GB; Valid 32.7 s / 7.46 GB | ~110 | 0 | green on the first run; pet OOMs opening the file (7.6 GB cap), so make + watchdog; control (x's limbs unchanged) rejected |
 | 2026-11-16/17 | 4f `RsaFmont.v` + `RsaFmontValid.v`: `br_i31_from_monty` (103 instrs incl. br_i31_sub at 75, `fm_slice_sub`; listing `listings/linked/from_monty_linked.{dis,v}`, harness `spike/harness_fmont.s`). Design (Emiel, 3 questions): new inner spec in montymul's vocabulary, m0i secret, full domain. 4 VCs: inner loop (suffix form, 2 ghost pairs), body (x split + m `split` at t2, inner at 16), rotated outer loop (latch merge, body at 3), function (21, 24, 75; no ghosts); 4 negative controls | ~22:45 (design) / 23:46 (file) | 11:35 (next day; overnight idle + model switch) | — | ~2.5 (2 makes) | ~60 (precedent reading + design, before a compaction) | inner 16.9 s, body 2.2 s, outer 0.6 s, fn 34.4 s; controls inner 6.2 + 7.5 s, outer 2.0 + 2.1 s; RsaFmont 107 s user / 6.5 GB; Valid 14.8 s / 7.46 GB | ~330 (excl. 105 instr lines) | 0 | green on the first build of each file. Controls rejected: inner (done count stays k; no `c ≠ 0`), outer (m's value changed; no latch merge) |
 | 2026-11-17 | **GATE 4**: function contracts valid — divrem, add, muladd_small (`RsaMuladdValid`: `ms_fn_valid` and its callees), br_i31_sub (`sub_valid_dd`), to_monty (`tm_fn_valid`), from_monty (`fm_fn_valid`); the unmodified muladd_small's rejections recorded (4d: `reject_bne_s8_s3`, `reject_beq_a4_a7`, each with an accepted public twin); cost rows 4a–4f above | — | — | — | — | — | as in the rows above | — | — | GATE 4 met, pending Emiel's review; no end theorem (that is Phase 5) |
+| 2026-11-17 | GATE 4 review presented; Emiel: "continue on to phase 5" (GATE 4 accepted, no merge yet, `x + 8` premise carried) | 11:42 | 11:55 | ~13 | 0 | ~10 | — | — | — | ~2 min user |
+| 2026-11-17 | Phase 5 survey (C source re-cloned at 7bea48e, listing: branches, calls, aliasing, link layouts) + 4 design questions; D11–D14 decided by Emiel (all recommended options) | 11:56 | 12:15 | ~19 | 0 | ~17 | — | plan only | 0 | found the x = y aliasing and the link-layout conflict; ~2 min user |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
