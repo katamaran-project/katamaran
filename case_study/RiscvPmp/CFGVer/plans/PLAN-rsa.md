@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-17, 15:05) — 5b DONE (square montymul, D15; this commit); 5c is next
+## HANDOFF (2026-11-17, 15:05) — 5b DONE (square montymul, D15; `dfc4afcb`); 5c is next
 
 Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
 5b's result is under §4 Phase 5 "5b RESULT": `Example/Rsa/RsaMontymulSq.v`
