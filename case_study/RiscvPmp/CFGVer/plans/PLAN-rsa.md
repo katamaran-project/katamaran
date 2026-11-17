@@ -1,8 +1,10 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-17, 12:30) — 5a DONE (linked listing, `RsaModpowLink.v` green); 5b is next
+## HANDOFF (2026-11-17, 12:30) — 5a DONE (`57cc9773`, linked listing, `RsaModpowLink.v` green); 5b is next
 
-Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call
+(waiting on Emiel, not blocking 5b). GREEN-new: `RsaModpowLink.vo` (and a
+rebuilt, previously stale `RsaMemcpy.vo`). No ZZ probe, no background job.
 5a's result is under §4 Phase 5 "5a RESULT": `tools/bearssl/link_modpow.sh`
 links modpow from per-caller copies (only `br_i31_sub` is duplicated, ×3),
 and `Example/Rsa/RsaModpowLink.v` checks by eq_refl that every proved family
