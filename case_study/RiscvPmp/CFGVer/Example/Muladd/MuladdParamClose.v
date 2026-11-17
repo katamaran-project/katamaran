@@ -8,7 +8,8 @@
 (*             bounded, then Z.to_euclidean_division_equations; lia.  Mod and *)
 (*             div by constants are what lia can then take.                   *)
 (*   rv_leaf   a residual formula over RelVals: destruct the public ones      *)
-(*             (secLeak), reduce evalRel on SyncVal, bv_lin.                  *)
+(*             (secLeak), reduce evalRel on SyncVal, bv_lin; last resort,     *)
+(*             congruence on the original leaf (value chains, PLAN-rsa 5b).   *)
 (*   mb_search the inst_symprop tree (∧ ∨ ∀ →) of a residual: both sides of   *)
 (*             every angelic choice are tried; a leaf must close.             *)
 (* ========================================================================= *)
@@ -253,6 +254,7 @@ Proof.
 Qed.
 
 Ltac rv_leaf :=
+  first [ (
   cbn -[Erasure.inst_symprop] in *;
   (* every other RelVal is a pair too (one constructor: no case split), so
      evalRel reduces on it *)
@@ -296,7 +298,14 @@ Ltac rv_leaf :=
            cbn -[Erasure.inst_symprop bv.add bv.mul bv.shiftl bv.shiftr bv.land bv.sext bv.unsigned bv.of_N bv.ult bv.ule];
            bv_lin)
         (* a dead branch: refute its hypotheses *)
-        | (exfalso; bv_lin) ].
+        | (exfalso; bv_lin) ] )
+  (* fallback, on the ORIGINAL leaf: a value CHAIN through equations whose
+     sides are both non-variables (the solver substitutes only a variable
+     side), e.g. `ya ++ (c::r) = c'::r'` and `c'::r' = y1 ++ y2` with goal
+     `ya ++ (c::r) = y1 ++ y2` (PLAN-rsa 5b, RsaMontymulSq valid_msb: the
+     square montymul's one array is split before a take).  Tried only when
+     the stock leaf fails, so passing VCs keep their path. *)
+  | solve [ congruence ] ].
 
 (* An angelic block entry whose variable the executor could not eliminate
    (its equation is `SyncVal a = c + ?v`, not `?v = t`): instantiate all the

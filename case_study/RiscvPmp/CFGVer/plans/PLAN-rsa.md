@@ -1,5 +1,28 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-17, 15:05) — 5b DONE (square montymul, D15; this commit); 5c is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+5b's result is under §4 Phase 5 "5b RESULT": `Example/Rsa/RsaMontymulSq.v`
+(light: `valid_msb`, `valid_mso`, `valid_fns`) and `RsaMontymulSqValid.v`
+(heavy: `fns_valid : blkValid fnsBlk`), both `-vok` green, no admits; the
+stock montymul files untouched.
+
+**Shared change:** `rv_leaf` (`Example/Muladd/MuladdParamClose.v`) gained a
+LAST arm `solve [congruence]` for value chains (Emiel's call); sentinels
+under the watchdog all GREEN, no slowdown (LoopI 40.5 s, CSL2, RsaCcopy 51.8 s with its Fail controls still failing, RsaCcopyGateResult; §5 row). Documented in cfgver-solve-vc.
+
+**Not built:** the `.vo` chain RsaMontymul → … → RsaMontymulSq →
+RsaMontymulSqValid (~40 min, ~11 GB peaks; outside `Results.vo`, so the
+gate never builds it). Only `-vok`-checked. Ask Emiel before building it;
+5c/5d need at least `RsaMontymulSq.vo` + `RsaMontymulSqValid.vo` as real
+`.vo`s once a heavy file Requires them.
+
+**NEXT: 5c** the lookup (v-loop depth 3 + u-loop, slot cuts, D14).
+
+Uncommitted, deliberately: the 3 older ZZ probes + `ZZMontymulSqDbg.v`
+(5b's chain probe), PLAN-cleanup*, PLAN-triple-shape, tools/reach.py.
+
 ## HANDOFF (2026-11-17, 12:30) — 5a DONE (`57cc9773`, linked listing, `RsaModpowLink.v` green); 5b is next
 
 Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call
@@ -1318,6 +1341,43 @@ modpow).**
   4.76 GB (incl. a stale `RsaMemcpy.vo` rebuilt first).
 - **5b** montymul square variant (D12) — the riskiest; RsaMontymul scale
   (~10 min, ~10 GB). Light file + heavy validity file.
+  **D15 (Emiel, 2026-11-17) — the square shape: ONE WHOLE array, a LOCAL
+  cut.** x = y is one array (tag "yv", value VX) through the body, outer
+  loop and function contracts; `A0 ↦ u` + counter facts replace x_state's
+  done/rest arrays. x's single read (body index 3, `lw x[u+1]`) is cut
+  locally: `split "yv" "ya" "yb" A0` before index 0 (A0 = u), auto-open
+  takes x[u+1] from "yb", `add_first "yb"` + `join "ya" "yb" "yv"` after 3;
+  index 4 and the split at 9 / latch join as stock. The function loses its
+  x ghosts at 29/203. (Rejected: D12 literal, keep x_state and re-cut in
+  every latch.) Files: NEW `Example/Rsa/RsaMontymulSq.v` (light) +
+  `RsaMontymulSqValid.v` (heavy), importing the stock pieces (`mmb_regs`,
+  `mmb_scratch`, `mmb_facts`, `mmo_merge`, `fn_frame`, the inner blocks);
+  the green stock files untouched.
+  **5b RESULT (2026-11-17): DONE as D15, no admits.**
+  - `RsaMontymulSq.v`: `valid_msb` (body; split "yv" A0 before 0,
+    take_first "yb" before 3, add_first + join after 3), `valid_mso`
+    (outer loop, msb at 5), `valid_fns` (function `fnsSpec`, the stock
+    `fn_instrs`/fuel 120/`fn_regs`; pre `A1 ↦ x ∗ A2 ↦ x`, one
+    `fn_limbs "yv" x h VX` kept in the post; ghosts 28/29/206 on "dd"
+    only; blocks mso 48, msb 53, memset 230, sub ("dd","mv") 237).
+  - `RsaMontymulSqValid.v`: `msb_valid`, `mso_valid`, `fns_valid :
+    blkValid fnsBlk` by `blkValid_of_spec`, inner blocks and callees the
+    stock `mmq_valid`/`mmt_valid`/`mfs_valid_dd`/`sub_valid_dd`.
+  - The one obstacle: the split at 0 substitutes VX := ya ++ yb, so the
+    stock take at 4 (`y`'s head) and the cut at 9 meet in a value CHAIN
+    (`ya ++ (c::r) = c'::r'`, `c'::r' = y1 ++ y2`); no side is a variable,
+    the solver substitutes neither, `rv_leaf` had no transitivity → 2
+    leaves of `valid_msb` failed. Emiel: the fix goes into the SHARED
+    `rv_leaf` (`MuladdParamClose.v`): a last arm `solve [congruence]` on
+    the original leaf, tried only when the stock arms fail. Sentinels
+    (phase-check): see the §5 row.
+  - Cost (`-vok`, deps `.vos`): msb 70 s, mso 6.6 s, fns 431 s (stock
+    `valid_fn` 422 s); RsaMontymulSq.v 719 s user / 11.5 GB peak;
+    RsaMontymulSqValid.v ~18 s / 2.4 GB. The `.vo` chain (RsaMontymul →
+    Outer → Fn → Callees → Valid → Sq → SqValid, ~40 min, ~11 GB peaks) is
+    NOT built: both files are outside `Results.vo`'s closure (phase-check
+    "Files the gate never builds"), so nothing builds them but an explicit
+    make.
 - **5c** the lookup: v-loop (depth 3, `t2[v] |= mask & base[v]`) and u-loop
   over the table with slot cuts (D14).
 - **5d** squaring loop (`i < k`: 5b's block + memcpy block, view change).
@@ -1489,6 +1549,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-17 | GATE 4 review presented; Emiel: "continue on to phase 5" (GATE 4 accepted, no merge yet, `x + 8` premise carried) | 11:42 | 11:55 | ~13 | 0 | ~10 | — | — | — | ~2 min user |
 | 2026-11-17 | Phase 5 survey (C source re-cloned at 7bea48e, listing: branches, calls, aliasing, link layouts) + 4 design questions; D11–D14 decided by Emiel (all recommended options) | 11:56 | 12:15 | ~19 | 0 | ~17 | — | plan only | 0 | found the x = y aliasing and the link-layout conflict; ~2 min user |
 | 2026-11-17 | 5a linked listing (link script, 3 `.s` inputs, `RsaModpowLink.v` slices) | 12:17 | 12:29 | ~12 | ~1 | ~11 | make 36.7 s / 4.76 GB | ~60 (`.v` minus the listing) + ~65 script | 1 (stale `RsaMemcpy.vo`, not the file) | start time reconstructed (no stamp at the first call) |
+| 2026-11-17 | 5b montymul SQUARE variant (D15: one array "yv", local cut at 0/3; `RsaMontymulSq.v` + `RsaMontymulSqValid.v`; rv_leaf congruence arm) | 12:49 | 15:03 | ~134 | ~30 (builds: failed 62 s, admitted, vok 110 s, vok 719 s, SqValid 18 s, probes, sentinels) | ~104 (incl. user) | -vok: msb 70 s, mso 6.6 s, fns 431 s; file 719 s / 11.5 GB; SqValid 18 s / 2.4 GB | 277 + 111 (new files) + 9 (rv_leaf) | 1 (`valid_msb`: 2 chain leaves → congruence arm) | user: 3 questions (D15 ×2, where the closer goes), not stamped; sentinels (watchdog, -vok, deps .vos) user: LoopI 40.5 (VC 8.7), CSL2 20.0 incl. CSL1 vos (proof 2.9), RsaCcopy 51.8, RsaCcopyGateResult 80.5 incl. RsaCcopy+Gate vos (7.46 GB); all green vs 43 / 11+CSL1 / 49 / —, RsaCcopy Fail controls still fail |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least

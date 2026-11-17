@@ -173,6 +173,14 @@ negation precheck plus a shared-variable relevance filter). Designed, not
 built; Emiel (2026-11-09): if the symptom recurs, do S4 rather than another
 workaround.
 
+**A true leaf needs TRANSITIVITY between equations whose two sides are both
+non-variables** (the solver substitutes only a variable side), e.g.
+`ya ++ (c::r) = c'::r'` and `c'::r' = y1 ++ y2` against goal
+`ya ++ (c::r) = y1 ++ y2`: an array split before a take on the same value.
+`rv_leaf`'s LAST arm, `solve [congruence]` on the original leaf, closes it
+(PLAN-rsa 5b, RsaMontymulSq `valid_msb`, 2026-11-17). It runs only when the
+stock arms fail, so passing VCs keep their path; sentinels showed no cost.
+
 **An `eexists`/`hnf`/`cbn` over the opened residual tree costs seconds to
 tens of seconds → the ERASURE LAYER is being reduced simpl-style.** Every
 `inst_eq` atom (from an `eassert_vareq`) walks the valuation and
