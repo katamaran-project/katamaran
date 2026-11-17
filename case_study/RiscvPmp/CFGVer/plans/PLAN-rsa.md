@@ -1,5 +1,24 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-17, 12:30) — 5a DONE (linked listing, `RsaModpowLink.v` green); 5b is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+5a's result is under §4 Phase 5 "5a RESULT": `tools/bearssl/link_modpow.sh`
+links modpow from per-caller copies (only `br_i31_sub` is duplicated, ×3),
+and `Example/Rsa/RsaModpowLink.v` checks by eq_refl that every proved family
+and leaf (`tm_instrs`, `ms_instrs`, `fn_instrs`, `memset_instrs`,
+`fm_instrs`, `memcpy_instrs`, `ccopy_instrs`) sits verbatim at its `mp_at_*`
+index of `mp_instrs`; modpow's own code is `mpo_instrs` (253).
+
+**NEXT: 5b** the montymul SQUARE variant (D12) — riskiest, RsaMontymul
+scale (~10 min, ~10 GB per heavy file; memory: compile cutoff 1.5×). Light
+file + heavy validity file; it reuses the inner loops, new outer body /
+outer loop / function VCs over one array for x = y. Statement design of
+the square contract is a fork worth showing Emiel before the VCs.
+
+Uncommitted, deliberately (unchanged): the 3 ZZ probes, PLAN-cleanup*,
+PLAN-triple-shape, tools/reach.py.
+
 ## HANDOFF (2026-11-17, 12:15) — Phase 5 PLANNED (`4a424948`, D11–D14), 5a is next
 
 Branch `issue/rsa-muladd` (Emiel: GATE 4 accepted, "continue on to phase
@@ -1276,6 +1295,25 @@ modpow).**
   `skipn` slice examples for every family and for memset/memcpy/ccopy;
   check that Phase 2's memcpy/memset/br_ccopy contracts are stated over
   exactly the code that lands in the link.
+  **5a RESULT (2026-11-17, DONE, GREEN).** `tools/bearssl/link_modpow.sh
+  <out>` assembles the COMMITTED `listings/hardened/*.s` + `spike/*.s` (no
+  BearSSL / picolibc checkout needed — the earlier links did the same),
+  `llvm-objcopy-18 --redefine-sym br_i31_sub=br_i31_sub_{tm,mm,fm}` on one
+  sub copy per family and on its caller (muladd / montymul / from_monty;
+  sub is the ONLY shared function), `ld.lld --relax -Ttext=0`. All calls
+  relax to `jal` (no `auipc` left). New inputs: `spike/harness_modpow.s`,
+  `spike/{memset,memcpy}_picolibc.s` (transcribed from `msf_instrs` /
+  `mcf_instrs`, as `memmove_picolibc.s` was; the slices below check them).
+  Listing `listings/linked/modpow_linked.{dis,v}` (964 instrs).
+  `Example/Rsa/RsaModpowLink.v` (light, in `_CoqProject` after
+  `RsaFmontValid.v`): `mpm_instrs`, `mp_instrs` (= skipn 2, 962),
+  `mpo_instrs` (modpow's own 253), `mp_at_*` indices, and eq_refl slices:
+  tm 253 = `tm_instrs`, muladd_small 276 = `ms_instrs`, mm 569 =
+  `fn_instrs`, memset 799 = `memset_instrs`, fm 835 = `fm_instrs`, memcpy
+  939 = `memcpy_instrs`, ccopy 948 = `ccopy_instrs` (suffix). Since
+  `mfSpec`/`ccfSpec_g` are stated over `memcpy_instrs`/`ccopy_instrs`, the
+  Phase 2 contracts are over exactly the linked code. `make` 36.7 s,
+  4.76 GB (incl. a stale `RsaMemcpy.vo` rebuilt first).
 - **5b** montymul square variant (D12) — the riskiest; RsaMontymul scale
   (~10 min, ~10 GB). Light file + heavy validity file.
 - **5c** the lookup: v-loop (depth 3, `t2[v] |= mask & base[v]`) and u-loop
@@ -1448,6 +1486,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-17 | **GATE 4**: function contracts valid — divrem, add, muladd_small (`RsaMuladdValid`: `ms_fn_valid` and its callees), br_i31_sub (`sub_valid_dd`), to_monty (`tm_fn_valid`), from_monty (`fm_fn_valid`); the unmodified muladd_small's rejections recorded (4d: `reject_bne_s8_s3`, `reject_beq_a4_a7`, each with an accepted public twin); cost rows 4a–4f above | — | — | — | — | — | as in the rows above | — | — | GATE 4 met, pending Emiel's review; no end theorem (that is Phase 5) |
 | 2026-11-17 | GATE 4 review presented; Emiel: "continue on to phase 5" (GATE 4 accepted, no merge yet, `x + 8` premise carried) | 11:42 | 11:55 | ~13 | 0 | ~10 | — | — | — | ~2 min user |
 | 2026-11-17 | Phase 5 survey (C source re-cloned at 7bea48e, listing: branches, calls, aliasing, link layouts) + 4 design questions; D11–D14 decided by Emiel (all recommended options) | 11:56 | 12:15 | ~19 | 0 | ~17 | — | plan only | 0 | found the x = y aliasing and the link-layout conflict; ~2 min user |
+| 2026-11-17 | 5a linked listing (link script, 3 `.s` inputs, `RsaModpowLink.v` slices) | 12:17 | 12:29 | ~12 | ~1 | ~11 | make 36.7 s / 4.76 GB | ~60 (`.v` minus the listing) + ~65 script | 1 (stale `RsaMemcpy.vo`, not the file) | start time reconstructed (no stamp at the first call) |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
