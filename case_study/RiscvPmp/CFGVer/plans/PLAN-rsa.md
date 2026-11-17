@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-17, 15:50) — 5c DONE (the lookup, D16/D17, light half); 5d is next
+## HANDOFF (2026-11-17, 15:50) — 5c DONE (the lookup, D16/D17, light half; `f739e502`); 5d is next
 
 Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
 5c's result is under §4 Phase 5 "5c RESULT": `Example/Rsa/RsaLookup.v`
