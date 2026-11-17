@@ -1,5 +1,29 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-17, 15:50) — 5c DONE (the lookup, D16/D17, light half); 5d is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+5c's result is under §4 Phase 5 "5c RESULT": `Example/Rsa/RsaLookup.v`
+(light, in `_CoqProject` after `RsaMontymulSqValid.v`): 4 loop VCs
+(`valid_vl_loop`, `valid_ulb`, `valid_ulo`, `valid_es`) + 8 negative
+controls, `-vok` green (deps `.vos`), no admits, no shared change.
+
+**Not done, needs Emiel:** the heavy half (`RsaLookupValid.v`,
+`blkValid_of_spec` for vlBlk/ulbBlk/uloBlk/esBlk). It needs REAL `.vo`s
+of `RsaModpowLink`'s closure, which includes the RsaMontymul chain; all
+of it is stale since dfc4afcb's `rv_leaf` change (`MuladdParamClose.v`).
+A `make RsaLookup.vo` would rebuild RsaMemcpy … RsaMontymul → Outer → Fn
+→ RsaFmont → RsaModpowLink (~10 GB peaks, tens of minutes): I stopped it
+after `MuladdParamClose.vo` (24 s, 4.7 GB), `MuladdParamLoopN.vo`,
+`RsaMemset.vo` were rebuilt. Ask before building; one build of the chain
+serves 5b's, 5c's and 5d's heavy files together.
+
+**NEXT: 5d** the squaring loop (`i < k`: 5b's square block + the memcpy
+block, view change). Light half first (`-vok` route), as 5c.
+
+Uncommitted, deliberately: the 3 older ZZ probes + `ZZMontymulSqDbg.v`
+(5b's chain probe), PLAN-cleanup*, PLAN-triple-shape, tools/reach.py.
+
 ## HANDOFF (2026-11-17, 15:05) — 5b DONE (square montymul, D15; `dfc4afcb`); 5c is next
 
 Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
@@ -1315,6 +1339,22 @@ modpow).**
   from_monty's body does. Slot headers are never read (the lookup copies
   limbs v ≥ 1 only; t2's header is re-set by `br_i31_zero` each trip).
 
+**DECIDED 2026-11-17 (Emiel), D16–D17 (5c survey):**
+- **D16 — the symbolic slot stride: a PRODUCT invariant.** The u-cursor
+  moves by `s11 = 4·mwlen` (the first loop with a non-literal stride; 5e
+  has it too). The table is cut into done "td" / slot "ts" / rest "tr"
+  (D14) with rest count `kr = mwlen *ᵇ (s9 − u)` and `kd + kr = K`.
+  peval's bv ring normaliser makes the latch's `kr − mwlen` syntactic;
+  the split's `mwlen ≤u kr` is nonlinear and gets a LOCAL closer arm in
+  the lookup file (Z + nia; bounds mwlen < 2^12, s9 ≤ 32). Rejected: a
+  split-ready ∃ (more disjuncts), a symbolic-stride arrv (theories change).
+- **D17 — 5c's scope: 4 VCs.** v-loop (mp 193..203, exit 204), u-body
+  (190..204, exit to the latch 187), u-loop (187..204, body block at 3,
+  exit 205), and the lookup's ENTRY segment 181→205 (clamp `s9 :=
+  max(1<<k, 2)`, `u := 1`, `a1 := 12(sp)`, `j 190`), so 5f fires one block.
+  The v-bound is the PADDED mwlen: the v-loop also reads each slot's
+  never-written padding word (fine: the table is owned whole, secret).
+
 **Steps (risk first, as D6):**
 - **5a** the linked listing (D11): harness + families in the order above,
   `skipn` slice examples for every family and for memset/memcpy/ccopy;
@@ -1380,6 +1420,42 @@ modpow).**
     make.
 - **5c** the lookup: v-loop (depth 3, `t2[v] |= mask & base[v]`) and u-loop
   over the table with slot cuts (D14).
+  **5c RESULT (2026-11-17): DONE as D16/D17 (light half), no admits.**
+  `Example/Rsa/RsaLookup.v` (485 lines; requires Prelude, GenSegment,
+  MuladdParamClose, MuladdParamLoopN, InvLint, RsaModpowLink):
+  - `valid_vl_loop` (v-loop, mp 193..203, `ExitOff 44`): suffix form as
+    LoopN/mmt — slot "ts" read-only, t2 "t2" overwritten, no ghosts;
+    stock `solve_mb_vc`.
+  - `valid_ulb` (u-body 190..204, exits to the latch, `ExitOff -12`, the
+    RsaFmont rotated pattern): the cut `split "tr" "ts" "tr" S8;
+    take_first "ts"` after 2, vlBlk at 3, `add_first "ts"` before 14.
+  - `valid_ulo` (u-loop 187..204, `ExitOff 72`): ulbBlk at 3, latch merge
+    `join "td" "ts" "td"` after 1; the exit needs nothing extra
+    (solver substitutes s9 = u+1, auto-close's count0 empties "tr").
+  - `valid_es` (entry segment 181..204, `ExitOff 96`): clamp, u := 1,
+    a1 := 12(sp), seed `empty_at "tr" "td"` after 5, uloBlk at 6,
+    ulbBlk at 9 (the `j 190` lands in the body).
+  - **D16 as built, simpler:** no kd/kr variables — the counts are
+    `m·(u−1)` (done) and `m·(s9−u)` (rest) directly, so the latch
+    arithmetic is ring-syntactic through peval. Two LOCAL closer arms,
+    tried after `rv_leaf` in a local copy of mb_search (`solve_lu_vc`):
+    `lu_leaf` (`lu_split_le`, the split's `m ≤u m·(s9−u)`, Z + nia) and
+    `lu_clamp` (on `li s9,2`'s path the solver has `2 ≤u s9 ∧ s9 ≤u 2`
+    but not `s9 = 2`; `lu_ule_antisym`, subst, rv_leaf). Literal bv
+    constants after vm_compute are not syntactically equal, so the arm
+    matches `?c`/`?d` and closes by `exact` (conversion).
+  - The stack cell `12(sp)` needs `asn_in_range_at` in es_pre
+    (`unsigned x + 4 ≤ maxAddr`, GenSegment's cell read).
+  - Controls (8, all fail): vl (c1) t2 claimed unchanged, (c2) no
+    `c ≠ 0`; ulb (c1) no cut,
+    (c2) no `u < s9`; ulo (c1) no merge, (c2) td count `m·s9`; es (c1)
+    no seed, (c2) no `2 ≤u s9`.
+  - Cost (`-vok`, deps `.vos`): vl 5.7 s, ulb 1.2 s, ulo 1.3 s, es
+    10.1 s; controls 0.5–4.9 s; file 53.6 s user / 5.2 GB. The deps'
+    `.vos` chain cost 411 s user / 6.75 GB (RsaTmont's sectioned proofs
+    run under vos, ~100 s).
+  - Heavy half (`RsaLookupValid.v`) NOT written: needs the real `.vo`
+    chain (HANDOFF).
 - **5d** squaring loop (`i < k`: 5b's block + memcpy block, view change).
 - **5e** precompute loop (`.LBB0_8`, stock montymul block, slot cuts).
 - **5f** the rotated `while` loop: window fetch (`lbu` from secret e),
@@ -1550,6 +1626,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-17 | Phase 5 survey (C source re-cloned at 7bea48e, listing: branches, calls, aliasing, link layouts) + 4 design questions; D11–D14 decided by Emiel (all recommended options) | 11:56 | 12:15 | ~19 | 0 | ~17 | — | plan only | 0 | found the x = y aliasing and the link-layout conflict; ~2 min user |
 | 2026-11-17 | 5a linked listing (link script, 3 `.s` inputs, `RsaModpowLink.v` slices) | 12:17 | 12:29 | ~12 | ~1 | ~11 | make 36.7 s / 4.76 GB | ~60 (`.v` minus the listing) + ~65 script | 1 (stale `RsaMemcpy.vo`, not the file) | start time reconstructed (no stamp at the first call) |
 | 2026-11-17 | 5b montymul SQUARE variant (D15: one array "yv", local cut at 0/3; `RsaMontymulSq.v` + `RsaMontymulSqValid.v`; rv_leaf congruence arm) | 12:49 | 15:03 | ~134 | ~30 (builds: failed 62 s, admitted, vok 110 s, vok 719 s, SqValid 18 s, probes, sentinels) | ~104 (incl. user) | -vok: msb 70 s, mso 6.6 s, fns 431 s; file 719 s / 11.5 GB; SqValid 18 s / 2.4 GB | 277 + 111 (new files) + 9 (rv_leaf) | 1 (`valid_msb`: 2 chain leaves → congruence arm) | user: 3 questions (D15 ×2, where the closer goes), not stamped; sentinels (watchdog, -vok, deps .vos) user: LoopI 40.5 (VC 8.7), CSL2 20.0 incl. CSL1 vos (proof 2.9), RsaCcopy 51.8, RsaCcopyGateResult 80.5 incl. RsaCcopy+Gate vos (7.46 GB); all green vs 43 / 11+CSL1 / 49 / —, RsaCcopy Fail controls still fail |
+| 2026-11-17 | 5c the lookup (D16 product counts, D17 4 VCs; `RsaLookup.v`: v-loop, u-body, u-loop, entry segment; local arms lu_leaf + lu_clamp) | ~15:11 (session start; survey + D16/D17 questions before) | 15:50 | ~39 | ~11 (Close.vo 24 s, stopped cascade, vos chain 487 s wall, vok 58 s) | ~28 (incl. user) | -vok: vl 5.7, ulb 1.2, ulo 1.3, es 10.1 s; file 53.6 s user / 5.2 GB; deps vos 411 s user / 6.75 GB | 485 (new file) | 2 (`valid_es`: 5 leaves — stack cell range → `asn_in_range_at`, clamp → `lu_clamp`; first lu_clamp pattern too syntactic) | user: 2 questions (D16, D17), not stamped; heavy half deferred (needs the stale .vo chain, ask Emiel) |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
