@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-17, 11:40) — Phase 4 DONE: 4f `br_i31_from_monty` is a valid block (`RsaFmont.v`, `RsaFmontValid.v`); GATE 4 met, awaiting Emiel's review
+## HANDOFF (2026-11-17, 11:40) — Phase 4 DONE: 4f `br_i31_from_monty` is a valid block (`RsaFmont.v`, `RsaFmontValid.v`, `8ff5d1a2`); GATE 4 met, awaiting Emiel's review
 
 Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
 steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4), 4d, 4e, 4f and
