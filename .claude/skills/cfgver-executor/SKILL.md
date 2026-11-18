@@ -50,7 +50,7 @@ S n' => if negb first && is_exit exits apc then pure apc else
           | None         => error "no instruction key matches this pc term"
           | Some (wd, ai) => match ai_block ai with
             | Some b => sexec_block_chk tbl b apc ;; demonic np ;; recurse          (* a block fires *)
-            | None   => chunk_gc ;; drop_dead ;;
+            | None   => chunk_gc ;;
                         step_after_drop: ghosts_before ;; sexec_instruction ;; ghosts_after ;; recurse
 ```
 
@@ -68,8 +68,9 @@ S n' => if negb first && is_exit exits apc then pure apc else
   `v = v + 0xffffffff`. Cost: a contract cannot pass THROUGH its own exit.
 - **The nextpc after a block is DEMONIC**, by necessity. Passing `apc'` would be
   the "nextpc = pc" strengthening `exec_instruction_prologue` rejects.
-- `step_after_drop` is a let-hoist that exists only so that `rdrop_dead`'s
-  `Factors` witness is this definition. Do not inline it.
+- `step_after_drop` is the core step hoisted out of `sexec_cfg_addr`. The
+  dead-variable drop it once followed was removed in PLAN-cleanup Phase 3
+  (archive `cleanup-dropk-2026-11-19.md`); the name stayed.
 - **Don't** reinstate the angelic exit: its exit arm was dead on every non-exit
   step (1.21× on every program), and it made cost depend on slack fuel (archive,
   "A declared exit STOPS"; `diagnostics/table-entry-cost.md` §3d).

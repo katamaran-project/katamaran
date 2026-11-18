@@ -124,7 +124,7 @@ program size. Isolation recipe in *italics*.
   candidate, and values defined under the choice survive as ∃ for the closer. Fix:
   a Coq-level index such as `arrv`'s tag (**cfgver-arrays**).
 - **Non-short-circuiting `&&` / `List.forallb` in per-step code.** `andb` is a
-  function, so `vm_compute` evaluates BOTH arguments. `var_dead` paid 22.7× for
+  function, so `vm_compute` evaluates BOTH arguments. `var_dead` (the dead-variable drop, removed 2026-11-19) paid 22.7× for
   it. Grep per-step code for `&&` and `forallb` and respell them as nested `if`s,
   cheapest first. Check alongside it for an `oc_ok`-style wrapper that builds a
   constructive result only to inspect its constructor (`occurs_check`

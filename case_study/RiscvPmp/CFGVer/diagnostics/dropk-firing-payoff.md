@@ -1,5 +1,7 @@
 # dropk: it FIRES, and it buys ~nothing on the current examples
 
+(Removed 2026-11-19, PLAN-cleanup Phase 3: the drop (`drop_dead`, `drop_fuel`, `cdrop_dead`, the Factors framework, `rdrop_dead*`, `OmegaIndep`, `rbind_at` …) is gone from `Verifier.v`/`VerifierRel.v`; the code is archived verbatim in `.claude/archive/cleanup-dropk-2026-11-19.md`; also in git history.)
+
 **Finding, in one sentence.** With `drop_fuel = 8` the dead-logical-variable
 drop fires on every live example tried — 1, 7 and 4 `dropk` nodes on Countdown,
 Cmovznz4 and KeyScheduleLoop — but **peak `|Σ|` moves by at most 1** (17 → 16 on

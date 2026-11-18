@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-18). STARTED; Phases 0-2 done.**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-2 done, Phase 3 steps 1-5 done.**
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -49,8 +49,37 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   and cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
 >   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma.
 >   Fold both into Phase 3 or let Emiel route them.
-> - NEXT: Phase 3 (remove the dead-variable drop; rsolve on rexFS).
-> - Nothing is waiting on Emiel.
+> - Phase 3 IN PROGRESS (2026-11-19). Steps 1-5 DONE and
+>   committed ("drop removed …"): the drop (`drop_*`, `find_dead`,
+>   `var_dead`, `cext_*`, `gc_binds_heap`) out of Verifier.v; `cdrop_dead`,
+>   the Factors/WitnessBlind/dbundle/OmegaIndep cluster, `refine_gc_heap`,
+>   `rbind_at`, `guard_reduce`, `rprop_guard`, `refine_four5` out of
+>   VerifierRel.v; all archived verbatim (ranges at `545a9d47`) in
+>   `.claude/archive/cleanup-dropk-2026-11-19.md`. `option_convoy` and
+>   `refine_guard` KEPT (still used). `rexF0`/`rexFS` reproved by the
+>   INSTANCE route on the first attempt (no hand fallback): new
+>   `refine_compat_exec_before`, `refine_compat_block_at`,
+>   `refine_compat_auto_close`, the IH and the block-check posed as local
+>   `RefineCompat` instances, then `rsolve`; leftovers closed by one small
+>   `Ltac rexF_close` (proof-mode: forgetting_trans/iModIntro/
+>   refine_inst_persist) -- the hand-closed part the porting rule asks to keep
+>   few. PLAN-cleanup-2 E1 done with step 4: `rexec_triple_addr` by `rsolve`
+>   except the executor bind (`rexec_cfg_addr` applied with its premises),
+>   `refine_compat_exec_triple_addr` restored, `rcfg_*` are `unfold; rsolve`;
+>   E2 vanished. Step 5: Adequacy.v needed no change. Build of the chain
+>   Verifier → … → VerifierRel → Contracts → Adequacy: green, 302 s user,
+>   8.07 GB peak (VerifierRel alone ~135 s; E1's rsolve not RSS-attributed
+>   separately, the file peaks at 7.9 GB, mostly load floor). No .v user of
+>   any removed name outside the two files (grep). Skill BODIES fixed:
+>   cfgver-executor, cfgver-refinement, core-monads, cfgver-scaling-diagnostics.
+> - Phase 3 REMAINING: step 6 (sentinels via -vok against §0a, table under
+>   Phase 3), then decision 1 (history comments, separate commit; list in
+>   Phase 3 "Emiel's decisions").
+> - Open for Emiel (skill DESCRIPTIONS, gated): cfgver-gen-contract and
+>   cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
+>   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma
+>   (`adequacy_gen_RiscVNStepsExitCond`, only `_strong` exists).
+> - NEXT after Phase 3: Phase 4.
 
 ## 0. The tool: `tools/reach.py`
 
@@ -332,6 +361,21 @@ port time; nothing to do now.
 
 Exit check: the same VC scripts close, time and memory within noise.
 STOP if any VC script needs a change.
+
+Emiel's decisions for this phase (2026-11-18, relayed by the coordinator):
+
+1. FOLD IN Phase 2 step 2 (history comments of `Verifier.v`, `VerifierRel.v`,
+   `SpecIris.v`'s ~70 lines of commented-out code, `Adequacy.v`) into this
+   phase, verbatim to `.claude/archive/`, in a commit SEPARATE from the
+   proof work. Keep comments that explain the current code; when unsure,
+   keep. May be delegated to Haiku with an exact list (review its diff).
+2. The phase check is ONLY the phase check: full check of the changed files
+   and the users of changed/removed names, the sentinel set, `-vos` for the
+   rest; NO closure restore. Step 6 runs every sentinel VC (unchanged) and
+   records user time and peak RSS against §0a here.
+3. Skill DESCRIPTIONS are not edited (gated, Emiel routes them); skill BODY
+   text may be fixed. The stale descriptions are listed in the HANDOFF under
+   "Open for Emiel". PLAN-cleanup-2 E1 is done together with step 4.
 
 ### Phase 4 — retire the older contract-generator family
 

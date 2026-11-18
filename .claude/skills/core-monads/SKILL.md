@@ -99,9 +99,8 @@ Getting them wrong costs completeness or speed, never soundness.
 `Refinement/Monads.v`: `refine_consume'` relates `ag` to a Prop `P` and
 concludes `P ∧ CHeapSpec.consume …`. `refine_pins_first` is pure weakening (an
 extra angelic assert). `refine_consume_ev` and `refine_consume` follow, the
-latter with an unchanged statement. CFGVer's `rconsume_at` (`VerifierRel.v`)
-goes through `refine_consume_ev`. Its `evs` plumbing made `VerifierRel.v` 1.25×
-slower.
+latter with an unchanged statement. CFGVer's consumes go through `refine_consume_ev` (by `rsolve`). Its `evs`
+plumbing once made `VerifierRel.v` 1.25× slower.
 
 **Produce** is `produce_raw ∘ asn_hoist`: `asn_pull` moves each `secLeak` to
 the front of its spine, and out of an `∃` when it does not mention the binder
