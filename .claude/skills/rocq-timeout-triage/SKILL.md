@@ -25,6 +25,13 @@ full-length wait. Evidence behind every rule:
   background task far longer than ever before): continue below.
 - **"Still running after 120 s, moved to background"** within normal time is
   routine async behaviour. Nothing to investigate.
+- **`Stack overflow` at a CFGVer VC's `Qed`** (the tactic finished): it comes
+  from depth, not size. The instruction words are ONE variable
+  `ty.bvec (32·n)` (Verifier.v `words_ctx`), whose width vm_computes to a
+  UNARY nat, and the kernel recurses through it. Above ~250 instructions
+  that exceeds the default 8 MB stack. `make` already runs coqc through
+  `scripts/coqc-stack.sh` (64 MB, via `Makefile.coq.local`). A bare coqc or
+  rocq-mcp's pet does not: use `ulimit -s 65536` there. (PLAN-rsa 5d RESULT.)
 
 ## Step 1: find WHICH sentence is slow
 

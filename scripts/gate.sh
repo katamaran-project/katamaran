@@ -12,7 +12,10 @@
 #
 # Usage:
 #   ./scripts/gate.sh            run the full gate; exit 0 = safe to merge
-#   COQC=rocq ./scripts/gate.sh  override the compiler binary (default: coqc)
+#   COQC=rocq ./scripts/gate.sh  override the axiom probe's compiler (default: coqc);
+#                                the build's goes through Makefile.coq.local's
+#                                64 MB-stack wrapper scripts/coqc-stack.sh, so
+#                                override that one with COQC_REAL=rocq
 #
 # Installed as the pre-merge-commit hook by scripts/install-hooks.sh, where it runs
 # automatically before a merge commit into a protected branch is created.

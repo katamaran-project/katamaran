@@ -1,5 +1,34 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-17, 18:10) — 5d DONE (the squaring loop, D18, light half); 5e is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+5d's result is under §4 Phase 5 "5d RESULT": `Example/Rsa/RsaSquare.v`
+(light, in `_CoqProject` after `RsaLookup.v`): `valid_sq` + 3 negative
+controls, `-vok` green (deps `.vos`), no admits, no shared proof change.
+D19 is superseded: neither `t_mw h <u 2^30` nor `t_mw h ≠ 0` is a fact;
+the solver derives both.
+
+**Build change (Emiel's call):** `valid_sq`'s Qed overflowed the default
+8 MB stack (the instruction-word variable's UNARY width, 32·798 = 25536;
+5d RESULT). Every `make -f Makefile.coq` build (and gate.sh's) now runs
+coqc through `scripts/coqc-stack.sh` (64 MB stack), set as `COQC` in the
+new repo-root `Makefile.coq.local`. **NOT covered: rocq-mcp's pet.** An
+interactive Qed of a ≥ ~250-instruction segment VC would overflow there;
+the pet process needs `ulimit -s 65536` where rocq-mcp is launched
+(outside the repo). The real fix (chunked word variable) is a theories/
+TODO after RSA. 5e–5g and the end theorem are all above the 8 MB limit.
+
+**Not done, needs Emiel:** the heavy halves (5c's `RsaLookupValid.v`,
+5d's `blkValid_of_spec sqSpec`) need the stale `.vo` chain (see the 5c
+HANDOFF below); ask before building.
+
+**NEXT: 5e** the precompute loop (`.LBB0_8`, the stock montymul block,
+slot cuts). Light half first, as 5c/5d.
+
+Uncommitted, deliberately: the 4 ZZ probes, PLAN-cleanup*,
+PLAN-triple-shape, tools/reach.py.
+
 ## HANDOFF (2026-11-17, 15:50) — 5c DONE (the lookup, D16/D17, light half; `f739e502`); 5d is next
 
 Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
@@ -1355,6 +1384,16 @@ modpow).**
   The v-bound is the PADDED mwlen: the v-loop also reads each slot's
   never-written padding word (fine: the table is owned whole, secret).
 
+**DECIDED 2026-11-17 (Emiel), D18–D19 (5d):**
+- **D18 — x's header is an ENTRY parameter `hx`.** Pre `x ↦ₘ hx`, post
+  `x ↦ₘ h`: the caller's x arrives with any header, every trip leaves it
+  h (memcpy copies t1's, which montymul wrote). t1's header `hd` likewise.
+- **D19 — of_bytes' bound `t_mw h <u 2^30` as an invariant fact,
+  discharged by the caller.** SUPERSEDED by 5d's build (Emiel: "drop
+  it"): the solver derives it from the shift `(63 + h) >> 5` alone, and
+  `t_mw h ≠ 0` (take_first) from `0 <u h`; both facts are gone from the
+  invariant, the callers owe neither.
+
 **Steps (risk first, as D6):**
 - **5a** the linked listing (D11): harness + families in the order above,
   `skipn` slice examples for every family and for memset/memcpy/ccopy;
@@ -1457,6 +1496,55 @@ modpow).**
   - Heavy half (`RsaLookupValid.v`) NOT written: needs the real `.vo`
     chain (HANDOFF).
 - **5d** squaring loop (`i < k`: 5b's block + memcpy block, view change).
+  **5d RESULT (2026-11-17): DONE (light half), no admits.**
+  `Example/Rsa/RsaSquare.v` (requires Prelude, GenSegment,
+  MuladdParamClose, InvLint, RsaMemcpy, RsaModpowLink, RsaMontymulOuter,
+  RsaMontymulFn, RsaMontymulSq, RsaSpikeSub LAST so its `t_end` shadows
+  RsaMemcpy's):
+  - `valid_sq : cfg_vc_loop sqBlk sq_annot`: one self-calling block, the
+    loop mp 150..161 (exit 162), segment mp 150..947 (798 instrs: the
+    callees must lie in the table, `blk_code_in`). Fixed `[q; sp; m; m0i;
+    x; t1; h; v2; v6..v9; v11; VM]`, entry `[c; hx; hd]` (D18).
+  - Blocks: 5b's `fnsBlk` at 419 (mp 569), `mfBlk "dd" "yv"` at 789 (mp
+    939; t1 the source, x the destination). The VIEW CHANGE as two ghost
+    lists on plain instructions: before 6 (`mv a0,s3`, after montymul)
+    `add_first` + `to_bytes` for "dd" and "yv"; before 10 (after memcpy)
+    `of_bytes` + `take_first` for both. Count `clem_x4 (t_mw h)` = the
+    prologue's s4.
+  - Invariant facts: `0 <u h`, `h <u 65536` (montymul's); NOT
+    `t_mw h <u 2^30` nor `t_mw h ≠ 0` (solver-derived, D19 superseded);
+    NOT `c ≠ 0` (partial correctness: c = 0 wraps and still calls itself).
+  - Closer: a local arm `sq_chain` after `rv_leaf` in a local copy of
+    mb_search (`solve_sq_vc`), 5c's precedent. Two leaves `vh = SyncVal h`
+    (x's and t1's header after the round trip) reached through chains of
+    RelVal equations (cons, regroup, memcpy's source = destination, the
+    takes); the arm splits every RelVal equation into its projections and
+    closes by congruence (5b's debug arm `ms_chain`). The shared rv_leaf
+    is unchanged.
+  - Controls (3, all fail): (c1) no to-bytes view change (memcpy finds no
+    byte arrays), (c2) no `h <u 65536` (montymul's block not consumed),
+    (c3) x's header claimed unchanged (`hx`). The first (c2), "no
+    `t_mw h <u 2^30`", and its replacement "no `t_mw h ≠ 0`" both PASSED:
+    that is how D19's redundancy was found.
+  - Cost (`-vok`, deps `.vos`): `valid_sq` 168.9 s; controls 73.5 /
+    251.8 / 252.7 s; file 707 s user / 10.0 GB.
+  - **Qed STACK OVERFLOW on the default 8 MB stack (the tactic is fine).**
+    Cause: the executor quantifies the instruction words as ONE variable
+    `"w" ∷ ty.bvec (words_width n)` (Verifier.v `words_ctx`,
+    `sexec_triple_addr`), 32 bits per instruction. After `vm_compute` its
+    width is a UNARY nat, 25536 deep here (a probe found `ty.bvec 25536`
+    under `Erasure.edemonicv` in the vm_computed goal), and the kernel's
+    re-check of the cast recurses through it. Isolated probe (`mk (N.to_nat
+    k)`, vm_compute, Qed): 6560 deep passes, 25536 overflows. Every later
+    Phase-5 VC (5e–5g, the end theorem; ~950 instrs) is above the limit.
+    FIX (Emiel): `scripts/coqc-stack.sh`, a 64 MB-stack coqc wrapper set as
+    `COQC` by `Makefile.coq.local` (so make and gate.sh's build get it).
+    Not covered: rocq-mcp's pet (an interactive Qed of these lemmas would
+    overflow). REAL FIX, TODO after RSA: chunk the word variable (bounded
+    width each) or keep its width from reducing; a theories/ change through
+    VerifierRel/Adequacy (`words_of_env`).
+  - Heavy half (`blkValid_of_spec sqSpec`) NOT written: needs the stale
+    `.vo` chain (HANDOFF), and its Qed is the same size.
 - **5e** precompute loop (`.LBB0_8`, stock montymul block, slot cuts).
 - **5f** the rotated `while` loop: window fetch (`lbu` from secret e),
   both `acc_len < win_len` paths, 5c/5d, montymul, br_ccopy keeping x[0]
@@ -1627,6 +1715,7 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-17 | 5a linked listing (link script, 3 `.s` inputs, `RsaModpowLink.v` slices) | 12:17 | 12:29 | ~12 | ~1 | ~11 | make 36.7 s / 4.76 GB | ~60 (`.v` minus the listing) + ~65 script | 1 (stale `RsaMemcpy.vo`, not the file) | start time reconstructed (no stamp at the first call) |
 | 2026-11-17 | 5b montymul SQUARE variant (D15: one array "yv", local cut at 0/3; `RsaMontymulSq.v` + `RsaMontymulSqValid.v`; rv_leaf congruence arm) | 12:49 | 15:03 | ~134 | ~30 (builds: failed 62 s, admitted, vok 110 s, vok 719 s, SqValid 18 s, probes, sentinels) | ~104 (incl. user) | -vok: msb 70 s, mso 6.6 s, fns 431 s; file 719 s / 11.5 GB; SqValid 18 s / 2.4 GB | 277 + 111 (new files) + 9 (rv_leaf) | 1 (`valid_msb`: 2 chain leaves → congruence arm) | user: 3 questions (D15 ×2, where the closer goes), not stamped; sentinels (watchdog, -vok, deps .vos) user: LoopI 40.5 (VC 8.7), CSL2 20.0 incl. CSL1 vos (proof 2.9), RsaCcopy 51.8, RsaCcopyGateResult 80.5 incl. RsaCcopy+Gate vos (7.46 GB); all green vs 43 / 11+CSL1 / 49 / —, RsaCcopy Fail controls still fail |
 | 2026-11-17 | 5c the lookup (D16 product counts, D17 4 VCs; `RsaLookup.v`: v-loop, u-body, u-loop, entry segment; local arms lu_leaf + lu_clamp) | ~15:11 (session start; survey + D16/D17 questions before) | 15:50 | ~39 | ~11 (Close.vo 24 s, stopped cascade, vos chain 487 s wall, vok 58 s) | ~28 (incl. user) | -vok: vl 5.7, ulb 1.2, ulo 1.3, es 10.1 s; file 53.6 s user / 5.2 GB; deps vos 411 s user / 6.75 GB | 485 (new file) | 2 (`valid_es`: 5 leaves — stack cell range → `asn_in_range_at`, clamp → `lu_clamp`; first lu_clamp pattern too syntactic) | user: 2 questions (D16, D17), not stamped; heavy half deferred (needs the stale .vo chain, ask Emiel) |
+| 2026-11-17 | 5d the squaring loop (D18 hx entry param; D19 dropped; `RsaSquare.v`: one self-calling block over mp 150..947, fnsBlk + memcpy block, view change as ghost lists, local arm `sq_chain`; Qed stack overflow → 64 MB coqc wrapper) | ~16:10 | 17:48 (+ confirming run, finished 2026-11-18 after a suspend) | ~98 | ~45 (vos 25.5 s; vok1 168.8 s; dbg ~175 s; vok2 Qed overflow 178.7 s; vok3 1 GB stack 480 s; vos 273 s ×2; vok4 707 s; stack probes ~50 s each) | ~53 (incl. user) | -vok: valid_sq 168.9 s; controls 73.5 / 251.8 / 252.7 s; file 707 s user / 10.0 GB (1 GB stack); wrapper run 699 s / 9.87 GB (valid_sq 169.1 s) | 206 (new file) + 31 (wrapper, .local) | 3 (`valid_sq`: 2 header chain leaves → `sq_chain`; Qed stack overflow → wrapper; control (c2) passed twice → D19's facts redundant) | user: 4 questions (D19, the stack problem ×3); the confirming wrapper run's wall time (17 h) is a machine suspend, CPU as listed |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least
