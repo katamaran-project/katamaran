@@ -1,0 +1,128 @@
+
+fm.elf:	file format elf32-littleriscv
+
+Disassembly of section .text:
+
+00000000 <_start>:
+       0:      	jal	0x8 <br_i31_from_monty>
+       4:      	j	0x1a8 <_etext>
+
+00000008 <br_i31_from_monty>:
+       8:      	addi	sp, sp, -0x20
+       c:      	sw	ra, 0x1c(sp)
+      10:      	sw	s0, 0x18(sp)
+      14:      	sw	s1, 0x14(sp)
+      18:      	sw	s2, 0x10(sp)
+      1c:      	sw	s3, 0xc(sp)
+      20:      	lw	a3, 0x0(a1)
+      24:      	addi	a3, a3, 0x1f
+      28:      	srli	a3, a3, 0x5
+      2c:      	beqz	a3, 0xfc <.LBB0_6>
+      30:      	li	a4, 0x0
+      34:      	lui	a5, 0x80000
+      38:      	addi	a5, a5, -0x1
+      3c:      	slli	t1, a3, 0x2
+      40:      	add	a6, a0, t1
+      44:      	addi	a7, a1, 0x8
+      48:      	addi	t0, a0, 0x8
+      4c:      	add	t1, t1, a1
+      50:      	addi	t1, t1, 0x4
+      54:      	li	t2, 0x1
+      58:      	j	0x68 <.LBB0_3>
+
+0000005c <.LBB0_2>:
+      5c:      	addi	a4, a4, 0x1
+      60:      	sw	t4, 0x0(a6)
+      64:      	beq	a4, a3, 0xfc <.LBB0_6>
+
+00000068 <.LBB0_3>:
+      68:      	lw	t4, 0x4(a0)
+      6c:      	lw	t5, 0x4(a1)
+      70:      	mul	t3, t4, a2
+      74:      	and	t3, t3, a5
+      78:      	mulhu	s0, t5, t3
+      7c:      	mul	t5, t5, t3
+      80:      	add	t4, t5, t4
+      84:      	sltu	t5, t4, t5
+      88:      	add	s0, s0, t5
+      8c:      	slli	t5, s0, 0x1
+      90:      	srli	t4, t4, 0x1f
+      94:      	or	t4, t4, t5
+      98:      	beq	a3, t2, 0x5c <.LBB0_2>
+      9c:      	srli	s0, s0, 0x1f
+      a0:      	mv	t5, t0
+      a4:      	mv	t6, a7
+
+000000a8 <.LBB0_5>:
+      a8:      	lw	s1, 0x0(t6)
+      ac:      	lw	s2, 0x0(t5)
+      b0:      	mulhu	s3, s1, t3
+      b4:      	mul	s1, s1, t3
+      b8:      	add	s2, t4, s2
+      bc:      	sltu	t4, s2, t4
+      c0:      	add	s1, s2, s1
+      c4:      	sltu	s2, s1, s2
+      c8:      	add	s0, s0, s3
+      cc:      	add	t4, s0, t4
+      d0:      	add	s0, t4, s2
+      d4:      	slli	t4, s0, 0x1
+      d8:      	srli	s2, s1, 0x1f
+      dc:      	or	t4, s2, t4
+      e0:      	srli	s0, s0, 0x1f
+      e4:      	and	s1, s1, a5
+      e8:      	sw	s1, -0x4(t5)
+      ec:      	addi	t6, t6, 0x4
+      f0:      	addi	t5, t5, 0x4
+      f4:      	bne	t6, t1, 0xa8 <.LBB0_5>
+      f8:      	j	0x5c <.LBB0_2>
+
+000000fc <.LBB0_6>:
+      fc:      	mv	s0, a0
+     100:      	mv	s1, a1
+     104:      	li	a2, 0x0
+     108:      	jal	0x134 <br_i31_sub>
+     10c:      	xori	a2, a0, 0x1
+     110:      	mv	a0, s0
+     114:      	mv	a1, s1
+     118:      	lw	ra, 0x1c(sp)
+     11c:      	lw	s0, 0x18(sp)
+     120:      	lw	s1, 0x14(sp)
+     124:      	lw	s2, 0x10(sp)
+     128:      	lw	s3, 0xc(sp)
+     12c:      	addi	sp, sp, 0x20
+     130:      	j	0x134 <br_i31_sub>
+
+00000134 <br_i31_sub>:
+     134:      	lw	a3, 0x0(a0)
+     138:      	addi	a4, a3, 0x3f
+     13c:      	li	a3, 0x40
+     140:      	bltu	a4, a3, 0x1a0 <.LBB0_4>
+     144:      	li	a3, 0x0
+     148:      	srli	a5, a4, 0x5
+     14c:      	neg	a2, a2
+     150:      	addi	a4, a1, 0x4
+     154:      	addi	a0, a0, 0x4
+     158:      	slli	a5, a5, 0x2
+     15c:      	add	a1, a1, a5
+
+00000160 <.LBB0_2>:
+     160:      	lw	a6, 0x0(a0)
+     164:      	lw	a5, 0x0(a4)
+     168:      	add	a3, a6, a3
+     16c:      	sub	a5, a3, a5
+     170:      	srai	a3, a5, 0x1f
+     174:      	slli	a7, a5, 0x1
+     178:      	srli	a7, a7, 0x1
+     17c:      	xor	a7, a7, a6
+     180:      	and	a7, a7, a2
+     184:      	xor	a6, a7, a6
+     188:      	sw	a6, 0x0(a0)
+     18c:      	addi	a4, a4, 0x4
+     190:      	addi	a0, a0, 0x4
+     194:      	bne	a4, a1, 0x160 <.LBB0_2>
+     198:      	srli	a0, a5, 0x1f
+     19c:      	ret
+
+000001a0 <.LBB0_4>:
+     1a0:      	li	a0, 0x0
+     1a4:      	ret

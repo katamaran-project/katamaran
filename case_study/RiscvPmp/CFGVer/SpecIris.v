@@ -1304,20 +1304,14 @@ Module RiscvPmpIrisInstanceWithContracts.
       ⌜length (ty.projLeft vs) = length (ty.projRight vs) /\ bv.of_nat (length (ty.projLeft vs)) = n⌝.
     Proof. rewrite !interp_arrv_SV; unfold interp_arrv_body. iIntros "(_ & %Hlen & %Hn & _)". auto. Qed.
 
-    Lemma clem_arrv_of_bytes_any_sound `{sailGS2 Σ} (t : string) :
-      ValidLemma (clem_lemma (clem_arrv_of_bytes_any t)).
+    (* the shared half of of_bytes_any / of_bytes_al: bytes at count `4·k`
+       (k <u 2^30) back to words, with a fresh value *)
+    Lemma interp_arrv_of_bytes_ex `{sailGS2 Σ} (a k e : bv xlenbits) (vs : RelVal (clemv_ty 1)) :
+      (bv.bin k < 1073741824)%N ->
+      interp_arrv 1 1 (SV a) (SV (bv.mul (bv.of_N 4) k)) (SV e) vs ⊢@{iPropI Σ}
+      ∃ v : RelVal (clemv_ty 4), interp_arrv 4 4 (SV a) (SV k) (SV e) v ∗ ⌜vs = uop.evalRel uop.regroup v⌝.
     Proof.
-      intros ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct k as [k k']; destruct e as [e e'];
-        cbn -[interp_arrv].
-      iIntros "[Harr [%Hk _]]".
-      iDestruct (interp_arrv_agree with "Harr") as "[%Hag Harr]".
-      destruct Hag as (Ea & Ek & Ee). subst a' e'.
-      (* by conversion: the literal's spelling defeats `change` *)
-      destruct Hk as [HkL HkR].
-      assert (Hk : (bv.bin k < 1073741824)%N) by exact HkL.
-      assert (Hk' : (bv.bin k' < 1073741824)%N) by exact HkR. clear HkL HkR.
-      apply arrv_mul4_inj in Ek; [|exact Hk|exact Hk']. subst k'. clear Hk'.
+      intros Hk. iIntros "Harr".
       iDestruct (interp_arrv_length with "Harr") as %Hb.
       iDestruct (interp_arrv_facts with "Harr") as %[HlT Hn].
       change (N.to_nat maxAddr) with 4096 in Hb.
@@ -1325,9 +1319,6 @@ Module RiscvPmpIrisInstanceWithContracts.
       rewrite bv.bin_of_nat_small in Hn; [|change (bv.exp2 xlenbits) with 4294967296%N; lia].
       unfold bv.mul in Hn. change (bv.bin (@bv.of_N xlenbits 4)) with 4%N in Hn.
       rewrite bv.bin_of_N_small in Hn; [|change (bv.exp2 xlenbits) with 4294967296%N; lia].
-      assert (E4 : bv.bin (@bv.of_N xlenbits (4 * bv.bin k)) = (4 * bv.bin k)%N).
-      { apply bv.bin_of_N_small. change (bv.exp2 xlenbits) with 4294967296%N. lia. }
-      rewrite E4 in Hn.
       set (m := N.to_nat (bv.bin k)).
       assert (HL : length (ty.projLeft vs) = 4 * m).
       { subst m. apply (f_equal N.to_nat) in Hn. rewrite Nat2N.id N2Nat.inj_mul in Hn. exact Hn. }
@@ -1344,6 +1335,80 @@ Module RiscvPmpIrisInstanceWithContracts.
       - auto.
     Qed.
 
+    Lemma clem_arrv_of_bytes_any_sound `{sailGS2 Σ} (t : string) :
+      ValidLemma (clem_lemma (clem_arrv_of_bytes_any t)).
+    Proof.
+      intros ι. destruct_syminstance ι.
+      destruct a as [a a']; destruct k as [k k']; destruct e as [e e'];
+        cbn -[interp_arrv].
+      iIntros "[Harr [%Hk _]]".
+      iDestruct (interp_arrv_agree with "Harr") as "[%Hag Harr]".
+      destruct Hag as (Ea & Ek & Ee). subst a' e'.
+      (* by conversion: the literal's spelling defeats `change` *)
+      destruct Hk as [HkL HkR].
+      assert (Hk : (bv.bin k < 1073741824)%N) by exact HkL.
+      assert (Hk' : (bv.bin k' < 1073741824)%N) by exact HkR. clear HkL HkR.
+      apply arrv_mul4_inj in Ek; [|exact Hk|exact Hk']. subst k'. clear Hk'.
+      iDestruct (interp_arrv_of_bytes_ex with "Harr") as (v) "[Harr %Hv]"; [exact Hk|].
+      iExists v. iFrame "Harr". auto.
+    Qed.
+
+    (* of_bytes_al: a 4-aligned count c is `4·(c >> 2)`, and c >> 2 <u 2^30 *)
+    Lemma al_shiftr2_bin (c : bv xlenbits) :
+      bv.bin (bv.shiftr c (bv.of_N (n:=5) 2)) = (bv.bin c / 4)%N.
+    Proof.
+      apply N2Z.inj.
+      change (Z.of_N (bv.bin (bv.shiftr c (bv.of_N (n:=5) 2))))
+        with (bv.unsigned (bv.shiftr c (bv.of_N (n:=5) 2))).
+      unfold bv.shiftr. rewrite bv.unsigned_of_Z. unfold bv.truncz.
+      change (bv.unsigned (@bv.of_N 5 2)) with 2%Z. rewrite Z.shiftr_div_pow2; [|lia].
+      pose proof (bv.unsigned_bounds c) as Hb. unfold bv.unsigned in *.
+      rewrite N2Z.inj_div. change (Z.of_N 4) with 4%Z. change (2 ^ 2)%Z with 4%Z.
+      change (2 ^ xlenbits)%Z with 4294967296%Z.
+      change (bv.exp2 xlenbits) with 4294967296%N in Hb.
+      rewrite Z.mod_small; [reflexivity|].
+      change (2 ^ xlenbits)%Z with 4294967296%Z in Hb.
+      split; [apply Z.div_pos; lia| apply Z.div_lt_upper_bound; lia].
+    Qed.
+
+    Lemma al_bound (c : bv xlenbits) : (bv.bin (bv.shiftr c (bv.of_N (n:=5) 2)) < 1073741824)%N.
+    Proof.
+      rewrite al_shiftr2_bin. pose proof (bv.unsigned_bounds c) as Hb. unfold bv.unsigned in Hb.
+      change (2 ^ xlenbits)%Z with 4294967296%Z in Hb. apply N.div_lt_upper_bound; lia.
+    Qed.
+
+    Lemma al_count (c : bv xlenbits) : bv.land c (bv.of_N 3) = bv.zero ->
+      c = bv.mul (bv.of_N 4) (bv.shiftr c (bv.of_N (n:=5) 2)).
+    Proof.
+      intros H. apply (f_equal (@bv.bin xlenbits)) in H. unfold bv.land in H.
+      change (bv.bin (@bv.of_N xlenbits 3)) with (N.ones 2) in H. rewrite N.land_ones in H.
+      pose proof (bv.unsigned_bounds c) as Hb. unfold bv.unsigned in Hb.
+      change (2 ^ xlenbits)%Z with 4294967296%Z in Hb.
+      rewrite bv.bin_of_N_small in H;
+        [|change (bv.exp2 xlenbits) with 4294967296%N; pose proof (N.mod_lt (bv.bin c) (2^2)%N); lia].
+      change (bv.bin (@bv.zero xlenbits)) with 0%N in H.
+      apply bv.bin_inj. unfold bv.mul. change (bv.bin (@bv.of_N xlenbits 4)) with 4%N.
+      rewrite al_shiftr2_bin.
+      rewrite bv.bin_of_N_small;
+        [|change (bv.exp2 xlenbits) with 4294967296%N; pose proof (N.mul_div_le (bv.bin c) 4); lia].
+      pose proof (N.div_mod (bv.bin c) 4). change (2^2)%N with 4%N in H. lia.
+    Qed.
+
+    Lemma clem_arrv_of_bytes_al_sound `{sailGS2 Σ} (t : string) :
+      ValidLemma (clem_lemma (clem_arrv_of_bytes_al t)).
+    Proof.
+      intros ι. destruct_syminstance ι.
+      destruct a as [a a']; destruct c as [c c']; destruct e as [e e']; cbn -[interp_arrv].
+      iIntros "[Harr [%Hc _]]".
+      iDestruct (interp_arrv_agree with "Harr") as "[%Hag Harr]".
+      destruct Hag as (Ea & Ec & Ee). subst a' c' e'.
+      destruct Hc as [Hc _].
+      iDestruct (interp_arrv_of_bytes_ex a (bv.shiftr c (bv.of_N 2)) e vs (al_bound c)
+                   with "[Harr]") as (v) "[Harr %Hv]".
+      { rewrite -(@al_count c Hc). iExact "Harr". }
+      iExists v. iFrame "Harr". auto.
+    Qed.
+
     Lemma clemSem `{sailGS2 Σ} (k : CLem) :
       ValidLemma (clem_lemma k).
     Proof.
@@ -1357,7 +1422,8 @@ Module RiscvPmpIrisInstanceWithContracts.
                   |apply clem_arrv_split_sound
                   |apply clem_arrv_to_bytes_sound|apply clem_arrv_of_bytes_sound
                   |apply clem_arrv_empty_at_sound|apply clem_arrv_regroup_cons_sound
-                  |apply clem_arrv_word_of_bytes1_sound|apply clem_arrv_of_bytes_any_sound].
+                  |apply clem_arrv_word_of_bytes1_sound|apply clem_arrv_of_bytes_any_sound
+                  |apply clem_arrv_of_bytes_al_sound].
     Qed.
   End CLemSound.
 

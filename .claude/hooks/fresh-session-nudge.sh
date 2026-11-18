@@ -60,7 +60,21 @@ re_subj='^WIP \(LLM\): (PLAN-[A-Za-z0-9_-]+)'
 [[ $subj =~ $re_subj ]] || exit 0
 plan=${BASH_REMATCH[1]}
 
-msg="FRESH-SESSION POINTER (fresh-session-nudge): phase commit ${hash} on ${plan} just landed. Load the fresh-session skill NOW and run its checklist (PLAN handoff, memory line, uncommitted files, ZZ probes, background jobs), then stop and ask Emiel to /clear before the next phase. If this commit was not a phase boundary, say so in one line and carry on."
+# ONCE PER PHASE (review 2, 2026-11-18: it fired 2-3x per phase). (a) The
+# HANDOFF commit is the fresh-session checklist's OWN output -> never re-nudge on
+# it. (b) Any later Bash mentioning `git commit` within 120 s re-saw the same
+# HEAD -> remember nudged hashes per session.
+shopt -s nocasematch
+[[ $subj == *handoff* ]] && exit 0
+shopt -u nocasematch
+sid=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || sid=
+state=${FRESH_NUDGE_STATE:-${XDG_RUNTIME_DIR:-/tmp}/claude-fresh-nudge}
+mkdir -p "$state" 2>/dev/null
+seen=$state/${sid:-nosid}
+grep -qxF "$hash" "$seen" 2>/dev/null && exit 0
+printf '%s\n' "$hash" >>"$seen" 2>/dev/null
+
+msg="FRESH-SESSION POINTER (fresh-session-nudge): phase commit ${hash} on ${plan} just landed. Load the fresh-session skill NOW and run its checklist (PLAN handoff, memory line, uncommitted files, ZZ probes, background jobs), then follow its coordinator section: hand the next phase to a fresh phase-worker subagent, or stop and ask Emiel if the next step waits on him. If this commit was not a phase boundary, say so in one line and carry on."
 
 jq -n --arg m "$msg" \
   '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null

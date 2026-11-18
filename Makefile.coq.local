@@ -1,0 +1,6 @@
+# Included by the generated Makefile.coq (before its `COQC ?= coqc`).
+#
+# Every coqc runs with a 64 MB stack: large CFGVer segment VCs overflow the
+# default 8 MB at Qed (the instruction-word variable's unary width).  Details
+# and the real fix: scripts/coqc-stack.sh.  Another compiler: COQC_REAL=...
+COQC := $(CURDIR)/scripts/coqc-stack.sh

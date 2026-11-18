@@ -81,9 +81,13 @@ Definition sub_scratch {Σ} : Assertion Σ :=
     ∗ asn.exist "v4" ty_xlenbits (A6 ↦ᵣ term_var "v4")
     ∗ asn.exist "v5" ty_xlenbits (A7 ↦ᵣ term_var "v5") )%asn.
 
-Definition lnSub : LoopN := MkLoopN A0 A4 A1 false sub_loop_instrs 56 20 "vb" "va".
+(* ta, tb: the TAGS of a's and b's limb arrays, a caller's choice (PLAN-rsa
+   3c: br_i31_montymul calls it on d's and m's limbs); the VCs are run per
+   tag pair, as RsaMemset's mfsBlk td *)
+Definition lnSub (ta tb : string) : LoopN :=
+  MkLoopN A0 A4 A1 false sub_loop_instrs 56 20 tb ta.
 
-Lemma valid_sub_loop : cfg_vc_loop (lnBlk lnSub (@sub_scratch)) (ln_annot lnSub).
+Lemma valid_sub_loop : cfg_vc_loop (lnBlk (lnSub "va" "vb") (@sub_scratch)) (ln_annot (lnSub "va" "vb")).
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -135,11 +139,11 @@ Definition sub_mem_out {Σ} (ta tb : string) (xa xb h : Term Σ ty_xlenbits)
 Definition sub_regs : list reg_spec_rel :=
   [ (A2, Secret); (A3, Secret); (A4, Secret); (A5, Secret); (A6, Secret); (A7, Secret) ].
 
-Definition sub_pre : Assertion (subCtx ▻ "a"∷ty_xlenbits) :=
+Definition sub_pre (ta tb : string) : Assertion (subCtx ▻ "a"∷ty_xlenbits) :=
   ( X1 ↦ᵣ term_var "r"
     ∗ A0 ↦ᵣ term_var "xa" ∗ secLeakvar "xa"
     ∗ A1 ↦ᵣ term_var "xb" ∗ secLeakvar "xb"
-    ∗ sub_mem "va" "vb" (term_var "xa") (term_var "xb") (term_var "h") (term_var "va") (term_var "vb")
+    ∗ sub_mem ta tb (term_var "xa") (term_var "xb") (term_var "h") (term_var "va") (term_var "vb")
     ∗ secLeakvar "h"
     (* 0 < h < 2^16: at least one limb, and nothing wraps *)
     ∗ asn.formula (formula_relop bop.bvult (term_val ty_xlenbits bv.zero) (term_var "h"))
@@ -151,9 +155,9 @@ Definition sub_pre : Assertion (subCtx ▻ "a"∷ty_xlenbits) :=
 (* the same memory back, X1 unchanged: b with its value vb (it is only
    read), a with new limbs; A0 (the borrow) and the scratch are handed back
    with any value *)
-Definition sub_post : Assertion (subCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
+Definition sub_post (ta tb : string) : Assertion (subCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   ( X1 ↦ᵣ term_var "r"
-    ∗ sub_mem_out "va" "vb" (term_var "xa") (term_var "xb") (term_var "h") (term_var "vb")
+    ∗ sub_mem_out ta tb (term_var "xa") (term_var "xb") (term_var "h") (term_var "vb")
     ∗ asn.exist "w0" ty_xlenbits (A0 ↦ᵣ term_var "w0")
     ∗ asn.exist "w1" ty_xlenbits (A1 ↦ᵣ term_var "w1")
     ∗ asn.exist "w2" ty_xlenbits (A2 ↦ᵣ term_var "w2")
@@ -167,27 +171,27 @@ Definition sub_post : Assertion (subCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlen
    term `r`, not an offset.  `secLeak r` comes first in the precondition --
    the return address is control flow, and it is what makes the exit a
    SyncVal (GenCompose.seg_exit_sync_pub). *)
-Definition subSpec : SegSpec subCtx [ctx] :=
-  MkSegSpec "q" (ExitRet "r") sub_instrs 30 sub_regs sub_pre sub_post.
+Definition subSpec (ta tb : string) : SegSpec subCtx [ctx] :=
+  MkSegSpec "q" (ExitRet "r") sub_instrs 30 sub_regs (sub_pre ta tb) (sub_post ta tb).
 
-Definition subRec : @CFGVerifierContract subCtx := ss_contract subSpec.
-Definition subBlk : BlkAnnot := ss_blk subSpec.
+Definition subRec (ta tb : string) : @CFGVerifierContract subCtx := ss_contract (subSpec ta tb).
+Definition subBlk (ta tb : string) : BlkAnnot := ss_blk (subSpec ta tb).
 
 Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 (* No ghosts around the loop: it is a suffix-form self-call (PLAN-arrv-auto
    P3), so it takes a's and b's limb arrays as they are and hands them back
    under the same tags, b (read-only) with its own value vb. *)
-Definition sub_annot : list AnnotInstr :=
+Definition sub_annot (ta tb : string) : list AnnotInstr :=
   List.map (fun '(i, ins) =>
               {| ai_ghost_before := nil
                ; ai_instr := ins
                ; ai_ghost_after := nil
-               ; ai_block := if Nat.eqb i 11 then Some (lnBlk lnSub (@sub_scratch))
+               ; ai_block := if Nat.eqb i 11 then Some (lnBlk (lnSub ta tb) (@sub_scratch))
                              else None |})
     (List.combine (List.seq 0 (length sub_instrs)) sub_instrs).
 
-Lemma valid_sub : cfg_vc_loop (selfBlk subRec) sub_annot.
+Lemma valid_sub : cfg_vc_loop (selfBlk (subRec "va" "vb")) (sub_annot "va" "vb").
 Proof. Time solve_mb_vc. Qed.
 
 (* ------------------------------------------------------------------------ *)
@@ -247,7 +251,7 @@ Definition s1aRec : @CFGVerifierContract s1aCtxV :=
 Definition s1a_annot : list AnnotInstr :=
   List.map (fun '(i, ins) =>
               {| ai_ghost_before := nil ; ai_instr := ins ; ai_ghost_after := nil
-               ; ai_block := if Nat.eqb i 2 then Some subBlk else None |})
+               ; ai_block := if Nat.eqb i 2 then Some (subBlk "va" "vb") else None |})
     (List.combine (List.seq 0 (length s1a_instrs)) s1a_instrs).
 
 Lemma valid_s1a : cfg_vc s1aRec s1a_annot.

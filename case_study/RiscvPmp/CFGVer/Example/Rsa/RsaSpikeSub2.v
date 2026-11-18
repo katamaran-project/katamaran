@@ -11,7 +11,7 @@
 (*  88:  br_i31_sub               the same 29 instructions as in S1a         *)
 (*                                                                           *)
 (* Two function contracts, one generator (gen_seg_contract_at, exit r):      *)
-(*  - br_i31_sub: RsaSpikeSub.subBlk, reused unchanged -- a block valid      *)
+(*  - br_i31_sub: RsaSpikeSub.subBlk "va" "vb", reused unchanged -- a block valid *)
 (*    anywhere, so wherever this link puts it;                               *)
 (*  - rsa_spike_sub2 (valid_sub2): its code is ITSELF AND ITS CALLEE as       *)
 (*    linked (a function's table must hold every pc it reaches), br_i31_sub  *)
@@ -154,7 +154,7 @@ Definition sub2Blk : BlkAnnot := ss_blk sub2Spec.
 Definition sub2_annot : list AnnotInstr :=
   List.map (fun '(i, ins) =>
               {| ai_ghost_before := nil ; ai_instr := ins ; ai_ghost_after := nil
-               ; ai_block := if Nat.eqb i 20 then Some subBlk else None |})
+               ; ai_block := if Nat.eqb i 20 then Some (subBlk "va" "vb") else None |})
     (List.combine (List.seq 0 (length sub2_instrs)) sub2_instrs).
 
 Lemma valid_sub2 : cfg_vc_loop (selfBlk sub2Rec) sub2_annot.

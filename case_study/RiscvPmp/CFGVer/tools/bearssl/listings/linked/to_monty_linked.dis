@@ -1,0 +1,370 @@
+
+tm.elf:	file format elf32-littleriscv
+
+Disassembly of section .text:
+
+00000000 <_start>:
+       0:      	jal	0x8 <br_i31_to_monty>
+       4:      	j	0x4f8 <_etext>
+
+00000008 <br_i31_to_monty>:
+       8:      	addi	sp, sp, -0x10
+       c:      	sw	ra, 0xc(sp)
+      10:      	sw	s0, 0x8(sp)
+      14:      	sw	s1, 0x4(sp)
+      18:      	sw	s2, 0x0(sp)
+      1c:      	mv	s0, a1
+      20:      	lw	a1, 0x0(a1)
+      24:      	addi	a1, a1, 0x1f
+      28:      	srli	s2, a1, 0x5
+      2c:      	beqz	s2, 0x4c <.LBB0_3>
+      30:      	mv	s1, a0
+
+00000034 <.LBB0_2>:
+      34:      	mv	a0, s1
+      38:      	li	a1, 0x0
+      3c:      	mv	a2, s0
+      40:      	jal	0x64 <br_i31_muladd_small>
+      44:      	addi	s2, s2, -0x1
+      48:      	bnez	s2, 0x34 <.LBB0_2>
+
+0000004c <.LBB0_3>:
+      4c:      	lw	ra, 0xc(sp)
+      50:      	lw	s0, 0x8(sp)
+      54:      	lw	s1, 0x4(sp)
+      58:      	lw	s2, 0x0(sp)
+      5c:      	addi	sp, sp, 0x10
+      60:      	ret
+
+00000064 <br_i31_muladd_small>:
+      64:      	addi	sp, sp, -0x50
+      68:      	sw	ra, 0x4c(sp)
+      6c:      	sw	s0, 0x48(sp)
+      70:      	sw	s1, 0x44(sp)
+      74:      	sw	s2, 0x40(sp)
+      78:      	sw	s3, 0x3c(sp)
+      7c:      	sw	s4, 0x38(sp)
+      80:      	sw	s5, 0x34(sp)
+      84:      	sw	s6, 0x30(sp)
+      88:      	sw	s7, 0x2c(sp)
+      8c:      	sw	s8, 0x28(sp)
+      90:      	sw	s9, 0x24(sp)
+      94:      	sw	s10, 0x20(sp)
+      98:      	sw	s11, 0x1c(sp)
+      9c:      	mv	s1, a2
+      a0:      	lw	a2, 0x0(a2)
+      a4:      	beqz	a2, 0x2d4 <.LBB0_11>
+      a8:      	mv	s0, a0
+      ac:      	li	a0, 0x1f
+      b0:      	bltu	a0, a2, 0xdc <.LBB0_3>
+      b4:      	lw	a3, 0x4(s0)
+      b8:      	lw	a2, 0x4(s1)
+      bc:      	srli	a0, a3, 0x1
+      c0:      	slli	a3, a3, 0x1f
+      c4:      	or	a1, a3, a1
+      c8:      	addi	a3, sp, 0x14
+      cc:      	jal	0x310 <br_divrem>
+      d0:      	lw	a0, 0x14(sp)
+      d4:      	sw	a0, 0x4(s0)
+      d8:      	j	0x2d4 <.LBB0_11>
+
+000000dc <.LBB0_3>:
+      dc:      	mv	s9, a1
+      e0:      	lui	s5, 0x80000
+      e4:      	addi	s4, a2, 0x1f
+      e8:      	srli	s6, s4, 0x5
+      ec:      	slli	s6, s6, 0x2
+      f0:      	add	s11, s0, s6
+      f4:      	lw	s8, 0x0(s11)
+      f8:      	addi	s5, s5, -0x1
+      fc:      	andi	s10, a2, 0x1f
+     100:      	addi	s2, s0, 0x4
+     104:      	sw	s8, 0x10(sp)
+     108:      	beqz	s10, 0x184 <.LBB0_5>
+     10c:      	addi	s3, s6, -0x4
+     110:      	add	s7, s0, s3
+     114:      	lw	a0, 0x0(s7)
+     118:      	sw	s4, 0xc(sp)
+     11c:      	xori	s4, s10, 0x1f
+     120:      	sll	a1, s8, s4
+     124:      	srl	a0, a0, s10
+     128:      	and	a1, a1, s5
+     12c:      	or	s8, a0, a1
+     130:      	addi	a0, s0, 0x8
+     134:      	mv	a1, s2
+     138:      	mv	a2, s3
+     13c:      	jal	0x3d8 <memmove>
+     140:      	sw	s9, 0x4(s0)
+     144:      	lw	a0, 0x0(s11)
+     148:      	lw	a1, 0x0(s7)
+     14c:      	sll	a0, a0, s4
+     150:      	srl	a1, a1, s10
+     154:      	add	a2, s1, s6
+     158:      	lw	a2, 0x0(a2)
+     15c:      	add	s3, s1, s3
+     160:      	lw	a3, 0x0(s3)
+     164:      	and	a0, a0, s5
+     168:      	or	a1, a0, a1
+     16c:      	sll	a0, a2, s4
+     170:      	lw	s4, 0xc(sp)
+     174:      	srl	a2, a3, s10
+     178:      	and	a0, a0, s5
+     17c:      	or	s3, a0, a2
+     180:      	j	0x1a4 <.LBB0_6>
+
+00000184 <.LBB0_5>:
+     184:      	addi	a0, s0, 0x8
+     188:      	addi	a1, s0, 0x4
+     18c:      	addi	a2, s6, -0x4
+     190:      	jal	0x3d8 <memmove>
+     194:      	sw	s9, 0x4(s0)
+     198:      	lw	a1, 0x0(s11)
+     19c:      	add	a0, s1, s6
+     1a0:      	lw	s3, 0x0(a0)
+
+000001a4 <.LBB0_6>:
+     1a4:      	srli	a0, s8, 0x1
+     1a8:      	slli	a2, s8, 0x1f
+     1ac:      	or	a1, a2, a1
+     1b0:      	addi	a3, sp, 0x18
+     1b4:      	mv	a2, s3
+     1b8:      	jal	0x310 <br_divrem>
+     1bc:      	li	a1, 0x20
+     1c0:      	bgeu	s4, a1, 0x1d0 <.LBB0_8>
+     1c4:      	li	a1, 0x0
+     1c8:      	li	a0, 0x1
+     1cc:      	j	0x27c <.LBB0_10>
+
+000001d0 <.LBB0_8>:
+     1d0:      	li	a1, 0x0
+     1d4:      	xor	a2, s8, s3
+     1d8:      	seqz	a2, a2
+     1dc:      	seqz	a3, a0
+     1e0:      	addi	a3, a3, -0x1
+     1e4:      	addi	a0, a0, -0x1
+     1e8:      	and	a0, a3, a0
+     1ec:      	xor	a3, a0, s5
+     1f0:      	neg	a2, a2
+     1f4:      	and	a2, a3, a2
+     1f8:      	xor	a2, a2, a0
+     1fc:      	addi	a3, s1, 0x4
+     200:      	add	s6, s2, s6
+     204:      	li	a0, 0x1
+
+00000208 <.LBB0_9>:
+     208:      	lw	a4, 0x0(a3)
+     20c:      	mulhu	a5, a4, a2
+     210:      	mul	a6, a4, a2
+     214:      	add	a1, a6, a1
+     218:      	sltu	a6, a1, a6
+     21c:      	add	a5, a5, a6
+     220:      	slli	a5, a5, 0x1
+     224:      	lw	a6, 0x0(s2)
+     228:      	srli	a7, a1, 0x1f
+     22c:      	or	a5, a7, a5
+     230:      	and	a1, a1, s5
+     234:      	sub	a6, a6, a1
+     238:      	srli	a1, a6, 0x1f
+     23c:      	add	a1, a1, a5
+     240:      	and	a5, a6, s5
+     244:      	sw	a5, 0x0(s2)
+     248:      	xor	a6, a4, a5
+     24c:      	seqz	a6, a6
+     250:      	sub	a5, a4, a5
+     254:      	not	a4, a4
+     258:      	and	a4, a5, a4
+     25c:      	srli	a4, a4, 0x1f
+     260:      	neg	a5, a6
+     264:      	xor	a0, a4, a0
+     268:      	and	a0, a0, a5
+     26c:      	xor	a0, a0, a4
+     270:      	addi	s2, s2, 0x4
+     274:      	addi	a3, a3, 0x4
+     278:      	bne	s2, s6, 0x208 <.LBB0_9>
+
+0000027c <.LBB0_10>:
+     27c:      	lw	a5, 0x10(sp)
+     280:      	sub	a2, a5, a1
+     284:      	xor	a3, a1, a5
+     288:      	xor	a4, a2, a1
+     28c:      	and	a4, a4, a3
+     290:      	xor	a2, a4, a2
+     294:      	srli	a2, a2, 0x1f
+     298:      	not	a4, a2
+     29c:      	sub	a1, a1, a5
+     2a0:      	xor	a5, a1, a5
+     2a4:      	and	a3, a5, a3
+     2a8:      	xor	a1, a3, a1
+     2ac:      	srli	a1, a1, 0x1f
+     2b0:      	or	a0, a1, a0
+     2b4:      	and	s2, a0, a4
+     2b8:      	mv	a0, s0
+     2bc:      	mv	a1, s1
+     2c0:      	jal	0x410 <br_i31_add>
+     2c4:      	mv	a0, s0
+     2c8:      	mv	a1, s1
+     2cc:      	mv	a2, s2
+     2d0:      	jal	0x484 <br_i31_sub>
+
+000002d4 <.LBB0_11>:
+     2d4:      	lw	ra, 0x4c(sp)
+     2d8:      	lw	s0, 0x48(sp)
+     2dc:      	lw	s1, 0x44(sp)
+     2e0:      	lw	s2, 0x40(sp)
+     2e4:      	lw	s3, 0x3c(sp)
+     2e8:      	lw	s4, 0x38(sp)
+     2ec:      	lw	s5, 0x34(sp)
+     2f0:      	lw	s6, 0x30(sp)
+     2f4:      	lw	s7, 0x2c(sp)
+     2f8:      	lw	s8, 0x28(sp)
+     2fc:      	lw	s9, 0x24(sp)
+     300:      	lw	s10, 0x20(sp)
+     304:      	lw	s11, 0x1c(sp)
+     308:      	addi	sp, sp, 0x50
+     30c:      	ret
+
+00000310 <br_divrem>:
+     310:      	li	a4, 0x0
+     314:      	xor	a5, a0, a2
+     318:      	seqz	a5, a5
+     31c:      	addi	a5, a5, -0x1
+     320:      	and	a0, a5, a0
+     324:      	li	a5, 0x20
+     328:      	li	a6, 0x1
+     32c:      	li	a7, 0x1
+
+00000330 <.LBB0_1>:
+     330:      	addi	a5, a5, -0x1
+     334:      	sll	t0, a0, a7
+     338:      	srl	t1, a1, a5
+     33c:      	or	t0, t0, t1
+     340:      	sub	t1, t0, a2
+     344:      	xor	t0, t0, a2
+     348:      	xor	t2, t1, a2
+     34c:      	and	t0, t2, t0
+     350:      	xor	t0, t0, t1
+     354:      	not	t0, t0
+     358:      	srli	t0, t0, 0x1f
+     35c:      	srl	t2, a0, a5
+     360:      	or	t0, t2, t0
+     364:      	srl	t1, t1, a7
+     368:      	sll	t2, a2, a5
+     36c:      	sub	t2, a1, t2
+     370:      	neg	t3, t0
+     374:      	xor	t1, t1, a0
+     378:      	and	t1, t1, t3
+     37c:      	xor	a0, t1, a0
+     380:      	xor	t1, t2, a1
+     384:      	and	t1, t1, t3
+     388:      	xor	a1, t1, a1
+     38c:      	sll	t0, t0, a5
+     390:      	or	a4, t0, a4
+     394:      	addi	a7, a7, 0x1
+     398:      	bltu	a6, a5, 0x330 <.LBB0_1>
+     39c:      	sub	a5, a1, a2
+     3a0:      	xor	a6, a1, a2
+     3a4:      	xor	a2, a5, a2
+     3a8:      	and	a2, a2, a6
+     3ac:      	xor	a2, a2, a5
+     3b0:      	not	a2, a2
+     3b4:      	srli	a2, a2, 0x1f
+     3b8:      	or	a2, a0, a2
+     3bc:      	or	a0, a2, a4
+     3c0:      	neg	a2, a2
+     3c4:      	xor	a5, a5, a1
+     3c8:      	and	a2, a5, a2
+     3cc:      	xor	a1, a2, a1
+     3d0:      	sw	a1, 0x0(a3)
+     3d4:      	ret
+
+000003d8 <memmove>:
+     3d8:      	beqz	a2, 0x40c <.Ldone>
+     3dc:      	mv	a4, a0
+     3e0:      	li	a3, 0x1
+     3e4:      	bltu	a0, a1, 0x3fc <.Lcopy>
+     3e8:      	li	a3, -0x1
+     3ec:      	add	a4, a4, a2
+     3f0:      	add	a1, a1, a2
+
+000003f4 <.Lincrement>:
+     3f4:      	add	a4, a4, a3
+     3f8:      	add	a1, a1, a3
+
+000003fc <.Lcopy>:
+     3fc:      	lbu	a5, 0x0(a1)
+     400:      	addi	a2, a2, -0x1
+     404:      	sb	a5, 0x0(a4)
+     408:      	bnez	a2, 0x3f4 <.Lincrement>
+
+0000040c <.Ldone>:
+     40c:      	ret
+
+00000410 <br_i31_add>:
+     410:      	mv	a3, a0
+     414:      	lw	a0, 0x0(a0)
+     418:      	addi	a4, a0, 0x3f
+     41c:      	li	a0, 0x40
+     420:      	bltu	a4, a0, 0x47c <.LBB0_4>
+     424:      	li	a0, 0x0
+     428:      	srli	a5, a4, 0x5
+     42c:      	neg	a2, a2
+     430:      	addi	a4, a1, 0x4
+     434:      	addi	a3, a3, 0x4
+     438:      	slli	a5, a5, 0x2
+     43c:      	add	a1, a1, a5
+
+00000440 <.LBB0_2>:
+     440:      	lw	a5, 0x0(a3)
+     444:      	lw	a6, 0x0(a4)
+     448:      	add	a0, a5, a0
+     44c:      	add	a6, a0, a6
+     450:      	srli	a0, a6, 0x1f
+     454:      	slli	a6, a6, 0x1
+     458:      	srli	a6, a6, 0x1
+     45c:      	xor	a6, a6, a5
+     460:      	and	a6, a6, a2
+     464:      	xor	a5, a6, a5
+     468:      	sw	a5, 0x0(a3)
+     46c:      	addi	a4, a4, 0x4
+     470:      	addi	a3, a3, 0x4
+     474:      	bne	a4, a1, 0x440 <.LBB0_2>
+     478:      	ret
+
+0000047c <.LBB0_4>:
+     47c:      	li	a0, 0x0
+     480:      	ret
+
+00000484 <br_i31_sub>:
+     484:      	lw	a3, 0x0(a0)
+     488:      	addi	a4, a3, 0x3f
+     48c:      	li	a3, 0x40
+     490:      	bltu	a4, a3, 0x4f0 <.LBB0_4>
+     494:      	li	a3, 0x0
+     498:      	srli	a5, a4, 0x5
+     49c:      	neg	a2, a2
+     4a0:      	addi	a4, a1, 0x4
+     4a4:      	addi	a0, a0, 0x4
+     4a8:      	slli	a5, a5, 0x2
+     4ac:      	add	a1, a1, a5
+
+000004b0 <.LBB0_2>:
+     4b0:      	lw	a6, 0x0(a0)
+     4b4:      	lw	a5, 0x0(a4)
+     4b8:      	add	a3, a6, a3
+     4bc:      	sub	a5, a3, a5
+     4c0:      	srai	a3, a5, 0x1f
+     4c4:      	slli	a7, a5, 0x1
+     4c8:      	srli	a7, a7, 0x1
+     4cc:      	xor	a7, a7, a6
+     4d0:      	and	a7, a7, a2
+     4d4:      	xor	a6, a7, a6
+     4d8:      	sw	a6, 0x0(a0)
+     4dc:      	addi	a4, a4, 0x4
+     4e0:      	addi	a0, a0, 0x4
+     4e4:      	bne	a4, a1, 0x4b0 <.LBB0_2>
+     4e8:      	srli	a0, a5, 0x1f
+     4ec:      	ret
+
+000004f0 <.LBB0_4>:
+     4f0:      	li	a0, 0x0
+     4f4:      	ret

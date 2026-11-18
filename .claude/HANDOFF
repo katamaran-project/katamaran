@@ -1,0 +1,5 @@
+PLAN-rsa Phase 3 DONE (2026-11-16): GATE 3 passed. RsaMontymulCallees.v (callee
+VCs at montymul's tags) + RsaMontymulValid.v (blkValid chain ending in
+fn_valid : blkValid fnBlk), both green, on issue/rsa-montymul-fn (not merged).
+Next: Phase 4 (Montgomery helpers + rejection demo); ask Emiel on design first.
+See case_study/RiscvPmp/CFGVer/plans/PLAN-rsa.md, HANDOFF (2026-11-16, evening).

@@ -1,5 +1,423 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-18, 23:15) — 5e SHELVED (Emiel) for a large-scale refactor; `valid_pc`'s Qed blows memory
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+Everything is under §4 Phase 5 "5e SHELVED". `Example/Rsa/RsaPrecomp.v`
+is committed but deliberately NOT in `_CoqProject`: its tactic part is
+green (454 s), its `Qed` went past 40 GB (13.3 GB RSS + 32 GB swap) and
+was killed, cause undiagnosed. **Do not put it back in the build** until
+that is fixed; any `make`/gate run would hit the Qed.
+
+**Resume with:** the `abstract` probe (5e SHELVED, "NEXT STEP"), with an
+RSS watchdog. Then the 4 negative controls (never ran), then the 5e
+RESULT and log row (the shelving row in §5 has the timing so far). Before
+resuming, check the file still elaborates after the refactor (names it
+uses are listed at the end of "5e SHELVED").
+
+Still waiting on Emiel, unchanged: the heavy halves of 5c/5d (stale `.vo`
+chain). Uncommitted, deliberately: the ZZ probes (incl. ZZPrecomp*.v),
+PLAN-cleanup*, PLAN-triple-shape, tools/reach.py.
+
+## HANDOFF (2026-11-18, 11:35) — 5d DONE (the squaring loop, D18, light half; `515e3577`); 5e is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+5d's result is under §4 Phase 5 "5d RESULT": `Example/Rsa/RsaSquare.v`
+(light, in `_CoqProject` after `RsaLookup.v`): `valid_sq` + 3 negative
+controls, `-vok` green (deps `.vos`), no admits, no shared proof change.
+D19 is superseded: neither `t_mw h <u 2^30` nor `t_mw h ≠ 0` is a fact;
+the solver derives both.
+
+**Build change (Emiel's call):** `valid_sq`'s Qed overflowed the default
+8 MB stack (the instruction-word variable's UNARY width, 32·798 = 25536;
+5d RESULT). Every `make -f Makefile.coq` build (and gate.sh's) now runs
+coqc through `scripts/coqc-stack.sh` (64 MB stack), set as `COQC` in the
+new repo-root `Makefile.coq.local`. **NOT covered: rocq-mcp's pet.** An
+interactive Qed of a ≥ ~250-instruction segment VC would overflow there;
+the pet process needs `ulimit -s 65536` where rocq-mcp is launched
+(outside the repo). The real fix (chunked word variable) is a theories/
+TODO after RSA. 5e–5g and the end theorem are all above the 8 MB limit.
+
+**Not done, needs Emiel:** the heavy halves (5c's `RsaLookupValid.v`,
+5d's `blkValid_of_spec sqSpec`) need the stale `.vo` chain (see the 5c
+HANDOFF below); ask before building.
+
+**NEXT: 5e** the precompute loop (`.LBB0_8`, the stock montymul block,
+slot cuts). Light half first, as 5c/5d.
+
+Uncommitted, deliberately: the 4 ZZ probes, PLAN-cleanup*,
+PLAN-triple-shape, tools/reach.py.
+
+## HANDOFF (2026-11-17, 15:50) — 5c DONE (the lookup, D16/D17, light half; `f739e502`); 5d is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+5c's result is under §4 Phase 5 "5c RESULT": `Example/Rsa/RsaLookup.v`
+(light, in `_CoqProject` after `RsaMontymulSqValid.v`): 4 loop VCs
+(`valid_vl_loop`, `valid_ulb`, `valid_ulo`, `valid_es`) + 8 negative
+controls, `-vok` green (deps `.vos`), no admits, no shared change.
+
+**Not done, needs Emiel:** the heavy half (`RsaLookupValid.v`,
+`blkValid_of_spec` for vlBlk/ulbBlk/uloBlk/esBlk). It needs REAL `.vo`s
+of `RsaModpowLink`'s closure, which includes the RsaMontymul chain; all
+of it is stale since dfc4afcb's `rv_leaf` change (`MuladdParamClose.v`).
+A `make RsaLookup.vo` would rebuild RsaMemcpy … RsaMontymul → Outer → Fn
+→ RsaFmont → RsaModpowLink (~10 GB peaks, tens of minutes): I stopped it
+after `MuladdParamClose.vo` (24 s, 4.7 GB), `MuladdParamLoopN.vo`,
+`RsaMemset.vo` were rebuilt. Ask before building; one build of the chain
+serves 5b's, 5c's and 5d's heavy files together.
+
+**NEXT: 5d** the squaring loop (`i < k`: 5b's square block + the memcpy
+block, view change). Light half first (`-vok` route), as 5c.
+
+Uncommitted, deliberately: the 3 older ZZ probes + `ZZMontymulSqDbg.v`
+(5b's chain probe), PLAN-cleanup*, PLAN-triple-shape, tools/reach.py.
+
+## HANDOFF (2026-11-17, 15:05) — 5b DONE (square montymul, D15; `dfc4afcb`); 5c is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+5b's result is under §4 Phase 5 "5b RESULT": `Example/Rsa/RsaMontymulSq.v`
+(light: `valid_msb`, `valid_mso`, `valid_fns`) and `RsaMontymulSqValid.v`
+(heavy: `fns_valid : blkValid fnsBlk`), both `-vok` green, no admits; the
+stock montymul files untouched.
+
+**Shared change:** `rv_leaf` (`Example/Muladd/MuladdParamClose.v`) gained a
+LAST arm `solve [congruence]` for value chains (Emiel's call); sentinels
+under the watchdog all GREEN, no slowdown (LoopI 40.5 s, CSL2, RsaCcopy 51.8 s with its Fail controls still failing, RsaCcopyGateResult; §5 row). Documented in cfgver-solve-vc.
+
+**Not built:** the `.vo` chain RsaMontymul → … → RsaMontymulSq →
+RsaMontymulSqValid (~40 min, ~11 GB peaks; outside `Results.vo`, so the
+gate never builds it). Only `-vok`-checked. Ask Emiel before building it;
+5c/5d need at least `RsaMontymulSq.vo` + `RsaMontymulSqValid.vo` as real
+`.vo`s once a heavy file Requires them.
+
+**NEXT: 5c** the lookup (v-loop depth 3 + u-loop, slot cuts, D14).
+
+Uncommitted, deliberately: the 3 older ZZ probes + `ZZMontymulSqDbg.v`
+(5b's chain probe), PLAN-cleanup*, PLAN-triple-shape, tools/reach.py.
+
+## HANDOFF (2026-11-17, 12:30) — 5a DONE (`57cc9773`, linked listing, `RsaModpowLink.v` green); 5b is next
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call
+(waiting on Emiel, not blocking 5b). GREEN-new: `RsaModpowLink.vo` (and a
+rebuilt, previously stale `RsaMemcpy.vo`). No ZZ probe, no background job.
+5a's result is under §4 Phase 5 "5a RESULT": `tools/bearssl/link_modpow.sh`
+links modpow from per-caller copies (only `br_i31_sub` is duplicated, ×3),
+and `Example/Rsa/RsaModpowLink.v` checks by eq_refl that every proved family
+and leaf (`tm_instrs`, `ms_instrs`, `fn_instrs`, `memset_instrs`,
+`fm_instrs`, `memcpy_instrs`, `ccopy_instrs`) sits verbatim at its `mp_at_*`
+index of `mp_instrs`; modpow's own code is `mpo_instrs` (253).
+
+**NEXT: 5b** the montymul SQUARE variant (D12) — riskiest, RsaMontymul
+scale (~10 min, ~10 GB per heavy file; memory: compile cutoff 1.5×). Light
+file + heavy validity file; it reuses the inner loops, new outer body /
+outer loop / function VCs over one array for x = y. Statement design of
+the square contract is a fork worth showing Emiel before the VCs.
+
+Uncommitted, deliberately (unchanged): the 3 ZZ probes, PLAN-cleanup*,
+PLAN-triple-shape, tools/reach.py.
+
+## HANDOFF (2026-11-17, 12:15) — Phase 5 PLANNED (`4a424948`, D11–D14), 5a is next
+
+Branch `issue/rsa-muladd` (Emiel: GATE 4 accepted, "continue on to phase
+5"; NOT merged — the merge into `KatamaranRel` is still Emiel's call).
+Phase 5's survey, decisions D11–D14 and steps 5a–5h are in §4 Phase 5.
+In one line each: D11 link the modpow binary from per-caller COPIES of the
+proved families (every Phase 3/4 block reused at its offset); D12 a square
+variant of montymul's contract for `montymul(t1, x, x)`; D13 full domain
+(∀ twlen, both win_len paths); D14 the window table is one flat secret
+word array with cursor cuts.
+
+**NEXT: 5a** the linked listing. Recipe precedent: how
+`listings/linked/{to_monty,from_monty,muladd_small}_linked.*` were made
+(harness `.s` in `tools/bearssl/spike/`, `asm_to_ast.py --objdump`); the
+BearSSL source is NOT in the repo (re-clone, pin 7bea48e) and the
+`build.sh` `.o`s must be regenerated. Then 5b (the riskiest).
+
+The Phase 4 block below is reference for the files Phase 5 reuses. Its
+"Uncommitted, deliberately" list still holds unchanged (the 3 ZZ probes,
+PLAN-cleanup*, PLAN-triple-shape, tools/reach.py); the planning session
+created no probe, no build, no background job. Nothing is GREEN-new: the
+newest built files are 4f's `RsaFmont.vo` / `RsaFmontValid.vo`.
+
+**Waiting on Emiel (not blocking 5a):** the merge of `issue/rsa-muladd`
+into `KatamaranRel`.
+
+## HANDOFF (2026-11-17, 11:40) — Phase 4 DONE: 4f `br_i31_from_monty` is a valid block (`RsaFmont.v`, `RsaFmontValid.v`, `8ff5d1a2`); GATE 4 met, awaiting Emiel's review
+
+Branch `issue/rsa-muladd` (off `2c48ea93`). Phase 4's survey, D6–D10 and
+steps are in §4 Phase 4; §5 has rows 4a, 4b, 4c (1)–(4), 4d, 4e, 4f and
+GATE 4.
+
+**GREEN (all built with make, -j1):**
+- `Example/Rsa/RsaDivrem.v` (4a): `valid_drl_loop`, `valid_divrem`;
+  `divremBlk` is the call-site block (out-cell public `o`).
+- `Example/Rsa/RsaAdd.v` (4b): `valid_add_loop`, `valid_add`; `addBlk ta tb`.
+- `Example/Rsa/RsaMuladd.v` (4c, 5.5 GB): the linked listing `ms_instrs`
+  (function index = (addr-8)/4; divrem 171, memmove 221, add 235, sub 264),
+  `valid_q_loop`, segments S (20) and T (134) plus T's negative control;
+  vocabulary `ms_mlen`, `ms_mlen4`, `ms_limbs t p h V`, `ms_cell sp k`.
+- `Example/Rsa/RsaMuladdM.v` (4c, 8.4 GB): segment M (30..79), local closer
+  `solve_msM_vc` (clears the RelVals before rv_leaf).
+- `Example/Rsa/RsaMuladdFn.v` (4c, 267 s / 9.56 GB): the function,
+  `fnSpec`/`fnBlk`/`valid_fn` (stock `solve_mb_vc`, no ghosts). Blocks S 20,
+  M 30, q-loop 105, T 134, divrem 171 (the jal at 85). NOTE: these names
+  clash with `RsaMontymulFn`'s; a file importing both writes
+  `RsaMuladdFn.fnBlk` (as RsaMuladdValid does).
+- `Example/Rsa/RsaMuladdValid.v` (4c, heavy, 19.5 s / 7.46 GB): every block
+  valid, ending in `ms_fn_valid : blkValid RsaMuladdFn.fnBlk`.
+
+pet cannot open RsaMuladdFn.v (its RSS cap is 7656 MB): build it with one
+`make` in the background plus the CPU/RSS watchdog.
+
+**Open question for Emiel (not blocking):** `fn_pre` has the premise
+`unsigned x + 8 <= maxAddr` (segment M's memmove needs s < s + 4 at
+s = x + 4). D9 said callers need no extra premise; whether it can be derived
+from the limbs' ownership instead is untested.
+
+- `Example/Rsa/RsaMuladdReject.v` (4d, light, ~25 s): the unmodified
+  listing `msu_instrs`; `reject_bne_s8_s3` / `valid_uq_pub` (q-step
+  127..140) and `reject_beq_a4_a7` / `valid_ul_pub` (q-loop 141..165, head
+  at the latch half). Residuals: §4 step 4d.
+
+- `Example/Rsa/RsaTmont.v` (4e, light, 190 s user with its control /
+  6.0 GB): the linked listing `tm_instrs` (function index = (addr-8)/4;
+  muladd_small and its callees at 23, `skipn 23 tm_instrs = ms_instrs`),
+  the do-while loop `tmlSpec`/`tmlBlk`/`valid_tm_loop` (function indices
+  11..16; its code runs to the end of the listing; muladd_small a block at
+  loop index 12; entry params c and VX), the function
+  `tmSpec`/`tmBlk`/`valid_tm` (frame = 24 words below sp; domain
+  0 < h < 2^16; muladd's `x + 8 <= maxAddr` premise passed on as
+  `tm_x_range`), and the loop's negative control. No ghosts.
+- `Example/Rsa/RsaTmontValid.v` (4e, heavy, 33 s / 7.5 GB):
+  `tm_loop_valid`, `tm_fn_valid : blkValid tmBlk`.
+
+pet cannot open RsaTmont.v either (it imports RsaMuladdFn): one `make`
+under the watchdog.
+
+- `Example/Rsa/RsaFmont.v` (4f, light, 107 s user / 6.5 GB): the linked
+  listing `fmm_instrs` (harness 2 instrs; `fm_instrs := skipn 2`, function
+  index = (addr-8)/4; br_i31_sub at 75, `fm_slice_sub`). FOUR VCs (the
+  design talk said three; the rotated outer loop needs montymul's cut):
+  inner loop `fmiSpec` (40..59, suffix form in montymul's vocabulary
+  `mm_d`/`mm_bounds`), body `fmbSpec` (24..60, exit = the latch, inner at
+  16; cuts x into done/window/rest and m at 1 by `split` on t2 = 1 BEFORE
+  `beq n, 1`, so both paths reach the latch in one shape), loop `fmoSpec`
+  (21..60, latch merge after the `sw`, body at 3), function `fmSpec`
+  (`ExitRet "r"`, frame 5 cells below sp, blocks 21/24/75, no ghosts).
+  m0i secret; domain 0 < h < 2^16. Controls: inner ×2, outer ×2.
+- `Example/Rsa/RsaFmontValid.v` (4f, heavy, 14.8 s / 7.46 GB):
+  `fm_inner_valid`, `fm_body_valid`, `fm_loop_valid`,
+  `fm_fn_valid : blkValid fmBlk`.
+
+**GATE 4 (§5 row "GATE 4"):** every Phase 4 function contract is valid
+(divrem, add, muladd_small, sub, to_monty, from_monty), both rejections of
+the unmodified muladd_small are recorded (4d), cost rows 4a–4f are in §5.
+
+**NEXT:** (1) Emiel reviews GATE 4 (comprehension check before a merge,
+memory `feedback_involve_in_planning`). (2) D8 lifts with Phase 4: merging
+`issue/rsa-muladd` into `KatamaranRel` is Emiel's call (`branch-workflow`;
+the RSA files lie outside Results.vo's closure, so the gate does not build
+them — see `phase-check`). (3) Phase 5 `br_i31_modpow_opt`; read the
+pre-Phase-5 note in §3 (x[0] public after the ccopy) first.
+
+**Waiting on Emiel:** the GATE 4 review and the merge decision; the
+open question above (muladd's `x + 8 <= maxAddr` premise, inherited by
+to_monty as `tm_x_range`) is still untested.
+
+**Uncommitted, deliberately (do not commit; do not delete without Emiel):**
+`Example/Rsa/ZZArrvOfBytesAl.v`, `ZZMontymulFnEqs.v`, `ZZMontymulFnDbg.v`,
+`plans/PLAN-triple-shape.md`, `plans/PLAN-cleanup.md`; `tools/reach.py`
+(appeared 2026-11-16 22:59, NOT made by the 4e session — Emiel's or another
+session's); `plans/PLAN-cleanup-2.md` (appeared during 4f, not made by
+that session). The 4c probes (ZZMuladdMDbg/Path0/Path1/Whole,
+ZZMuladdTCtl) were deleted after use; their numbers are in §5 4c (2).
+
+## HANDOFF (2026-11-16, evening) — Phase 3 DONE: GATE 3 passed (`fn_valid : blkValid fnBlk`); Phase 4 is next
+
+Branch `issue/rsa-montymul-fn`. Supersedes the "late" block below; its file
+notes on `RsaMontymulFn.v` stay accurate.
+
+**GREEN (committed `ae3c7611`):**
+- `Example/Rsa/RsaMontymulCallees.v` (light, 22 s): the four callee VCs at
+  montymul's tags, `valid_msl_loop_dd`, `valid_mfs_dd`, `valid_sub_loop_dd`,
+  `valid_sub_dd`.
+- `Example/Rsa/RsaMontymulValid.v` (heavy, 30 s / 7.45 GB): the blkValid
+  chain, innermost first, ending in `fn_valid : blkValid fnBlk`.
+  - Typed lists come from one helper, `withBlksV f l`. It re-tags each
+    instruction of `l` with `f i`, built from `blkAt j b Hb` and `noBlk`.
+    `_erase` and `_code` are both `reflexivity`.
+  - It is reusable for any block-carrying annotation. `RsaSpikeNestValid`'s
+    per-file `withBlkV` is the one-block case.
+- GATE 3 cost row: §5, "Phase 3c (6)" and "GATE 3".
+
+**NEXT: Phase 4** (Montgomery helpers + the rejection demo, §4). It has
+design choices (re-cutting D/G/I/K/M/N with callees as blocks; which helper
+first), so ask Emiel before writing a PLAN step. A montymul end theorem
+(`blkValid` → noninterferent) was not asked for at GATE 3. It is a cheap
+option if Emiel wants one: the `CountdownRecResult` pattern.
+
+**Merge:** this branch is not merged into KatamaranRel. Ask Emiel
+(branch-workflow).
+
+**Uncommitted, deliberately (do not commit; do not delete without Emiel):**
+`Example/Rsa/ZZArrvOfBytesAl.v`, `ZZMontymulFnEqs.v`, `ZZMontymulFnDbg.v`,
+`plans/PLAN-triple-shape.md`. No background jobs are running.
+
+## HANDOFF (2026-11-16, late) — 3c: the FUNCTION CONTRACT is GREEN; RsaMontymulValid.v is next (DONE, see above)
+
+Branch `issue/rsa-montymul-fn`. Commit `e1213c32`. Supersedes the
+"function is next" block below; that block's design notes stay accurate.
+
+**GREEN (committed `e1213c32`).** `Example/Rsa/RsaMontymulFn.v`, in
+`_CoqProject` after RsaMontymulOuter.v:
+- `valid_fn : cfg_vc_loop (selfBlk fnRec) fn_annot`: solve_mb_vc 422 s, file
+  10.5 min wall, 10.6 GB peak (coqc direct, -j1).
+- Instructions: the linked listing copied inline (`mmf_instrs`), and
+  `fn_instrs = skipn 2`. The slices are tied by `eq_refl` to `mmo_instrs`
+  (index 48), `memset_instrs` (230) and `sub_instrs` (237).
+- Ghosts (`fn_ghosts`):
+  - 28 `to_bytes "dd"`;
+  - 29 `of_bytes_al "dd"`, `add_first 4 4 "dd"`, `empty_at "xv" "xd"`,
+    `flip 4 4 "xd"`;
+  - 203 `flip 4 (-4) "xd"`, `join "xd" "xv" "xv"`;
+  - 206 `take_first "dd"`.
+- Blocks (`fn_block`): 48 `mmoBlk`, 53 `mmbBlk` (entered from the `j` at
+  47), 230 `mfsBlk "dd"`, 237 `subBlk "dd" "mv"`.
+- Contract: x, y, m and d in br_i31_sub's spelling (`fn_limbs`). The
+  post's d is `sub_mem_out "dd" "mv"` (header h, any limbs). s0..s11, sp
+  and ra are pinned. The frame is 16 secret `DCell`s below sp.
+- Lint `fn_lint` is green.
+- The one fix found: `fn_pre` needs `asn_in_range_at m`. m[0] is loaded
+  through the bare pointer at indices 15 and 204. Without it, exactly one
+  leaf failed; I found it with probe `ZZMontymulFnDbg.v`, mb_search with a
+  printing leaf arm. That probe is a reusable recipe for a failing
+  solve_mb_vc; keep it until Emiel decides.
+- No `Fail` controls for the 7-minute VC: the observed in_range failure is
+  recorded in a comment. The ghost steps have controls in
+  `ZZMontymulFnEqs.v` (probes A–H2, all green, each with a failing
+  control).
+
+**NEXT: `Example/Rsa/RsaMontymulValid.v`** (heavy; pattern
+`RsaSpikeNestValid.v` + `RsaSpikeSubResult.v`).
+1. The callee VCs at montymul's tags, in this file or a light companion:
+   - `cfg_vc_loop (mslBlk "dd") msl_annot`;
+   - `cfg_vc_loop (selfBlk (mfsRec "dd")) (mfs_annot "dd")`;
+   - `cfg_vc_loop (lnBlk (lnSub "dd" "mv") (@sub_scratch)) (ln_annot (lnSub "dd" "mv"))`;
+   - `cfg_vc_loop (selfBlk (subRec "dd" "mv")) (sub_annot "dd" "mv")`.
+   
+   At "dv" / ("va","vb") these take 13 s and ~20 s.
+2. Then the blkValid chain:
+   - mmt and mmq (`valid_mmt_loop`, `valid_mmq_loop`, RsaMontymul.v);
+   - mmb, with those two inside at its indices 16 and 122;
+   - mmo, with mmb inside at its index 5;
+   - memset (msl inside at 2);
+   - sub (via `sub_valid_g "dd" "mv"`);
+   - fn, with blocks at 48, 53, 230 and 237.
+
+   Each list is a `withBlkV`-style typed annotation, plus `_erase` and
+   `_code` lemmas.
+3. GATE 3: a cost per VC in §5. RsaMontymul.vo (577 s / 10.2 GB) and
+   RsaMontymulFn.vo (10.5 min / 10.6 GB) are already built; do NOT rebuild
+   them for the Valid file.
+
+**Uncommitted, deliberately (do not commit; do not delete without Emiel):**
+- `Example/Rsa/ZZArrvOfBytesAl.v`;
+- `Example/Rsa/ZZMontymulFnEqs.v`;
+- `Example/Rsa/ZZMontymulFnDbg.v`;
+- `plans/PLAN-triple-shape.md`.
+
+No background jobs are running.
+
+## HANDOFF (2026-11-16) — 3c FUNCTION HALF: blocker resolved by `clem_arrv_of_bytes_al`; the function is next
+
+Supersedes the "PAUSED 2026-11-05" banner and the status line below: O5 and
+PLAN-arrv-auto are DONE and merged (KatamaranRel `d6deaac0`). Branch
+`issue/rsa-montymul-fn`.
+
+**GREEN (committed).**
+- `c0dbfeb4`: outer loop `mmoRec` latch fix (beq imm 600→604, exit 616→620);
+  RsaMontymulOuter 118 s / 6.1 GB.
+- `8413d8ae`:
+  - `br_i31_sub` is TAG-PARAMETRIC (`subSpec ta tb`, `subBlk ta tb`, generic
+    chain `sub_valid_g ta tb Hloop Hsub` in RsaSpikeSubResult.v); its VCs are
+    proven at ("va","vb"), and montymul needs them at ("dd","mv").
+  - `rw_land_negpow` closer (`x & -2^k`) in MuladdParamClose.v.
+  - Phase check: LoopN, Sub, Sub2, SubResult, Sub2Result, LoopI, CSL1, CSL2,
+    RsaCcopy, RsaMemset, RsaMontymul and RsaMontymulOuter were all rebuilt
+    full. Make exited 0, there was no watchdog kill, and all negative
+    controls still fail. Timings are in §5.
+
+**BLOCKER (Emiel's decision, 2026-11-16).** The function's memset round trip
+cannot be stated with existing machinery.
+- Prologue: `a2 := ((h+31) >> 3) & -4` and `jal memset`, with `mfsBlk td`.
+- `mfs_pre` lists `A2 ↦ᵣ n` before the array chunk, so the block's `n` is
+  pinned to A2's TERM `land (shiftr (h+31) 3) -4`.
+- `mfs_post`'s byte count is that land term. `clem_arrv_of_bytes` /
+  `of_bytes_any` MATCH the count syntactically as `4 *ᵇ k` (PLAN-arrv D7),
+  so the bytes cannot go back to words.
+- The issue is SPELLING DEPENDENCE, not consume order (the scheduler fixed
+  when pure atoms run, not which chunk pins an evar).
+
+Rejected alternatives:
+- a CLem reading k from a REGISTER. Emiel: "we don't want to affect the
+  real program with our proving shenanigans. It would have to be a ghost
+  register or something like that";
+- reordering `mfs_pre` to fit the system. Emiel: make the system deal with
+  natural pre/posts, not the reverse;
+- a peval rewrite of `land (shiftr …) -4` into `4 * …`. It is
+  program-specific spelling.
+
+~~**Chosen: "Ghost-variable machinery".**~~ First chosen, then dropped once
+it was costed (est. 1–2 weeks: annotation syntax, executor, refinement,
+soundness).
+
+**RESOLVED (Emiel, 2026-11-16: "Go with the cheap of_bytes CLem").** The
+new CLem `clem_arrv_of_bytes_al t` (Verifier.v, appended after
+`of_bytes_any`) is
+`arrv 1 1 t a c e vs ∗ ⌜c & 3 = 0⌝ ⊢ ∃ v, arrv 4 4 t a (c >> 2) e v ∗ ⌜vs = regroup v⌝`.
+- The count is ANY 4-aligned term, with no syntactic `4 *ᵇ k`, and no
+  `<u 2^30` premise (c >> 2 < 2^30 by construction).
+- Soundness: `clem_arrv_of_bytes_al_sound` in SpecIris (helpers `al_count`,
+  `al_bound`, `al_shiftr2_bin`). Its body and of_bytes_any's share the new
+  `interp_arrv_of_bytes_ex`, so of_bytes_any_sound is shorter, with an
+  unchanged statement.
+- Downstream, the word count `(land (shiftr (h+31) 3) -4) >> 2` must meet
+  mmb's n `(h+31) >> 5` through the closer (`rw_land_negpow`, with the
+  MuladdParamClose.v:229 Example as precedent).
+- CONFIRMED by probe `Example/Rsa/ZZArrvOfBytesAl.v` (uncommitted): with
+  memset's real count `((h+31)>>3) & -4`, `h <u 65536`, one NOP and the
+  ghost, the post at mmb's n `(h+31)>>5` closes under `solve_mb_vc` in
+  2.9 s. Both the count equation and `c & 3 = 0` are handled by the existing
+  closer. Controls: no ghost FAILS; unaligned count `(h+31)>>3` FAILS.
+- Phase check green (§5 row "3c (3)"); committed `4fab91db`.
+
+**Function design notes (for when it resumes)**, function-relative indices:
+- `.LBB0_2` = 48, `.LBB0_3` = 53, memset call = 230, sub calls 237 + the
+  tail.
+- Linked listing (montymul + memset + sub linked, 268 instrs): saved as
+  `tools/bearssl/listings/linked/montymul_memset_sub.{dis,v}` (objdump +
+  asm_to_ast output; montymul at byte 8, memset 928, br_i31_sub 956).
+- d's pre is the natural sub_mem-like layout: a header cell at d, limbs at
+  d+4 (Emiel: "whatever is most natural").
+- Prologue ghosts: `to_bytes` on d's limbs before the jal, then `mfsBlk "dd"`
+  (needs a `valid_mfs` VC at "dd"), then bytes back to words (THE BLOCKER),
+  then `add_first` d's header cell, then the mmb_pre shape.
+- x: an empty flipped "xd" at x via `empty_at` + `flip`. Epilogue:
+  `flip 4 (-4) "xd"` + `join "xd" "xv" "xv"`, then `take_first "dd"` for the
+  sub header cell. `subBlk "dd" "mv"` needs `valid_sub_loop` / `valid_sub` at
+  that tag pair.
+- n := `(sext h + 31) >> 5` as the code computes it; the caller supplies
+  0 < h < 2^16. The n = 0 path (`beqz s6`) is infeasible, but the solver may
+  not refute it, so it may need the closer (from 0 < h).
+- The rest of 3c is unchanged: (3) heavy `RsaMontymulValid.v`, (4) GATE 3
+  with a cost per VC.
+- The HANDOFF rules of the 2026-11-05 block below still apply: lint before
+  each first VC, watchdog, a §5 row per step.
+
+Uncommitted, deliberately: `plans/PLAN-triple-shape.md` (an earlier draft,
+not started; not part of this work).
+
+
 Status 2026-11-04: Phases 0–2 DONE; the migration onto RelVal-as-pair is DONE
 and merged (`2e7b0ead`, PLAN-relval-pair §12.7). Phase 3a (spike S3, a toy
 nested loop) DONE on `issue/rsa-montymul` (`RsaSpikeNest.v` +
@@ -835,6 +1253,85 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
   see `secret-data-walls`).
 - GATE 4.
 
+**Survey (2026-11-16, branch `issue/rsa-muladd` off `2c48ea93`).**
+- "Re-cut" is not literal. `Example/Muladd/*` verifies the LTO build: 301
+  instructions with every callee inlined, m's limbs PUBLIC, mlen ≥ 3.
+  RSA's per-file `muladd_small` (`listings/hardened/i31_muladd.s`) is
+  different code: 166 instructions, its own register allocation, and the
+  callees as real calls. The mapping is:
+  - D/D0 → two `memmove` calls (contract (b), overlapping shift, exists);
+  - G → `br_divrem` (50 instructions, a leaf, one loop of G's shape), at
+    two call sites;
+  - K → `br_i31_add` (new, the twin of sub);
+  - M → `br_i31_sub` (tag-parametric `subSpec`, exists).
+
+  Only I, the q-step loop, stays inline, on the `LoopN` template. New files
+  go in `Example/Rsa/`; `Muladd/*` is left as it is.
+- In RSA, m is the PRIME: its limbs are secret and its header is public. The
+  muladd_small contract takes m that way. A public-m caller still satisfies
+  it, and framing keeps the caller's publicness.
+- The unmodified per-file build has TWO secret branches, and the hardened
+  build has neither:
+  - `bne s8, s3`: the q-step's `EQ(hi, b0)`, Table 11;
+  - `beq a4, a7`: inside the q-loop, tb's compare.
+
+  `br_divrem`, `to_monty`, `from_monty`, add and sub are byte-identical in
+  the two builds (add and sub differ only by empty `#APP` markers).
+
+**Decisions (Emiel, 2026-11-16).**
+- **D6 — order: riskiest first.** The order is: divrem + add →
+  muladd_small (hardened) → rejection → to_monty → from_monty.
+- **D7 — rejection demo: BOTH branches, pinpointed.** Each branch's VC
+  fails under `Fail`. The failing residual is recorded via the debug-leaf
+  recipe (`ZZMontymulFnDbg.v`).
+- **D8 — no montymul end theorem and no merge before Phase 4.** Work
+  continues on `issue/rsa-muladd`.
+- **D9 — muladd_small's domain: FULL, 0 < h < 2^16** (as sub/montymul).
+  The 1-limb path (h ≤ 31: divrem with its out-cell at sp+20, x[1]
+  written) is covered, not refuted; callers need no extra premise.
+- **D10 — muladd_small as SEGMENT BLOCKS**, not one monolithic VC
+  (montymul's valid_fn was 422 s and a debug run cost the whole VC). The
+  straight-line code is cut into `ExitOff` segment blocks (entry → divrem
+  per path; the post-loop ctl + add + sub tail), each a small VC; the
+  function VC composes blocks.
+
+**Steps.**
+- **4a `br_divrem`** (`Example/Rsa/RsaDivrem.v`). A function contract via
+  `gen_seg_contract_at … (ExitRet "r")`, register-only, with its k-loop as
+  a loop block (MuladdParamLoopG's invariant as the model). `hi`, `lo` and
+  `d` are secret, and the `*r` out-cell is secret.
+- **4b `br_i31_add`** (`Example/Rsa/RsaAdd.v`). Mirrors `RsaSpikeSub.v`'s
+  tag-parametric `subSpec`.
+- **4c `muladd_small`, hardened**: the linked listing (muladd + divrem +
+  memmove + add + sub), the q-loop on `LoopN`, the function contract with
+  callees as blocks, callee VCs at its tags, and the blkValid chain
+  (`withBlksV`). Split light VC / heavy validity files as for montymul.
+- **4d rejection** (D7): DONE (`Example/Rsa/RsaMuladdReject.v`, light).
+  One `Fail` per branch on the unmodified linked listing, each with an
+  ACCEPTED public twin over the same code, and each with exactly ONE
+  failing leaf (debug-leaf recipe):
+  - `bne s8, s3` (function index 127): `secLeak (bop.neq hi b0)`, hi =
+    x's top limb (S8), b0 = m's (S3), both secret RelVals.
+  - `beq a4, a7` (160): `secLeak (bop.eq m[u] ((x[u] - ((cc + lo(m[u]*q))
+    & s5)) & s5))`, the m limb against the limb just stored.
+  The q-loop is rotated in this build, so its block's head is the latch
+  half (141) and its exit (91) lies before the block.
+- **4e `to_monty`**: DONE (`Example/Rsa/RsaTmont.v`, `RsaTmontValid.v`).
+  The loop is a do-while with a public count; its contract needs no fact
+  about the count, and muladd_small's contract is used as it is.
+- **4f `from_monty`**: DONE (`Example/Rsa/RsaFmont.v`, `RsaFmontValid.v`).
+  Emiel 2026-11-16: a new inner invariant in montymul's vocabulary (`mm_d`,
+  `mm_bounds`; RsaMontymul.v unchanged), m0i SECRET, full domain
+  0 < h < 2^16. FOUR VCs, not the three discussed: the rotated outer loop
+  needs montymul's cut (inner loop 40..59; body 24..60 with the inner loop
+  at 16; loop 21..60 = latch + body as a block; the function with the
+  loop at 21, the body at 24 (the prologue jumps into it) and br_i31_sub
+  at 75). The body cuts x into done/window/rest and m at 1 (`split` on
+  t2 = 1) before `beq n, 1`, so both paths reach the latch in one shape;
+  the latch's `sw` merges both back.
+- GATE 4: every function contract valid (blkValid), both rejections
+  recorded, and the §5 cost rows.
+
 ### Phase 5 — `br_i31_modpow_opt` (main milestone, publishable alone)
 - Six loops, nesting depth 3 in its own code once callees are blocks
   (`while` → {squaring `for i<k`, lookup `for u` → `for v`}), window table
@@ -842,6 +1339,306 @@ NOT run after `peval_sext` -- deferred to the plan's single final gate.
 - Statement: `x`, `m` i31 with public header and secret limbs, `e` secret
   bytes with public `elen`, `m0i` secret, `tmp`/`twlen` scratch, public.
 - GATE 5: `modpow_opt_noninterferent` axiom-clean, ∀ length.
+
+**Survey (2026-11-17, listing `listings/hardened/i31_modpow2.s`, 253
+instrs; the unmodified listing is IDENTICAL — the patch does not touch
+modpow).**
+- Its own code is constant time: all 18 conditional branches are public
+  (window-size chain `bgeu a6,·` on twlen; `beqz s7` elen; `bge s6,s10`
+  acc_len vs win_len; the u-loop `beq a0,s9` vs `1<<k`; the v-loop pointer
+  bound `bne a3,s2`; the latch `bgtz s6` / `bnez s7`). `mask = -EQ(u,bits)`
+  is `xor; snez; addi -1` on secret data (as hardened muladd's EQ);
+  `NEQ(bits,0)` is `snez` → br_ccopy's secret ctl.
+- 13 calls: to_monty ×2 (one per win_len path), memcpy ×3, montymul ×3,
+  memset ×2 (inlined `br_i31_zero`, count `((h+31)>>3)&-4` = montymul's,
+  so `clem_arrv_of_bytes_al` applies), muladd_small ×1 (`x, 0, m`), br_ccopy,
+  from_monty. Raw `lw 0(m)` reads → `asn_in_range_at m`.
+- Window precompute `.LBB0_8`: do-while, `montymul(base+mwlen, base, x)`
+  (three distinct arrays), exit test `u >> win_len = 0`. The slot stride is
+  the PADDED mwlen (`mwlen += mwlen & 1`); memcpy lengths are the UNPADDED
+  word count ×4 — each slot has a never-written padding word.
+- Squaring loop `.LBB0_18`: `montymul(t1, x, x)` — x and y ALIAS. Phase 3's
+  `RsaMontymulFn.fn_pre` owns `fn_limbs "xv" x` ∗ `fn_limbs "yv" y`, two
+  disjoint chunks, so the stock contract cannot be used here.
+- Link layouts conflict: each Phase 3/4 function was proved for its OWN link
+  with sub at a fixed distance (`skipn 75 fm_instrs`, `skipn 237 fn_instrs`,
+  `skipn 264 ms_instrs` = `sub_instrs`, `skipn 23 tm_instrs = ms_instrs`);
+  jal immediates fix those distances, and one `ld` link has one sub.
+
+**DECIDED 2026-11-17 (Emiel), D11–D14:**
+- **D11 — link with per-caller COPIES.** The modpow binary is
+  modpow ++ to_monty family (`tm_instrs` = tm ++ muladd ++ divrem ++
+  memmove ++ add ++ sub) ++ montymul family (`fn_instrs` = mm ++ memset ++
+  sub) ++ from_monty family (`fm_instrs` = fm ++ sub) ++ memcpy ++ br_ccopy,
+  linked from symbol-renamed object copies. Every proved block is reused
+  unchanged at its offset; modpow's direct muladd_small / memset calls
+  target the copies inside the tm / mm families. Paper caveat: a real
+  linked binary, not plain `ld`'s (sub ×3).
+- **D12 — a SQUARE VARIANT of montymul** (same code, second contract, one
+  array for x = y): rejoin x's done/rest cut before the inner-loop blocks,
+  re-cut after; new outer-body, outer-loop and function VCs; the inner
+  loops reused.
+- **D13 — FULL domain**: ∀ twlen, both the `win_len = 1` path and the
+  2..5 path, loop bounds `1 << k` symbolic; 0 < h < 2^16 as the callees.
+  muladd's `x + 8 <= maxAddr` (to_monty's `tm_x_range`) is carried forward
+  (Emiel, 2026-11-17: not investigated now).
+- **D14 — the window table is ONE flat, secret, value-untracked word array**
+  over tmp, cut at the cursor into done / current slot / rest as
+  from_monty's body does. Slot headers are never read (the lookup copies
+  limbs v ≥ 1 only; t2's header is re-set by `br_i31_zero` each trip).
+
+**DECIDED 2026-11-17 (Emiel), D16–D17 (5c survey):**
+- **D16 — the symbolic slot stride: a PRODUCT invariant.** The u-cursor
+  moves by `s11 = 4·mwlen` (the first loop with a non-literal stride; 5e
+  has it too). The table is cut into done "td" / slot "ts" / rest "tr"
+  (D14) with rest count `kr = mwlen *ᵇ (s9 − u)` and `kd + kr = K`.
+  peval's bv ring normaliser makes the latch's `kr − mwlen` syntactic;
+  the split's `mwlen ≤u kr` is nonlinear and gets a LOCAL closer arm in
+  the lookup file (Z + nia; bounds mwlen < 2^12, s9 ≤ 32). Rejected: a
+  split-ready ∃ (more disjuncts), a symbolic-stride arrv (theories change).
+- **D17 — 5c's scope: 4 VCs.** v-loop (mp 193..203, exit 204), u-body
+  (190..204, exit to the latch 187), u-loop (187..204, body block at 3,
+  exit 205), and the lookup's ENTRY segment 181→205 (clamp `s9 :=
+  max(1<<k, 2)`, `u := 1`, `a1 := 12(sp)`, `j 190`), so 5f fires one block.
+  The v-bound is the PADDED mwlen: the v-loop also reads each slot's
+  never-written padding word (fine: the table is owned whole, secret).
+
+**DECIDED 2026-11-17 (Emiel), D18–D19 (5d):**
+- **D18 — x's header is an ENTRY parameter `hx`.** Pre `x ↦ₘ hx`, post
+  `x ↦ₘ h`: the caller's x arrives with any header, every trip leaves it
+  h (memcpy copies t1's, which montymul wrote). t1's header `hd` likewise.
+- **D19 — of_bytes' bound `t_mw h <u 2^30` as an invariant fact,
+  discharged by the caller.** SUPERSEDED by 5d's build (Emiel: "drop
+  it"): the solver derives it from the shift `(63 + h) >> 5` alone, and
+  `t_mw h ≠ 0` (take_first) from `0 <u h`; both facts are gone from the
+  invariant, the callers owe neither.
+
+**Steps (risk first, as D6):**
+- **5a** the linked listing (D11): harness + families in the order above,
+  `skipn` slice examples for every family and for memset/memcpy/ccopy;
+  check that Phase 2's memcpy/memset/br_ccopy contracts are stated over
+  exactly the code that lands in the link.
+  **5a RESULT (2026-11-17, DONE, GREEN).** `tools/bearssl/link_modpow.sh
+  <out>` assembles the COMMITTED `listings/hardened/*.s` + `spike/*.s` (no
+  BearSSL / picolibc checkout needed — the earlier links did the same),
+  `llvm-objcopy-18 --redefine-sym br_i31_sub=br_i31_sub_{tm,mm,fm}` on one
+  sub copy per family and on its caller (muladd / montymul / from_monty;
+  sub is the ONLY shared function), `ld.lld --relax -Ttext=0`. All calls
+  relax to `jal` (no `auipc` left). New inputs: `spike/harness_modpow.s`,
+  `spike/{memset,memcpy}_picolibc.s` (transcribed from `msf_instrs` /
+  `mcf_instrs`, as `memmove_picolibc.s` was; the slices below check them).
+  Listing `listings/linked/modpow_linked.{dis,v}` (964 instrs).
+  `Example/Rsa/RsaModpowLink.v` (light, in `_CoqProject` after
+  `RsaFmontValid.v`): `mpm_instrs`, `mp_instrs` (= skipn 2, 962),
+  `mpo_instrs` (modpow's own 253), `mp_at_*` indices, and eq_refl slices:
+  tm 253 = `tm_instrs`, muladd_small 276 = `ms_instrs`, mm 569 =
+  `fn_instrs`, memset 799 = `memset_instrs`, fm 835 = `fm_instrs`, memcpy
+  939 = `memcpy_instrs`, ccopy 948 = `ccopy_instrs` (suffix). Since
+  `mfSpec`/`ccfSpec_g` are stated over `memcpy_instrs`/`ccopy_instrs`, the
+  Phase 2 contracts are over exactly the linked code. `make` 36.7 s,
+  4.76 GB (incl. a stale `RsaMemcpy.vo` rebuilt first).
+- **5b** montymul square variant (D12) — the riskiest; RsaMontymul scale
+  (~10 min, ~10 GB). Light file + heavy validity file.
+  **D15 (Emiel, 2026-11-17) — the square shape: ONE WHOLE array, a LOCAL
+  cut.** x = y is one array (tag "yv", value VX) through the body, outer
+  loop and function contracts; `A0 ↦ u` + counter facts replace x_state's
+  done/rest arrays. x's single read (body index 3, `lw x[u+1]`) is cut
+  locally: `split "yv" "ya" "yb" A0` before index 0 (A0 = u), auto-open
+  takes x[u+1] from "yb", `add_first "yb"` + `join "ya" "yb" "yv"` after 3;
+  index 4 and the split at 9 / latch join as stock. The function loses its
+  x ghosts at 29/203. (Rejected: D12 literal, keep x_state and re-cut in
+  every latch.) Files: NEW `Example/Rsa/RsaMontymulSq.v` (light) +
+  `RsaMontymulSqValid.v` (heavy), importing the stock pieces (`mmb_regs`,
+  `mmb_scratch`, `mmb_facts`, `mmo_merge`, `fn_frame`, the inner blocks);
+  the green stock files untouched.
+  **5b RESULT (2026-11-17): DONE as D15, no admits.**
+  - `RsaMontymulSq.v`: `valid_msb` (body; split "yv" A0 before 0,
+    take_first "yb" before 3, add_first + join after 3), `valid_mso`
+    (outer loop, msb at 5), `valid_fns` (function `fnsSpec`, the stock
+    `fn_instrs`/fuel 120/`fn_regs`; pre `A1 ↦ x ∗ A2 ↦ x`, one
+    `fn_limbs "yv" x h VX` kept in the post; ghosts 28/29/206 on "dd"
+    only; blocks mso 48, msb 53, memset 230, sub ("dd","mv") 237).
+  - `RsaMontymulSqValid.v`: `msb_valid`, `mso_valid`, `fns_valid :
+    blkValid fnsBlk` by `blkValid_of_spec`, inner blocks and callees the
+    stock `mmq_valid`/`mmt_valid`/`mfs_valid_dd`/`sub_valid_dd`.
+  - The one obstacle: the split at 0 substitutes VX := ya ++ yb, so the
+    stock take at 4 (`y`'s head) and the cut at 9 meet in a value CHAIN
+    (`ya ++ (c::r) = c'::r'`, `c'::r' = y1 ++ y2`); no side is a variable,
+    the solver substitutes neither, `rv_leaf` had no transitivity → 2
+    leaves of `valid_msb` failed. Emiel: the fix goes into the SHARED
+    `rv_leaf` (`MuladdParamClose.v`): a last arm `solve [congruence]` on
+    the original leaf, tried only when the stock arms fail. Sentinels
+    (phase-check): see the §5 row.
+  - Cost (`-vok`, deps `.vos`): msb 70 s, mso 6.6 s, fns 431 s (stock
+    `valid_fn` 422 s); RsaMontymulSq.v 719 s user / 11.5 GB peak;
+    RsaMontymulSqValid.v ~18 s / 2.4 GB. The `.vo` chain (RsaMontymul →
+    Outer → Fn → Callees → Valid → Sq → SqValid, ~40 min, ~11 GB peaks) is
+    NOT built: both files are outside `Results.vo`'s closure (phase-check
+    "Files the gate never builds"), so nothing builds them but an explicit
+    make.
+- **5c** the lookup: v-loop (depth 3, `t2[v] |= mask & base[v]`) and u-loop
+  over the table with slot cuts (D14).
+  **5c RESULT (2026-11-17): DONE as D16/D17 (light half), no admits.**
+  `Example/Rsa/RsaLookup.v` (485 lines; requires Prelude, GenSegment,
+  MuladdParamClose, MuladdParamLoopN, InvLint, RsaModpowLink):
+  - `valid_vl_loop` (v-loop, mp 193..203, `ExitOff 44`): suffix form as
+    LoopN/mmt — slot "ts" read-only, t2 "t2" overwritten, no ghosts;
+    stock `solve_mb_vc`.
+  - `valid_ulb` (u-body 190..204, exits to the latch, `ExitOff -12`, the
+    RsaFmont rotated pattern): the cut `split "tr" "ts" "tr" S8;
+    take_first "ts"` after 2, vlBlk at 3, `add_first "ts"` before 14.
+  - `valid_ulo` (u-loop 187..204, `ExitOff 72`): ulbBlk at 3, latch merge
+    `join "td" "ts" "td"` after 1; the exit needs nothing extra
+    (solver substitutes s9 = u+1, auto-close's count0 empties "tr").
+  - `valid_es` (entry segment 181..204, `ExitOff 96`): clamp, u := 1,
+    a1 := 12(sp), seed `empty_at "tr" "td"` after 5, uloBlk at 6,
+    ulbBlk at 9 (the `j 190` lands in the body).
+  - **D16 as built, simpler:** no kd/kr variables — the counts are
+    `m·(u−1)` (done) and `m·(s9−u)` (rest) directly, so the latch
+    arithmetic is ring-syntactic through peval. Two LOCAL closer arms,
+    tried after `rv_leaf` in a local copy of mb_search (`solve_lu_vc`):
+    `lu_leaf` (`lu_split_le`, the split's `m ≤u m·(s9−u)`, Z + nia) and
+    `lu_clamp` (on `li s9,2`'s path the solver has `2 ≤u s9 ∧ s9 ≤u 2`
+    but not `s9 = 2`; `lu_ule_antisym`, subst, rv_leaf). Literal bv
+    constants after vm_compute are not syntactically equal, so the arm
+    matches `?c`/`?d` and closes by `exact` (conversion).
+  - The stack cell `12(sp)` needs `asn_in_range_at` in es_pre
+    (`unsigned x + 4 ≤ maxAddr`, GenSegment's cell read).
+  - Controls (8, all fail): vl (c1) t2 claimed unchanged, (c2) no
+    `c ≠ 0`; ulb (c1) no cut,
+    (c2) no `u < s9`; ulo (c1) no merge, (c2) td count `m·s9`; es (c1)
+    no seed, (c2) no `2 ≤u s9`.
+  - Cost (`-vok`, deps `.vos`): vl 5.7 s, ulb 1.2 s, ulo 1.3 s, es
+    10.1 s; controls 0.5–4.9 s; file 53.6 s user / 5.2 GB. The deps'
+    `.vos` chain cost 411 s user / 6.75 GB (RsaTmont's sectioned proofs
+    run under vos, ~100 s).
+  - Heavy half (`RsaLookupValid.v`) NOT written: needs the real `.vo`
+    chain (HANDOFF).
+- **5d** squaring loop (`i < k`: 5b's block + memcpy block, view change).
+  **5d RESULT (2026-11-17): DONE (light half), no admits.**
+  `Example/Rsa/RsaSquare.v` (requires Prelude, GenSegment,
+  MuladdParamClose, InvLint, RsaMemcpy, RsaModpowLink, RsaMontymulOuter,
+  RsaMontymulFn, RsaMontymulSq, RsaSpikeSub LAST so its `t_end` shadows
+  RsaMemcpy's):
+  - `valid_sq : cfg_vc_loop sqBlk sq_annot`: one self-calling block, the
+    loop mp 150..161 (exit 162), segment mp 150..947 (798 instrs: the
+    callees must lie in the table, `blk_code_in`). Fixed `[q; sp; m; m0i;
+    x; t1; h; v2; v6..v9; v11; VM]`, entry `[c; hx; hd]` (D18).
+  - Blocks: 5b's `fnsBlk` at 419 (mp 569), `mfBlk "dd" "yv"` at 789 (mp
+    939; t1 the source, x the destination). The VIEW CHANGE as two ghost
+    lists on plain instructions: before 6 (`mv a0,s3`, after montymul)
+    `add_first` + `to_bytes` for "dd" and "yv"; before 10 (after memcpy)
+    `of_bytes` + `take_first` for both. Count `clem_x4 (t_mw h)` = the
+    prologue's s4.
+  - Invariant facts: `0 <u h`, `h <u 65536` (montymul's); NOT
+    `t_mw h <u 2^30` nor `t_mw h ≠ 0` (solver-derived, D19 superseded);
+    NOT `c ≠ 0` (partial correctness: c = 0 wraps and still calls itself).
+  - Closer: a local arm `sq_chain` after `rv_leaf` in a local copy of
+    mb_search (`solve_sq_vc`), 5c's precedent. Two leaves `vh = SyncVal h`
+    (x's and t1's header after the round trip) reached through chains of
+    RelVal equations (cons, regroup, memcpy's source = destination, the
+    takes); the arm splits every RelVal equation into its projections and
+    closes by congruence (5b's debug arm `ms_chain`). The shared rv_leaf
+    is unchanged.
+  - Controls (3, all fail): (c1) no to-bytes view change (memcpy finds no
+    byte arrays), (c2) no `h <u 65536` (montymul's block not consumed),
+    (c3) x's header claimed unchanged (`hx`). The first (c2), "no
+    `t_mw h <u 2^30`", and its replacement "no `t_mw h ≠ 0`" both PASSED:
+    that is how D19's redundancy was found.
+  - Cost (`-vok`, deps `.vos`): `valid_sq` 168.9 s; controls 73.5 /
+    251.8 / 252.7 s; file 707 s user / 10.0 GB.
+  - **Qed STACK OVERFLOW on the default 8 MB stack (the tactic is fine).**
+    Cause: the executor quantifies the instruction words as ONE variable
+    `"w" ∷ ty.bvec (words_width n)` (Verifier.v `words_ctx`,
+    `sexec_triple_addr`), 32 bits per instruction. After `vm_compute` its
+    width is a UNARY nat, 25536 deep here (a probe found `ty.bvec 25536`
+    under `Erasure.edemonicv` in the vm_computed goal), and the kernel's
+    re-check of the cast recurses through it. Isolated probe (`mk (N.to_nat
+    k)`, vm_compute, Qed): 6560 deep passes, 25536 overflows. Every later
+    Phase-5 VC (5e–5g, the end theorem; ~950 instrs) is above the limit.
+    FIX (Emiel): `scripts/coqc-stack.sh`, a 64 MB-stack coqc wrapper set as
+    `COQC` by `Makefile.coq.local` (so make and gate.sh's build get it).
+    Not covered: rocq-mcp's pet (an interactive Qed of these lemmas would
+    overflow). REAL FIX, TODO after RSA: chunk the word variable (bounded
+    width each) or keep its width from reducing; a theories/ change through
+    VerifierRel/Adequacy (`words_of_env`).
+  - Heavy half (`blkValid_of_spec sqSpec`) NOT written: needs the stale
+    `.vo` chain (HANDOFF), and its Qed is the same size.
+- **5e** precompute loop (`.LBB0_8`, stock montymul block, slot cuts).
+  **Survey (2026-11-18).** mp 69..72 setup (`s9 := tmp + 12·m` = slot 2,
+  `s2 := 3`), body 73..83: `montymul(s9, s8, s3, s0, s1)` (d = slot u,
+  x = slot u−1, y = the program's x: three distinct arrays, the STOCK
+  `fnBlk`), then `srl a0,s2,s10; s2++; s9 += s11; s8 += s11; beqz a0 → 73`
+  (s2 = u+1, s10 = k = win_len ∈ 2..5); exit 84. Slot j at `eT + 4m(j−1)`
+  (5c's layout; s8 starts at slot 1, the memcpy'd x). montymul owns d's
+  header cell + limbs and only x's / y's LIMBS (`fn_limbs`), so each trip
+  carves two padded slots into header / `t_limbs h` limbs / padding. No
+  register holds m or `t_mw h` in WORDS (s2 was m, overwritten at 72):
+  only `s11 = 4m` and `s4 = 4·t_mw h`, in bytes.
+  **DECIDED 2026-11-18 (Emiel), D20–D21:**
+  - **D20 — the table is a BYTE array inside 5e.** Counts in bytes
+    (`s11·(…)`). Per trip: split at S11 twice (slot u−1, slot u), each
+    slot split at S4 (header+limbs | padding), `of_bytes_any` (count
+    `4·t_mw h`, 5d's) + `take_first` (the header); the reverse after the
+    call. Catalogue lemmas only. The 5e post (bytes, `s11·(N−1)`) does not
+    match 5c's word count `m·(s9−1)` syntactically: that conversion is a
+    5f/5g task (`of_bytes_al` + a local arm, or restate). Rejected: bytes
+    everywhere (reopens 5c), a byte-count split on word arrays (theories).
+  - **D21 — the bound N is a FIXED VARIABLE with the fact `N = 1 << k`**
+    (the caller proves it); `2 ≤u k ≤u 5`. Two local lemmas against N for
+    the exit test: `shiftr a k = 0 → a <u N` (latch) and `shiftr a k ≠ 0 ∧
+    a ≤u N → a = N` (exit).
+  **5e SHELVED (2026-11-18, Emiel): tactic green, Qed blows up; file
+  committed OUT of `_CoqProject`.** `Example/Rsa/RsaPrecomp.v`:
+  - One self-calling block, loop mp 73..83 (exit 84), segment mp 73..834
+    (762 instrs; montymul's STOCK `fnBlk` as a block at index 496). Fixed
+    `[q; sp; m; m0i; x; h; eT; W; N; k; v5..v7; VM; VY]`, entry `[j]`
+    (j = s2 = u+1). Table as three BYTE arrays "td" (done slots) / "sx"
+    (slot u−1) / "tr" (the rest); ghost lists `pc_cut` after index 4
+    (split "tr" at S11, both operand slots at S4, `of_bytes_any`,
+    `take_first`) and `pc_back` before 6 (the reverse; x's slot joins "td",
+    d's slot becomes "sx"). Values not tracked.
+  - D21 as built, deviations: N is spelled `1 << k[4:0]` (the program's
+    sll); the invariant has `N ≤u 32` instead of `2 ≤u k ≤u 5`; no `3 ≤ j`.
+    The latch/exit lemmas ARE needed, stated on bv with `s : bv 5`:
+    `pc_latch_core : x >> s = 0 → x <u 1 << s`, `pc_exit_core : j ≤u 1 << s
+    → j >> s ≠ 0 → j = 1 << s` (both Qed).
+  - The chain (vm_compute 46 s, solve_vc 118 s, hyp cbn 48 s; ~365 s CPU,
+    9.2 GB) leaves ONE goal whose search hits 13 leaves: (1) split
+    premise `W ≤u W·(N−(j−1))` → `pc_split` (`pc_split_le`, Z
+    arithmetic); (2–9) `t_mw h <u 2^30` / `t_mw h ≠ 0` for both operands,
+    left and right → `pc_mw` (clear every hyp mentioning `bv.shiftl`, then
+    `rv_leaf`; 2.0–5.5 s each); (10–11) latch `1 + j ≤u N` from `0 = j >>
+    k[4:0]`, (12–13) exit counts (td `W·(N−2)`, tr 0) from `j >> k[4:0] ≠
+    0` ∧ `j ≤u N` → `pc_shift` (restricted cbn keeping the shifts folded,
+    RelVal eqs to projections, the core lemma, N generalized opaque, then
+    `rv_leaf`; verified in rocq-mcp on reconstructed leaves only).
+    Why the arms: `rv_leaf`'s blanket `cbn in *` hangs (> 490 s) when
+    `bv.shiftl [bv 1] (bv.vector_subrange 0 5 k)` on a symbolic k is in
+    scope; the restricted cbn takes 7 ms.
+  - **THE OPEN PROBLEM.** `Time solve_pc_vc` succeeds (454.4 s / 460.9 s
+    CPU in two runs); the `Qed` then ran ~930 s more CPU, peak 13.3 GB RSS
+    + ~32 GB swap, 0 available, killed (exit 143). Controls c1–c4 never
+    ran. Cause NOT diagnosed. Suspects: (a) `pc_shift`'s `cbn … in *` /
+    `change` casts on hyps holding the symbolic shift, which the kernel
+    may unfold (the rv_leaf hang's mechanism); (b) `pc_mw`'s rv_leaf
+    (less likely: shift hyps cleared first); (c) the chain's own Qed
+    (never reached before; 5d's Qed was cheap, but 5d has no shift).
+    NEXT STEP when resumed: one probe run wrapping each leaf closer in
+    `abstract` with `Time`, so the kernel checks each leaf at once and the
+    log names the culprit (all 13 cheap ⇒ (c)); RSS watchdog ~12 GB.
+  - Out of the build because any `make`/gate run would hit that Qed and
+    swap the machine. Not compiled during the refactor, so a rename of
+    `rv_leaf`, `mb_eq_evar`, `clem_arrv_*`, `SegSpec`, `fnBlk`, `fn_limbs`,
+    `t_mw`, `clem_x4` … breaks it silently: grep it with the skills.
+- **5f** the rotated `while` loop: window fetch (`lbu` from secret e),
+  both `acc_len < win_len` paths, 5c/5d, montymul, br_ccopy keeping x[0]
+  public (Phase 2's resync; CHECK its post says so for word arrays).
+- **5g** the function: prologue (win_len chain, both paths, to_monty,
+  x := 1 via memset + store + muladd_small), the loop, from_monty; plus
+  the heavy validity file.
+- **5h** GATE 5 end theorem — statement design WITH Emiel first (memory
+  picture, define-before-use), then the Result file.
 
 ### Phase 6 — remaining helpers for the core
 - `ninv31` (straight line), `rshift`, `bit_length`, `decode`,
@@ -895,6 +1692,7 @@ not a human's; LOC and attempts are the more transferable measures.
 ### Log
 
 | date | step | start | end | wall | wait | authoring | VC CPU / RSS | annot LOC | attempts | notes |
+| 2026-11-18 | 5e the precompute loop, SHELVED (D20 byte table, D21 N fixed; `RsaPrecomp.v`: one self-calling block over mp 73..834, stock fnBlk, ghost lists `pc_cut`/`pc_back`, local arms `pc_split`/`pc_mw`/`pc_shift` + `pc_latch_core`/`pc_exit_core`; Qed blows memory, out of `_CoqProject`) | 11:56 | 23:15 | ~680 (incl. a power loss ~22:00 and idle) | most of it: many ~370–460 s chain runs (confirming runs, size probes ×3, step probe 218 s, leaves/arm probes ~405 s), plus the killed Qed run (1387 s user, 3481 s wall in swap) | not separable (power loss, idle) | tactic 454.4 s / 460.9 s CPU; chain ~9.2 GB; Qed > 40 GB (13.3 GB RSS + ~32 GB swap), killed | 372 (new file) | many (13 leaves found by probes; rv_leaf cbn hang on shiftl → pc_mw/pc_shift; Qed blowup open) | user: 5 questions (table view, loop bound, memory, stuck VC, shelve); controls never ran |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-10-21 | survey: prior work + clone | 18:13:32 | 18:14:50 | 1.3 | 0.1 | 1.2 | — | — | — | clone ~10 s |
 | 2026-10-21 | survey: read C sources + infra | 18:14:50 | 18:17:21 | 2.5 | 0 | 2.5 | — | — | — | |
@@ -979,6 +1777,31 @@ not a human's; LOC and attempts are the more transferable measures.
 | 2026-11-05 | Pause: traced-left probe ZZMmqOrientLeft.v (reoriented `k = T - c` copy; first disjunction forced LEFT under `timeout 420`, every nested disjunction/leaf logged) under the watchdog (1300 s / 11.5 GB) | 18:19 | 18:32 | ~13 | 12.3 (727 s user / 11.5 GB, KILLED at the RSS cap) | ~3 | vm_compute+solve_vc 92 s; top leaves 1.6 / 3.8 / 6.6 / 10.5 s; LEFT branch: NOT ONE leaf finished in 420 s and no nested disjunction was reached -- the FIRST leaf (a propeq `q = _ + _`, false in this branch) does not fail within 420 s. So mechanism = a false leaf no longer fails fast (rv_leaf ends in up to 5 bv_lin/lia attempts, each refuting by exhaustion), NOT a wrong leaf succeeding + nested backtracking. Right branch then hit the 11.5 GB cap after ~190 s (baseline: 87 s / 9.3 GB) -- unclear whether its own cost or residue of the aborted left | none | 0 | ZZ probe untracked |
 | 2026-11-05 | Pause: leaf-pin probe ZZMmqLeafPin.v (same reoriented copy; the wrong branch's first leaf printed after rv_leaf's preprocessing, each rv_leaf alternative timed separately at 60 s, bv_lin split into Z translation + lia) under the watchdog (1300 s / 11.5 GB) | 18:41 | 18:59 | ~18 | 17.4 (1045 s user / 10.5 GB) | ~6 | THE FALSE LEAF is the block-exit pc equation `q = 0x180 + q` (decidable from its own syntax: a nonzero constant difference). Every bv_lin-based alternative TIMES OUT at 60 s; the Z translation alone is 16-33 s and yields 430 hyps / 58 quotient+remainder vars (29 mod-2^32 divisions, from hyps with `0xffffffff * c` / `0xfffffffc * l4` terms that the goal never mentions); then lia > 60 s. Contrast, a TRUE leaf (2nd disjunction, `0xfffffffc + l4 <u 0x40000000`): f_equal;bv_lin 17-21 s, of which lia 0.2 s and translation ~17 s. So (1) lia only stalls when REFUTING; (2) the closer sends a ground-decidable control-flow fact to lia with the whole context; (3) even successful leaves spend >98% translating irrelevant hyps | none | 0 | ZZ probe untracked |
 | 2026-11-05 | Pause: does the SOLVER decide that leaf? `combined_solver` on `q = 0x180 + q` (preamble, vm_compute) | 19:30 | 19:33 | ~3 | 0.0 | ~1 | NO: `q = 0x180 + q`, `q = q + 0x180`, `q + 0x180 = q` all come back as a residual formula; `q + 4 = q + 0x180` IS refuted (None). try_bvadd_cancel_propeq needs an add on BOTH sides -- a bare var is not read as `var + 0`. A solver gap, not a closer one | none | 0 | |
+| 2026-11-16 | Phase 3c (1): mmoRec latch fix (beq imm 600→604, exit 616→620), `c0dbfeb4` | not stamped | not stamped | — | RsaMontymulOuter 118 s / 6.1 GB | — | green | Outer ±2 | — | protocol miss: session not stamped |
+| 2026-11-16 | Phase 3c: `& -2^k` closer (`unsigned_land_negpow`, `rw_land_negpow` after `rw_land_ones`, 4 regression Examples) | not stamped | not stamped | — | interactive only | — | — | MuladdParamClose +71 | ~3 interactive (SSReflect `rewrite A, B`/`by`, `0%N`, explicit implicit args) | Emiel chose the closer route |
+| 2026-11-16 | Phase 3c: br_i31_sub tag-parametric (Emiel: tag-parametric subSpec) + generic blkValid chain; phase check under the watchdog, `8413d8ae` | not stamped | not stamped | — | -j1 batch user: LoopN 9, Sub 20, Sub2 27, SubResult 19 (7.3 GB), Sub2Result 20, LoopI 43, CSL1 12, CSL2 11, RsaCcopy 49, RsaMemset 13, RsaMontymul 577 (10.2 GB), Outer 111 s (6.4 GB) | — | LoopI / RsaCcopy within PLAN-consume-scheduler §9 baselines (40.0 / 51.3 s) | Sub ±32, SubResult ±43, Sub2 / Sub2Result ±3 | 0 | all negative controls still fail |
+| 2026-11-16 | Phase 3c (2): function design (linked listing, prologue/epilogue ghost sequence) → BLOCKER: memset's byte count is pinned to A2's `land (shiftr (h+31) 3) -4` spelling; of_bytes needs `4 *ᵇ k` syntactically | not stamped | not stamped | — | 0 | — | — | none | — | 3 user decisions: d's shape "most natural"; no register-reading CLem; ghost-variable machinery (framework change, planned separately; montymul waits) |
+| 2026-11-16 | Phase 3c (3): Emiel chose the cheap CLem over ghost vars → `clem_arrv_of_bytes_al t` (`arrv 1 1 a c e vs ∗ c & 3 = 0 ⊢ ∃ v, arrv 4 4 a (c>>2) e v ∗ vs = regroup v`, no `<u 2^30` premise; soundness via a shared `interp_arrv_of_bytes_ex`, which also shortens `of_bytes_any_sound`). Phase check -j1 under the watchdog: Verifier 18 s, SpecIris 82 s / 7.9 GB, RsaCcopy 52 s, RsaCcopyGate 26 s, RsaSpikeSub 21 s, Sub2 28 s, Memset 13 s, RsaMontymul 562 s / 10.1 GB, Outer 115 s / 6.4 GB, InvLint 7 s; 17:46 wall, no KILL. Probe `ZZArrvOfBytesAl.v` (uncommitted): memset's real count → words at mmb's n `(h+31)>>5` GREEN 2.9 s (the existing closer does the count equation and `c & 3 = 0`; exact `cnt>>2` 2.5 s); controls (no ghost, unaligned `(h+31)>>3`) FAIL | not stamped | not stamped | — | as listed | 3 (2 probe-setup typing errors, 1 preamble) | green | none | — | 1 user decision (cheap CLem) |
+| 2026-11-16 | Phase 3c (4): `RsaMontymulFn.v`, the function contract (linked listing inline, slice checks, ghost/block tables from probes ZZMontymulFnEqs A–H2); 1st run FAILED at one leaf (401 s / 10.5 GB), found by a printing mb_search (`ZZMontymulFnDbg.v`, 2 × 7.5 min): missing `asn_in_range_at m` for the bare m[0] load; fixed → `valid_fn` GREEN, `e1213c32` | not stamped | not stamped | — | VC 422 s, file 10.5 min wall, 10.6 GB | 2 (ElemOf inference on a context-generic helper → notation; the missing range) | green | none | — | — |
+| 2026-11-16 | Phase 3c (5): callee VCs at montymul's tags, light `RsaMontymulCallees.v` (msl "dd", mfs "dd", sub loop ("dd","mv"), sub ("dd","mv")) | not stamped | 13:49 | — | stale heavy chain after the SpecIris rebuild: TablesRel, VerifierRel, Adequacy, Validity, GenCompose, EndToEnd, GenProg, RsaSpikeSubResult 5:45 wall, 299 s user, 7.6 GB | — | msl 0.23 s, mfs 0.13 s, sub loop 5.8 s, sub 1.8 s; file 22.3 s / 4.8 GB | 33 | 1 | the same proofs as at "dv" / ("va","vb"), unchanged. RsaMontymulFn.vo had only a comment newer than the .vo (glob offsets identical up to fn_annot) → touched instead of a 10.5-min rebuild |
+| 2026-11-16 | Phase 3c (6): heavy `RsaMontymulValid.v`, the blkValid chain mmt, mmq → mmb (16, 122) → mmo (5); msl → mfs (2); sub (`sub_valid_g`); fn (48, 53, 230, 237) = `fn_valid : blkValid fnBlk` | 13:54 | 13:58 | ~4 | 0.5 | ~3 | rocq-mcp: whole chain 0.5 s (fn_erase 0.11 s); make: 29.8 s wall, 18.2 s user, 7.45 GB (imports) | 174 (helpers `withBlksV`/`noBlk`/`blkAt` = 11) | 1 | green first try |
+| 2026-11-16 | **GATE 3** cost per VC (br_i31_montymul and callees): `valid_mmt_loop` 29.8 s; `valid_mmq_loop` 361 s (RsaMontymul file 577 s / 10.2 GB); `valid_mmb` + `valid_mmo` together RsaMontymulOuter 111–118 s / 6.4 GB (not split); `valid_fn` 422 s (file 10.5 min / 10.6 GB); callees at montymul's tags 8 s total; validity chain 18 s | — | — | — | — | — | as listed | — | — | callee contract valid (`fn_valid`). GATE 3 PASSED; no end theorem yet |
+| 2026-11-16 | Phase 4 survey + plan (D6–D8, Emiel ~3 min) + 4a `RsaDivrem.v`: br_divrem k-loop (G renamed, d secret) + function contract `ExitRet "r"`, 2 Fail controls | ~14:03 | 14:19 | ~16 | ~0.6 (make 29.5 s + interactive ~5 s) | ~12 | loop 2.0 s / fn 2.7 s interactive; make: 25.2 s user, 5.08 GB (loop 5.4 s, fn 2.6 s) | 82 (non-comment, excl. 54 instr lines) | 1 (vos: inline MkSegSpec could not infer F/E → typed builder `drlSpec_with`) | both controls rejected (A7 pinned to 1; secret out-pointer) |
+| 2026-11-16 | 4b `RsaAdd.v`: br_i31_add, the twin of sub (LoopN x ptr A3, carry A0, regs A2..A6, no A7), tag-parametric `addSpec`, Fail control (a unchanged) | 14:19 | 14:23 | ~4 | ~0.5 (make 25.1 s + interactive ~7 s) | ~3.5 | loop 2.1 s / fn 2.0 s interactive; make: 20.0 s user, 4.85 GB (loop 6.4 s, fn 1.8 s) | 75 (excl. 32 instr lines) | 0 | green first try; control rejected (No applicable tactic, 2.7 s) |
+| 2026-11-16 | 4c (1) `RsaMuladd.v`: muladd_small listing (linked, memmove at 0x37c), D9 full domain 0<h<2^16, D10 segment blocks; segments S (0..19), q-loop (105..), T (134..) | not stamped | not stamped | — | — | — | q-loop 8.4 s, S 4.1 s, T 8.2 s; make 49.5 s wall, 45.3 s user, 5.54 GB | — | — | T control (x's limbs unchanged) rejected, 13.6 s |
+| 2026-11-16 | 4c (2) `RsaMuladdM.v`: segment M (30..79, both shift paths L0/L1, memmove (b) block at the callee entry 221); stock `solve_mb_vc` OOM (>8.5 GB, rv_leaf bounds ~30 destructed RelVals incl. the 6560-bit code word, ~18 s/leaf); diagnosed by per-path ZZ probes (L0 8+40 s / 5.7 GB, L1 15+86 s / 7.1 GB, whole 18+120 s / 7.8 GB, clearing leaf); Emiel: keep M whole → local `solve_msM_vc` (clears RelVals before rv_leaf) | not stamped | not stamped | — | ~8 coqc probes, 2–5 min each | several probe-syntax slips (`all: Time`, `Show` in Ltac) | `valid_msM` 138 s; make 169.5 s wall, 163.6 s user, 8.39 GB | 136 | 1 (OOM) | green; MuladdParamClose.v untouched |
+| 2026-11-16 | 4c (3) `RsaMuladdFn.v`: br_i31_muladd_small as a function (`fnSpec`, ExitRet, fuel 80; blocks S 20, M 30, q-loop 105, T 134, divrem 171; frame 20 secret cells at sp-80; segment posts S/T/M gained `gen_regs_at a msX_regs` so the function keeps the scratch) | not stamped | not stamped | — | 1 make, 4:36 wall (pet cannot open the file: RSS cap 7656 MB) | — | `valid_fn` 169.2 s (stock `solve_mb_vc`); make 267 s user, 9.56 GB | ~120 (0 ghosts) | 0 | green first try; `fn_pre` carries `unsigned x + 8 <= maxAddr` (from M's memmove), not tested whether droppable (D9) |
+| 2026-11-16 | 4c (4) `RsaMuladdValid.v` (heavy): blkValid of drl, divrem, mwl, mwf, add loop, add, q-loop, S, M, T, fn (`ms_fn_valid`), each one `blkValid_of_spec` with `eq_refl` code/erase | not stamped | 16:00 | — | 1 make, 31 s wall | — | make 19.5 s user, 7.46 GB | ~100 | 0 | green first try; reuses `withBlksV`/`blkAt`/`noBlk` of RsaMontymulValid and `sub_valid` of RsaSpikeSubResult |
+| 2026-11-16 | 4d `RsaMuladdReject.v`: the UNMODIFIED build rejected (D7). Listing `listings/linked/muladd_small_unmodified_linked.{dis,v}` (RsaMuladd's recipe on `unmodified/i31_muladd.s`; the recipe first reproduced the hardened `.dis` byte for byte). Q-step 127..140 (exit 152): `reject_bne_s8_s3`, one failing leaf `secLeak (hi ≠ b0)`; twin `valid_uq_pub` (hi, b0 public). Q-loop 141..165, rotated (latch half first), head 141, exit 91 = offset 2^32-200, invariant with the pointers one cell behind the n cells to do (n may be 0), LoopN's post: `reject_beq_a4_a7`, one failing leaf `secLeak (m[u] = new x[u])`; twin `valid_ul_pub` (both arrays + q, carry, half-trip values, mask public) | not stamped | 22:46 | — | pet only, ~10 compiles of ≤ 20 s | — | twins 1.9 s + 3.6 s, Fails 4.8 s + ~1.5 s; file ~25 s | ~75 | 2 | attempt 1: LoopN's own ln_pre at the head (cursor ON the first cell) died at a bare `False` in BOTH versions — after the latch's += 4 the load reads the suffix's 2nd cell, auto-open takes only the head cell; found by the debug leaf. The two pieces do not compose (the code enters the loop at 152, not at its head 141): a rejection needs no composition |
+| 2026-11-16 | 4e `RsaTmont.v` + `RsaTmontValid.v`: `br_i31_to_monty` (23 instrs + muladd_small linked; listing `listings/linked/to_monty_linked.{dis,v}`, harness `spike/harness_tmont.s`; the link recipe reproduced the muladd `.dis` first). Do-while loop as a self-calling block with `RsaMuladdFn.fnBlk` inside, function with the loop as a block; blkValid chain | 22:51 | 23:01 | ~10 | ~7 (3 makes) | ~3 | loop 16.1 s, fn 21.6 s, control 95.8 s; RsaTmont 190 s user (86 s without the control) / 6.0 GB; Valid 32.7 s / 7.46 GB | ~110 | 0 | green on the first run; pet OOMs opening the file (7.6 GB cap), so make + watchdog; control (x's limbs unchanged) rejected |
+| 2026-11-16/17 | 4f `RsaFmont.v` + `RsaFmontValid.v`: `br_i31_from_monty` (103 instrs incl. br_i31_sub at 75, `fm_slice_sub`; listing `listings/linked/from_monty_linked.{dis,v}`, harness `spike/harness_fmont.s`). Design (Emiel, 3 questions): new inner spec in montymul's vocabulary, m0i secret, full domain. 4 VCs: inner loop (suffix form, 2 ghost pairs), body (x split + m `split` at t2, inner at 16), rotated outer loop (latch merge, body at 3), function (21, 24, 75; no ghosts); 4 negative controls | ~22:45 (design) / 23:46 (file) | 11:35 (next day; overnight idle + model switch) | — | ~2.5 (2 makes) | ~60 (precedent reading + design, before a compaction) | inner 16.9 s, body 2.2 s, outer 0.6 s, fn 34.4 s; controls inner 6.2 + 7.5 s, outer 2.0 + 2.1 s; RsaFmont 107 s user / 6.5 GB; Valid 14.8 s / 7.46 GB | ~330 (excl. 105 instr lines) | 0 | green on the first build of each file. Controls rejected: inner (done count stays k; no `c ≠ 0`), outer (m's value changed; no latch merge) |
+| 2026-11-17 | **GATE 4**: function contracts valid — divrem, add, muladd_small (`RsaMuladdValid`: `ms_fn_valid` and its callees), br_i31_sub (`sub_valid_dd`), to_monty (`tm_fn_valid`), from_monty (`fm_fn_valid`); the unmodified muladd_small's rejections recorded (4d: `reject_bne_s8_s3`, `reject_beq_a4_a7`, each with an accepted public twin); cost rows 4a–4f above | — | — | — | — | — | as in the rows above | — | — | GATE 4 met, pending Emiel's review; no end theorem (that is Phase 5) |
+| 2026-11-17 | GATE 4 review presented; Emiel: "continue on to phase 5" (GATE 4 accepted, no merge yet, `x + 8` premise carried) | 11:42 | 11:55 | ~13 | 0 | ~10 | — | — | — | ~2 min user |
+| 2026-11-17 | Phase 5 survey (C source re-cloned at 7bea48e, listing: branches, calls, aliasing, link layouts) + 4 design questions; D11–D14 decided by Emiel (all recommended options) | 11:56 | 12:15 | ~19 | 0 | ~17 | — | plan only | 0 | found the x = y aliasing and the link-layout conflict; ~2 min user |
+| 2026-11-17 | 5a linked listing (link script, 3 `.s` inputs, `RsaModpowLink.v` slices) | 12:17 | 12:29 | ~12 | ~1 | ~11 | make 36.7 s / 4.76 GB | ~60 (`.v` minus the listing) + ~65 script | 1 (stale `RsaMemcpy.vo`, not the file) | start time reconstructed (no stamp at the first call) |
+| 2026-11-17 | 5b montymul SQUARE variant (D15: one array "yv", local cut at 0/3; `RsaMontymulSq.v` + `RsaMontymulSqValid.v`; rv_leaf congruence arm) | 12:49 | 15:03 | ~134 | ~30 (builds: failed 62 s, admitted, vok 110 s, vok 719 s, SqValid 18 s, probes, sentinels) | ~104 (incl. user) | -vok: msb 70 s, mso 6.6 s, fns 431 s; file 719 s / 11.5 GB; SqValid 18 s / 2.4 GB | 277 + 111 (new files) + 9 (rv_leaf) | 1 (`valid_msb`: 2 chain leaves → congruence arm) | user: 3 questions (D15 ×2, where the closer goes), not stamped; sentinels (watchdog, -vok, deps .vos) user: LoopI 40.5 (VC 8.7), CSL2 20.0 incl. CSL1 vos (proof 2.9), RsaCcopy 51.8, RsaCcopyGateResult 80.5 incl. RsaCcopy+Gate vos (7.46 GB); all green vs 43 / 11+CSL1 / 49 / —, RsaCcopy Fail controls still fail |
+| 2026-11-17 | 5c the lookup (D16 product counts, D17 4 VCs; `RsaLookup.v`: v-loop, u-body, u-loop, entry segment; local arms lu_leaf + lu_clamp) | ~15:11 (session start; survey + D16/D17 questions before) | 15:50 | ~39 | ~11 (Close.vo 24 s, stopped cascade, vos chain 487 s wall, vok 58 s) | ~28 (incl. user) | -vok: vl 5.7, ulb 1.2, ulo 1.3, es 10.1 s; file 53.6 s user / 5.2 GB; deps vos 411 s user / 6.75 GB | 485 (new file) | 2 (`valid_es`: 5 leaves — stack cell range → `asn_in_range_at`, clamp → `lu_clamp`; first lu_clamp pattern too syntactic) | user: 2 questions (D16, D17), not stamped; heavy half deferred (needs the stale .vo chain, ask Emiel) |
+| 2026-11-17 | 5d the squaring loop (D18 hx entry param; D19 dropped; `RsaSquare.v`: one self-calling block over mp 150..947, fnsBlk + memcpy block, view change as ghost lists, local arm `sq_chain`; Qed stack overflow → 64 MB coqc wrapper) | ~16:10 | 17:48 (+ confirming run, finished 2026-11-18 after a suspend) | ~98 | ~45 (vos 25.5 s; vok1 168.8 s; dbg ~175 s; vok2 Qed overflow 178.7 s; vok3 1 GB stack 480 s; vos 273 s ×2; vok4 707 s; stack probes ~50 s each) | ~53 (incl. user) | -vok: valid_sq 168.9 s; controls 73.5 / 251.8 / 252.7 s; file 707 s user / 10.0 GB (1 GB stack); wrapper run 699 s / 9.87 GB (valid_sq 169.1 s) | 206 (new file) + 31 (wrapper, .local) | 3 (`valid_sq`: 2 header chain leaves → `sq_chain`; Qed stack overflow → wrapper; control (c2) passed twice → D19's facts redundant) | user: 4 questions (D19, the stack problem ×3); the confirming wrapper run's wall time (17 h) is a machine suspend, CPU as listed |
 
 Protocol amendment (2026-10-21): wall time between two stamps is only
 attributable to authoring if no idle gap can hide in it, so stamp at least

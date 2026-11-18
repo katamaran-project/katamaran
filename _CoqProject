@@ -148,6 +148,25 @@ case_study/RiscvPmp/CFGVer/Example/Rsa/RsaCcopyGateResult.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaSpikeNestValid.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymul.v
 case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulOuter.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulFn.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulCallees.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulValid.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaDivrem.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaAdd.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladd.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdM.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdFn.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdValid.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMuladdReject.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaTmont.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaTmontValid.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaFmont.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaFmontValid.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaModpowLink.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulSq.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaMontymulSqValid.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaLookup.v
+case_study/RiscvPmp/CFGVer/Example/Rsa/RsaSquare.v
 case_study/RiscvPmp/CFGVer/Example/Aes/InvMixColumnsResult.v
 case_study/RiscvPmp/CFGVer/Results.v
 # case_study/RiscvPmp/BinaryBlockVer/Spec.v
