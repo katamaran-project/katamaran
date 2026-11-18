@@ -135,3 +135,5 @@ Probes (untracked-by-build, `ZZ*.v`), compiled with
 from `a4d3d8d2~1`). Those four predate the tag: their untagged `arrv` arms
 (NV, Loop{1,2} new) no longer compile after Phase D′ — rerun them at
 `a0611e8a`. §7's rig `Example/Rsa/ZZArrvTagged.v` runs on the current tree.
+
+(Archived 2026-11-18, PLAN-cleanup Phase 1, and deleted from the tree: see `.claude/archive/orphaned-probes-2026-11-18.md`; also in git history.)
