@@ -4,13 +4,23 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-16).**
+> **HANDOFF (2026-11-18). STARTED.**
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
-> - Do NOT start while PLAN-rsa Phase 4 is open: another agent works in the
->   same tree on `issue/rsa-muladd`. Start from `KatamaranRel` after Phase 4
->   has landed, on a new branch `issue/cleanup`.
-> - First step: Phase 0.
+> - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
+>   shelved, `RsaPrecomp.v` deliberately NOT in `_CoqProject`) was merged
+>   into `KatamaranRel` as `028d2eaa`, local only, not pushed. Pre-merge
+>   checks: hole scan clean; Iris sentinel `RsaSpikeSubResult.vok` green
+>   (18.7 s, 7.5 GB).
+> - Branch `issue/cleanup` from `028d2eaa`, in the MAIN tree
+>   (`~/Documents/katamaran`), whose `.vo`s are current. Line numbers in
+>   this plan are of `436ac946`: find sites by name.
+> - No full closure build without asking Emiel (memory: merge gate
+>   disabled, ask before a full build). Individual files and the sentinel
+>   set are fine, -j1, with an RSS watchdog (compile-cutoff rule).
+> - Do not touch the uncommitted ZZ probes of other work (Rsa/ZZPrecomp*,
+>   ZZMontymul*, ZZArrvOfBytesAl) or `PLAN-triple-shape.md`.
+> - NEXT: Phase 0.
 > - Nothing is waiting on Emiel.
 
 ## 0. The tool: `tools/reach.py`
