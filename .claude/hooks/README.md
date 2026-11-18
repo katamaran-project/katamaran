@@ -145,14 +145,23 @@ nothing. Three tiers of intervention now exist, and only the last two work:
   "additionalContext":…}}` does (as `skill-nudge.sh` does for PreToolUse).
   `rocq-error-injector.sh` printed plain stdout until 2026-11-11, so none of its
   pointers had reached the model before then; it now emits the JSON form.
+  **Scope (2026-11-18, review 2):** reads `tool_response` as string, content-
+  block array or object (rocq-mcp returns a STRING; the object-only read had
+  made it blind to every rocq-mcp error). Bash output is scanned only for
+  compile-like commands (coqc/coqtop/make/dune/gate.sh/`.log`, never
+  `*.test.sh`): sed/cat/grep of docs had produced only false positives. The
+  `moved to background` trigger is gone (routine harness message). Test suite:
+  `rocq-error-injector.test.sh` (19 cases).
 - **inject, workflow** — `.claude/hooks/fresh-session-nudge.sh` (PostToolUse
   Bash, 2026-11-11): when `git commit` (as a command word) leaves a HEAD whose
   subject starts `WIP (LLM): PLAN-` and that is under 120 s old, it injects the
   name-only **fresh-session** skill: write the handoff (PLAN, memory, uncommitted
   files, ZZ probes, background jobs), then ask Emiel to `/clear`. It asks git
   rather than reading the output, because every commit here is `-q`. It is
-  silent in subagents. Override: `CLAUDE_FRESH_NUDGE_OFF=1`. Test suite:
-  `fresh-session-nudge.test.sh` (19 cases).
+  silent in subagents. Once per phase (2026-11-18): quiet on a HANDOFF commit,
+  and each hash nudges once per session (state in
+  `$XDG_RUNTIME_DIR/claude-fresh-nudge/<session_id>`). Override:
+  `CLAUDE_FRESH_NUDGE_OFF=1`. Test suite: `fresh-session-nudge.test.sh` (23 cases).
 
 **Consequence for authoring: a new skill needs a GATE decided at the same time
 as its content.** When `skill-creator` drafts one, finish the job by answering

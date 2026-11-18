@@ -25,12 +25,35 @@ input=$(cat)
 
 # Only look at what the tool actually produced. Keep it bounded: a 100 MB VC
 # dump must not turn into a 100 MB grep.
+#
+# SHAPE: tool_response is an OBJECT for Bash ({stdout,stderr,...}) but a STRING
+# or an ARRAY of content blocks for rocq-mcp. Until 2026-11-18 only the object
+# form was read: on a string `.stdout` is a jq error -> `|| exit 0`, so the hook
+# never fired on rocq-mcp (0 pointers from ~35 real errors, review 2).
 out=$(printf '%s' "$input" | jq -r '
-  [ (.tool_response.stdout // ""), (.tool_response.stderr // ""),
-    (.tool_response.error // ""),  (.tool_response.content // "" | tostring) ]
-  | join("\n")' 2>/dev/null) || exit 0
+  def txt: if type == "string" then .
+    elif type == "array" then map(if type == "object" then (.text // tostring) else tostring end) | join("\n")
+    elif type == "object" then
+      [ (.stdout // ""), (.stderr // ""), (.error // ""),
+        (.content // "" | if type == "string" then . else tostring end) ] | join("\n")
+    else "" end;
+  .tool_response | txt' 2>/dev/null) || exit 0
 out=${out:0:20000}
 [ -n "$out" ] || exit 0
+
+# SCOPE: for Bash, only COMPILE-LIKE commands (coqc / make / dune / gate.sh /
+# reading a .log), never a *.test.sh run. Review 2 (2026-11-18): all ~65 Bash pointers were false
+# positives from sed/cat/grep of PLAN files, memory and .v sources that merely
+# MENTION "iApply", "Wrong bullet" or "moved to background".
+tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || exit 0
+if [ "$tool" = Bash ]; then
+  cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
+  case $cmd in
+    *.test.sh*) exit 0 ;;   # hook test suites print the patterns on purpose
+    *coqc*|*coqtop*|*make*|*dune*|*gate.sh*|*.log*) ;;
+    *) exit 0 ;;
+  esac
+fi
 
 # JSON additionalContext, NOT plain stdout: a PostToolUse hook's plain stdout is
 # shown in the transcript view only and never reaches the model (verified
@@ -80,9 +103,9 @@ case $out in
 esac
 
 case $out in
-  *"still running"*|*"timed out"*|*"moved to background"*)
+  *"still running"*|*"timed out"*)
     hit="${hit:+$hit
-}Something ran far past its own history -> rocq-timeout-triage is the entry point (it triages BETWEEN causes before you wait longer or raise a timeout). Note: a tool reporting 'moved to background' is routine async behaviour, NOT a failure -- only reach for the skill if this is slower than the file's own history." ;;
+}Something ran far past its own history -> rocq-timeout-triage is the entry point (it triages BETWEEN causes before you wait longer or raise a timeout). Only reach for the skill if this is slower than the file's own history." ;;
 esac
 
 case $out in
