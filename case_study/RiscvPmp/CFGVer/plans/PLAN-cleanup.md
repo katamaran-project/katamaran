@@ -193,7 +193,10 @@ one of the STOP conditions reports to Emiel; it does not improvise.
 - Deletion follows §0's three rules.
 - Checks follow the `phase-check` skill: full proof check of the edited
   files, `-vos` for their users, the sentinel set. A restore of the full
-  closure runs ONCE per phase, at its end, `-j1`, after asking Emiel.
+  closure runs ONCE per phase, at its end, `-j1`. Emiel approved these
+  restores for every phase in advance (2026-11-18): run them without asking,
+  under an RSS watchdog; STOP only if a file fails or exceeds 1.5× its
+  baseline.
 - Docs travel with code (§4), in the same commit.
 - A phase that would change the statement surface (`Noninterference.v`,
   `Layout.v`, `Example/*Result.v` statements, `*_instrs`) STOPS and asks.
