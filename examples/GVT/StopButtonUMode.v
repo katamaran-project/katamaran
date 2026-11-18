@@ -1073,7 +1073,9 @@ Module inv := invariants.
 
   Definition femtokernel_safe_shared_pre `{sailGS Σ, iostateG IOState Σ} (addr : N) (b : Block) : iProp Σ :=
     exec_instructions_prologue (bv.of_N addr) (filter_AST b) ∗
-    interp_pmp_addr_access liveAddrs mmioAddrs femto_pmpentries User. (* Not needed for handler, but required for the rest of execution *)
+    interp_pmp_addr_access liveAddrs mmioAddrs femto_pmpentries User ∗ (* Not needed for handler, but required for the rest of execution *)
+    (* mtval: the handler blocks do not touch it, the loop needs it back. *)
+    (∃ v : Val ty_xlenbits, reg_pointsTo mtval v).
 
   Definition asn_iprop_pre `{sailGS Σ, iostateG IOState Σ} (asn : Assertion (Σ__csrs ▻▻ ["a" :: ty_xlenbits])) (csrs : CSRVals) (addr : Val ty_xlenbits) : iProp Σ :=
     asn.interpret asn (CSRVals_Valuation csrs).["a" ∷ ty_xlenbits ↦ addr].
@@ -1088,6 +1090,7 @@ Module inv := invariants.
           ArchState.pmpentries := femto_pmpentries;
           ArchState.mpp        := ArchState.mpp ms;
           ArchState.mcause     := ArchState.mcause ms;
+          ArchState.mtval      := ArchState.mtval ms;
           ArchState.mscratch   := ArchState.mscratch ms;
           ArchState.mepc       := ArchState.mepc ms;
           ArchState.mpie       := ArchState.mpie ms;
@@ -1127,7 +1130,7 @@ Module inv := invariants.
       ▷ femto_handler_cont
       -∗ WP_loop.
   Proof.
-    iIntros "((Hpro & HaccU) & Hpre & Hinstrs0 & Hinstrs1 & Hk)".
+    iIntros "((Hpro & HaccU & [%vmtval Hmtval]) & Hpre & Hinstrs0 & Hinstrs1 & Hk)".
     iPoseProof (contract_femtohandler_block2_verified (bv.of_N mmio_handler_addr_block2) csrs) as "H".
     iApply (WP_loop_semTripleBlock with "Hpro Hpre H"). iClear "H".
     iIntros (an) "(Hpost & Hepi)".
@@ -1142,6 +1145,7 @@ Module inv := invariants.
               ArchState.pmpentries := femto_pmpentries;
               ArchState.mpp        := User;
               ArchState.mcause     := vmcause csrs;
+              ArchState.mtval      := vmtval;
               ArchState.mscratch   := vmscratch csrs;
               ArchState.mepc       := an;
               ArchState.mpie       := true;
@@ -1162,7 +1166,7 @@ Module inv := invariants.
       + unfold Step_pre; cbn.
         assert (HU : User ≠ Machine) by auto. rewrite gprs_equiv.
         iPoseProof (interp_pmp_addr_access_not_machine _ _ _ HU Hmpp with "HaccU") as "Hacc".
-        now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hsscratch Hscause".
+        now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause".
       + iSplitR; last iSplitL "Hk Hinstrs0 Hinstrs1 Hinstrs2 Hst Hmem"; repeat iSplitL; iModIntro; cbn.
         * now iIntros "(? & ? & ? & [%eq _] & ?)".
         * iIntros "Htrap".
@@ -1182,7 +1186,7 @@ Module inv := invariants.
       ▷ femto_handler_cont
       -∗ WP_loop.
   Proof.
-    iIntros "((Hpro & HaccU) & Hpre & Hinstrs0 & Hinstrs2 & Hk)".
+    iIntros "((Hpro & HaccU & [%vmtval Hmtval]) & Hpre & Hinstrs0 & Hinstrs2 & Hk)".
     iPoseProof (contract_femtohandler_block1_verified (bv.of_N mmio_handler_addr_block1) csrs) as "H".
     iApply (WP_loop_semTripleBlock with "Hpro Hpre H"). iClear "H".
     iIntros (an) "(Hpost & Hepi)".
@@ -1197,6 +1201,7 @@ Module inv := invariants.
               ArchState.pmpentries := femto_pmpentries;
               ArchState.mpp        := User;
               ArchState.mcause     := vmcause csrs;
+              ArchState.mtval      := vmtval;
               ArchState.mscratch   := vmscratch csrs;
               ArchState.mepc       := vmepc csrs;
               ArchState.mpie       := true;
@@ -1217,7 +1222,7 @@ Module inv := invariants.
       + unfold Step_pre; cbn.
         assert (HU : User ≠ Machine) by auto. rewrite gprs_equiv.
         iPoseProof (interp_pmp_addr_access_not_machine _ _ _ HU Hmpp with "HaccU") as "Hacc".
-        now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hsscratch Hscause".
+        now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause".
       + iSplitR; last iSplitL "Hk Hinstrs0 Hinstrs1 Hinstrs2 Hst Hmem"; repeat iSplitL; iModIntro; cbn.
         * now iIntros "(? & ? & ? & [%eq _] & ?)".
         * iIntros "Htrap".
@@ -1237,7 +1242,7 @@ Module inv := invariants.
       ▷ femto_handler_cont
       -∗ WP_loop.
   Proof.
-    iIntros "((Hpro & HaccU) & Hpre & Hinstrs1 & Hinstrs2 & Hk)".
+    iIntros "((Hpro & HaccU & [%vmtval Hmtval]) & Hpre & Hinstrs1 & Hinstrs2 & Hk)".
     iPoseProof (contract_femtohandler_block0_verified (bv.of_N mmio_handler_addr_block0) csrs) as "H".
     iApply (WP_loop_semTripleBlock with "Hpro Hpre H"). iClear "H".
     iIntros (an) "(Hpost & Hepi)".
@@ -1251,7 +1256,7 @@ Module inv := invariants.
       iApply (femtokernel_handler_safe_block2 csrs Hmpp).
       unfold femtokernel_safe_shared_pre, exec_instructions_prologue, asn_iprop_pre.
       cbn - [interp_ptstomem interp_pmp_entries].
-      iFrame "Hk Hinstrs0 Hinstrs1 Hinstrs2 HaccU Hpc Hnpc
+      iFrame "Hk Hinstrs0 Hinstrs1 Hinstrs2 HaccU Hmtval Hpc Hnpc
               Hcurpriv Hmtvec Hmcause Hmscratch Hmip Hmie Hmepc Hsepc Hscause Hsscratch Hstvec
               Hmideleg Hmedeleg Hgprs Hpmp Hinv Hmstatus".
       iSplitL "". auto. 
@@ -1261,7 +1266,7 @@ Module inv := invariants.
       iApply (femtokernel_handler_safe_block1 csrs Hmpp).
       unfold femtokernel_safe_shared_pre, exec_instructions_prologue, asn_iprop_pre.
       cbn - [interp_ptstomem interp_pmp_entries].
-      iFrame "Hk Hinstrs0 Hinstrs1 Hinstrs2 HaccU Hpc Hnpc
+      iFrame "Hk Hinstrs0 Hinstrs1 Hinstrs2 HaccU Hmtval Hpc Hnpc
               Hcurpriv Hmtvec Hmcause Hmscratch Hmip Hmie Hmepc Hsepc Hscause Hsscratch Hstvec
               Hmideleg Hmedeleg Hgprs Hpmp Hinv Hmstatus".
       iSplitL "". auto.
@@ -1285,7 +1290,7 @@ Module inv := invariants.
                            & [%vstvec Hstvec]
                            & [%vspp [%vmpie [%vspie [%vsie [%vmpp (Hmstatus & [%Hmpp _])]]]]]
                            & [%vmepc Hmepc] & [%vsepc Hsepc] & Hmideleg & Hmedeleg
-                           & [%vmscratch Hmscratch] & [%vmcause Hmcause] & [%vsscratch Hsscratch] & [%vscause Hscause])".
+                           & [%vmscratch Hmscratch] & [%vmcause Hmcause] & [%vmtval Hmtval] & [%vsscratch Hsscratch] & [%vscause Hscause])".
     iDestruct "Hdata" as "(%s & %sv & Hst & Hmem & %Hsv)".
     iDestruct "Hhandler" as "(Hinstrs0 & Hinstrs1 & Hinstrs2)".
     iApply (femtokernel_handler_safe_block0
@@ -1310,7 +1315,7 @@ Module inv := invariants.
     unfold femtokernel_safe_shared_pre, exec_instructions_prologue, asn_iprop_pre.
     cbn - [interp_ptstomem interp_pmp_entries].
     rewrite <- gprs_equiv.
-    iFrame "Hinstrs0 Hinstrs1 Hinstrs2 HaccU Hpc Hnpc Hcurpriv Hmtvec Hmcause Hmscratch Hmip Hmie
+    iFrame "Hinstrs0 Hinstrs1 Hinstrs2 HaccU Hmtval Hpc Hnpc Hcurpriv Hmtvec Hmcause Hmscratch Hmip Hmie
             Hmepc Hsepc Hscause Hsscratch Hstvec Hmideleg Hmedeleg Hgprs Hpmp Hinv Hmstatus Hmem Hst".
     repeat iSplit; iPureIntro; try done; by vm_compute.
   Qed.
@@ -1318,7 +1323,7 @@ Module inv := invariants.
   Lemma femtokernel_manualStep2 `{sailGS Σ, iostateG IOState Σ} :
     ⊢ (∃ mpp mpie mie, mstatus ↦ᵣ {| MPP := mpp; SPP := User; MPIE := mpie; SPIE := false; MIE := mie; SIE := false |}) ∗
       mtvec ↦ᵣ bv.of_N mmio_handler_addr_block0 ∗
-      (∃ v, mcause ↦ᵣ v) ∗ (∃ v, mip ↦ᵣ v) ∗ (∃ v, mie ↦ᵣ v) ∗
+      (∃ v, mcause ↦ᵣ v) ∗ (∃ v, mtval ↦ᵣ v) ∗ (∃ v, mip ↦ᵣ v) ∗ (∃ v, mie ↦ᵣ v) ∗
       (∃ v, mscratch ↦ᵣ v) ∗ (∃ v, mepc ↦ᵣ v) ∗
       (∃ v, scause ↦ᵣ v) ∗ (∃ v, sscratch ↦ᵣ v) ∗ (∃ v, sepc ↦ᵣ v) ∗ (∃ v, stvec ↦ᵣ v) ∗
       mideleg ↦ᵣ Minterrupts_zero ∗ medeleg ↦ᵣ Medeleg_zero ∗
@@ -1331,13 +1336,14 @@ Module inv := invariants.
       femto_handler_data ∗
       ptstoSthL advAddrs
       ={⊤}=∗
-      ∃ mpp mcause mscratch mepc scause sscratch sepc stvec mpie mie,
+      ∃ mpp mcause mtval mscratch mepc scause sscratch sepc stvec mpie mie,
         LoopVerification.loop_pre
           (femto_archstate User
              {| ArchState.mtvec      := bv.of_N mmio_handler_addr_block0;
                 ArchState.pmpentries := femto_pmpentries;
                 ArchState.mpp        := mpp;
                 ArchState.mcause     := mcause;
+                ArchState.mtval      := mtval;
                 ArchState.mscratch   := mscratch;
                 ArchState.mepc       := mepc;
                 ArchState.mpie       := mpie;
@@ -1353,13 +1359,13 @@ Module inv := invariants.
                 ArchState.sie      := false |}
              (bv.of_N adv_addr)).
   Proof.
-    iIntros "((%mpp & %mpie & %mie & Hmst) & Hmtvec & [%vmcause Hmcause] & Hmip & Hmie & [%vmscratch Hmscratch] & [%vmepc Hmepc] & [%vscause Hscause] & [%vsscratch Hsscratch] & [%vsepc Hsepc] & [%vstvec Hstvec] & Hmideleg & Hmedeleg & Hcurpriv & Hgprs & Hpmpcfg & #Hinv & Hpc & Hnpc & Hhandler & Hdata & Hmemadv)".
-    iExists mpp, vmcause, vmscratch, vmepc, vscause, vsscratch, vsepc, vstvec, mpie, mie.
+    iIntros "((%mpp & %mpie & %mie & Hmst) & Hmtvec & [%vmcause Hmcause] & [%vmtval Hmtval] & Hmip & Hmie & [%vmscratch Hmscratch] & [%vmepc Hmepc] & [%vscause Hscause] & [%vsscratch Hsscratch] & [%vsepc Hsepc] & [%vstvec Hstvec] & Hmideleg & Hmedeleg & Hcurpriv & Hgprs & Hpmpcfg & #Hinv & Hpc & Hnpc & Hhandler & Hdata & Hmemadv)".
+    iExists mpp, vmcause, vmtval, vmscratch, vmepc, vscause, vsscratch, vsepc, vstvec, mpie, mie.
     iModIntro. unfold LoopVerification.loop_pre.
     iSplitR "Hhandler Hdata".
     - unfold LoopVerification.Step_pre. cbn - [ptstoSthL interp_ptstomem].
       (* rewrite gprs_equiv if Step_pre still uses the other gprs form, as in the old proof *)
-      iFrame "Hgprs Hpmpcfg Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmst Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hsscratch Hscause".
+      iFrame "Hgprs Hpmpcfg Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmst Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause".
       iSplitR; first auto.
       by iApply memAdv_pmpPolicy.
     - iSplitR.
@@ -1402,10 +1408,11 @@ Module inv := invariants.
       ptsto_instrs_handler ∗
       femto_handler_data ∗
       interp_mmio_trace_state_inv ∗
-      ptstoSthL advAddrs -∗
+      ptstoSthL advAddrs ∗
+      (∃ v, mtval ↦ᵣ v) -∗
       WP_loop.
   Proof.
-    iIntros "(Hpro & Hpre & Hhandler & Hdata & #Hinv & Hadv)".
+    iIntros "(Hpro & Hpre & Hhandler & Hdata & #Hinv & Hadv & Hmtval)".
     iPoseProof (contract_femtoinit_verified (bv.of_N init_addr)) as "H".
     iApply (WP_loop_semTripleBlock with "Hpro Hpre H"). iClear "H".
     iIntros (an) "(Hpost & Hepi)".
@@ -1419,9 +1426,9 @@ Module inv := invariants.
     { iExists User, true, true. iExact "Hmstatus". }
     iApply (fupd_semWP ⊤). 
     iMod (femtokernel_manualStep2 with
-           "[$Hmstatus $Hmtvec $Hmcause $Hmip $Hmie $Hmscratch $Hmepc $Hscause $Hsscratch $Hsepc $Hstvec
+           "[$Hmstatus $Hmtvec $Hmcause $Hmtval $Hmip $Hmie $Hmscratch $Hmepc $Hscause $Hsscratch $Hsepc $Hstvec
              $Hmideleg $Hmedeleg $Hcurpriv Hgprs $Hpmpentries $Hinv $Hpc $Hnpc $Hhandler $Hdata $Hadv]")
-      as "(%mpp & %mcause & %mscratch & %mepc & %scause & %sscratch & %sepc & %stvec & %mpie & %mie & Hlooppre)".
+      as "(%mpp & %mcause & %mtval & %mscratch & %mepc & %scause & %sscratch & %sepc & %stvec & %mpie & %mie & Hlooppre)".
     { by rewrite gprs_equiv. }
     iModIntro.
     iPoseProof (LoopVerification.valid_semTriple_loop with "Hlooppre") as "Hk".
@@ -1708,7 +1715,7 @@ Module inv := invariants.
     refine (adequacy_gen (Q := fun _ _ _ _ => True%I) _ steps _). (* inv trace satisfies protocol state *)
     iIntros (Σ' sG mpG).
     cbn.
-    iIntros "(Hmem & Hpc & Hnpc & Hmstatus & Hmie & Hmip & Hmideleg & Hmedeleg & Hmtvec & Hmscratch & Hmepc & Hmcause & Hstvec & Hsscratch & Hsepc & Hscause & Hcurpriv & H')".
+    iIntros "(Hmem & Hpc & Hnpc & Hmstatus & Hmie & Hmip & Hmideleg & Hmedeleg & Hmtvec & Hmscratch & Hmepc & Hmcause & Hmtval & Hstvec & Hsscratch & Hsepc & Hscause & Hcurpriv & H')".
     rewrite γcurpriv γpmp0cfg γpmpaddr0 γpmp1cfg γpmpaddr1 γpmp2cfg γpmpaddr2 γpmp3cfg γpmpaddr3 γpmp4cfg γpmpaddr4 γpmp5cfg γpmpaddr5 γpmp6cfg γpmpaddr6 γpmp7cfg γpmpaddr7 γpmp8cfg γpmpaddr8 γpmp9cfg γpmpaddr9 γpmp10cfg γpmpaddr10 γpmp11cfg γpmpaddr11 γpmp12cfg γpmpaddr12 γpmp13cfg γpmpaddr13 γpmp14cfg γpmpaddr14 γpmp15cfg γpmpaddr15 γpc γmstatus γmideleg γmedeleg.
     iMod (femtokernel_splitMemory with "Hmem") as "(%rG & Hinit & Hhandler0 & Hhandler1 & Hhandler2 & #Hinv & Hdata & Hstate & Hadv)"; try eassumption.
     iModIntro.
@@ -1735,7 +1742,7 @@ Module inv := invariants.
         eauto.
       }
       unfold ptsto_instrs_handler.
-      iFrame "Hhandler0 Hhandler1 Hhandler2 Hdata Hstate Hadv Hinv".
+      iFrame "Hhandler0 Hhandler1 Hhandler2 Hdata Hstate Hadv Hinv Hmtval".
       iPureIntro. destruct σ; auto.
    -
      iIntros "Hmem". (* INV only *)

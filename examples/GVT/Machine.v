@@ -2584,6 +2584,9 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     | MScratch  => p = exp_val ty_privilege Machine
     | MEpc      => p = exp_val ty_privilege Machine
     | MCause    => p = exp_val ty_privilege Machine
+    | MTval     => p = exp_val ty_privilege Machine
+    | MHartid   => p = exp_val ty_privilege Machine
+    | MCounteren => p = exp_val ty_privilege Machine
     | Mideleg   => p = exp_val ty_privilege Machine
     | Medeleg   => p = exp_val ty_privilege Machine
     | MPMP0CFG  => p = exp_val ty_privilege Machine
@@ -2631,6 +2634,9 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     | MScratch  => exp_val ty_privilege Machine
     | MEpc      => exp_val ty_privilege Machine
     | MCause    => exp_val ty_privilege Machine
+    | MTval     => exp_val ty_privilege Machine
+    | MHartid   => exp_val ty_privilege Machine
+    | MCounteren => exp_val ty_privilege Machine
     | Mideleg   => exp_val ty_privilege Machine
     | Medeleg   => exp_val ty_privilege Machine
     | MPMP0CFG  => exp_val ty_privilege Machine
@@ -2685,6 +2691,9 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     | MScratch  => stm_read_register mscratch
     | MEpc      => stm_read_register mepc
     | MCause    => stm_read_register mcause
+    | MTval     => stm_read_register mtval
+    | MHartid   => stm_val ty_xlenbits Bitvector.bv.zero
+    | MCounteren => stm_val ty_xlenbits Bitvector.bv.zero
     | Mideleg   => let: value := stm_read_register mideleg in
                    call Minterrupts_to_bits value
     | Medeleg   => let: value := stm_read_register medeleg in
@@ -2821,6 +2830,13 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
               stm_val ty.unit tt
     | MCause => stm_write_register mcause value ;;
                 stm_val ty.unit tt
+    | MTval => stm_write_register mtval value ;;
+               stm_val ty.unit tt
+    (* MHartid is read-only: the hardware raises an illegal-instruction
+       exception on a write, the model ignores it. Only M-mode can reach
+       this, and the kernel never writes it. *)
+    | MHartid => stm_val ty.unit tt
+    | MCounteren => stm_val ty.unit tt
     | Mideleg => let: tmp := call Minterrupts_from_bits value in
                  stm_write_register mideleg tmp ;;
                  stm_val ty.unit tt

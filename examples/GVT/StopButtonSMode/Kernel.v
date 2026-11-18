@@ -197,8 +197,10 @@ Module inv := invariants.
     Local Abbreviation CSRS csr rs := (CSR csr rs zero false CSRRS).
     Local Abbreviation CSRC csr rs := (CSR csr rs zero false CSRRC).
     Local Abbreviation RET         := (RISCV_JALR bv.zero ra zero).
-    (* Placeholder for instructions the model does not support yet ([MODEL]):
-       keeps the layout identical to the binary. *)
+    (* Placeholder for instructions the model does not have: keeps the layout
+       identical to the binary. Marked [MODEL] where the model is missing
+       behaviour (only csrw stval now); fence and wfi are genuine no-ops
+       for this model. *)
     Local Abbreviation NOP         := (ITYPE bv.zero zero zero RISCV_ADDI).
 
     (* ASTs with a very limited form of labels, that allow us to refer to the address of the current instruction *)
@@ -312,7 +314,7 @@ Module inv := invariants.
         ; STORE [bv 0x014] zero t0 HALF                           (* avail.ring[0] *)
         ; LI t2 bv.one
         ; STORE [bv 0x012] t2 t0 HALF                             (* avail.idx *)
-        ; NOP                                                     (* [MODEL] fence iorw, iorw *)
+        ; NOP                                                     (* fence iorw, iorw: a no-op in the model (one hart, sequentially consistent) *)
 
         (* rx_used_seen <- used.idx *)
         ; Λ x, UTYPE (pcrel_hi virtq_mem x) t0 RISCV_AUIPC        (* la t0, virtq_mem *)
@@ -406,7 +408,7 @@ Module inv := invariants.
         ; LOAD [bv 0x012] t0 t5 true HALF                         (* t5 <- avail.idx *)
         ; ITYPE bv.one t5 t5 RISCV_ADDI
         ; STORE [bv 0x012] t5 t0 HALF                             (* avail.idx++ *)
-        ; NOP                                                     (* [MODEL] fence iorw, iorw *)
+        ; NOP                                                     (* fence iorw, iorw: a no-op in the model (one hart, sequentially consistent) *)
         ; UTYPE (hi20 (virtio 0x050)) t0 RISCV_LUI
         ; ITYPE (lo12 (virtio 0x050)) t0 t0 RISCV_ADDI            (* VIRTIO_QUEUE_NOTIFY *)
         ; STORE bv.zero zero t0 WORD
@@ -484,7 +486,7 @@ Module inv := invariants.
         ; ITYPE (lo12 iostate) t0 t0 RISCV_ADDI
         ; STORE bv.zero zero t0 WORD                              (* iostate <- 0 (SGo) *)
 
-        ; LI a0 bv.zero                                           (* [MODEL] csrr a0, mhartid: single hart, id 0 *)
+        ; CSRR a0 MHartid                                         (* csrr a0, mhartid *)
 
         ; Λ x, UTYPE (pcrel_hi kernel_stack_top x) sp RISCV_AUIPC (* la sp, __kernel_stack_top *)
         ; Λ x, ITYPE (pcrel_lo kernel_stack_top (x - 4)) sp sp RISCV_ADDI
@@ -579,7 +581,7 @@ Module inv := invariants.
         ; LI t0 [bv 0x222]                                        (* SSIP | STIP | SEIP *)
         ; CSRW Mideleg t0
         ; LI t0 [bv 0x007]
-        ; NOP                                                     (* [MODEL] csrw mcounteren, t0 (CY | TM | IR) *)
+        ; CSRW MCounteren t0                                      (* csrw mcounteren, t0 (CY | TM | IR) *)
 
         (* mstatus.MPP <- S *)
         ; UTYPE [bv 0x00002] t0 RISCV_LUI
@@ -633,12 +635,14 @@ Module inv := invariants.
       resolve_ASM (femtokernel_handler_asm_block1 sbi_ecall_start) start.
 
     (* 0x37c .. 0x388 : fault on the guarded LED word? *)
-    (* TODO [MODEL]: the binary reads mtval into t2 here. Without it, t2 still
-       holds 9 (handler_block1), so the branch to update_mmio is never taken in
-       the model. Needs an mtval CSR that the trap handler sets on faults. *)
+    (* TODO [MODEL]: mtval is readable, but the trap path does not set it yet
+       (Machine.v, TODO: mtval = tval(info)), so in the model it keeps its
+       reset value and update_mmio is reached only if that happens to be
+       KERNEL_RAM_LED_SIM. The handler specs keep mtval existential, so they
+       stay valid once the trap path sets it. *)
     Example femtokernel_handler_asm_block2 (led_sim update_mmio_start : N) : list ASM :=
       [
-          NOP                                                     (* [MODEL] csrr t2, mtval *)
+          CSRR t2 MTval                                           (* csrr t2, mtval *)
         ; UTYPE (hi20 led_sim) t3 RISCV_LUI                       (* li t3, KERNEL_RAM_LED_SIM *)
         ; ITYPE (lo12 led_sim) t3 t3 RISCV_ADDI
         ; Λ x, BTYPE (rel update_mmio_start x) t3 t2 RISCV_BEQ
@@ -715,8 +719,8 @@ Module inv := invariants.
         ; CSRW SEpc t0
         ; CSRR t0 MCause
         ; CSRW SCause t0
-        ; NOP                                                     (* [MODEL] csrr t0, mtval *)
-        ; NOP                                                     (* [MODEL] csrw stval, t0 *)
+        ; CSRR t0 MTval                                           (* csrr t0, mtval *)
+        ; NOP                                                     (* [MODEL] csrw stval, t0: stval is not modelled *)
         ; CSRR t0 MStatus
         ; UTYPE [bv 0xffffe] t1 RISCV_LUI
         ; ITYPE [bv 0x7ff] t1 t1 RISCV_ADDI                       (* ~MPP = 0xffffe7ff *)
@@ -813,7 +817,7 @@ Module inv := invariants.
     (* __sbi_srst_loop, 0x47c .. 0x480 : halt *)
     Example femtokernel_sbi_srst_loop_asm (sbi_srst_loop_start : N) : list ASM :=
       [
-          NOP                                                     (* [MODEL] wfi *)
+          NOP                                                     (* wfi: implementing it as a NOP is legal *)
         ; Λ x, RISCV_JAL (rel sbi_srst_loop_start x) zero
       ].
     Example femtokernel_sbi_srst_loop' (start : N) : list AnnotInstr :=
@@ -911,7 +915,7 @@ Module inv := invariants.
     (* __unhandled, 0x52c .. 0x530 : halt *)
     Example femtokernel_unhandled_asm (unhandled_start : N) : list ASM :=
       [
-          NOP                                                     (* [MODEL] wfi *)
+          NOP                                                     (* wfi: implementing it as a NOP is legal *)
         ; Λ x, RISCV_JAL (rel unhandled_start x) zero
       ].
     Example femtokernel_unhandled' (start : N) : list AnnotInstr :=

@@ -333,6 +333,9 @@ Inductive CSRIdx : Set :=
 | MScratch
 | MEpc
 | MCause
+| MTval
+| MHartid    (* read-only: single hart, id 0 *)
+| MCounteren (* WARL, all bits hardwired to zero: the model has no counters *)
 | Mip
 | Mideleg (* Delegation to S-mode for interrupts *)
 | Medeleg (* Delegation to S-mode for exceptions *)
@@ -810,7 +813,7 @@ Section Finite.
     {| enum := [User;Supervisor;Machine] |}.
 
   #[export,program] Instance CSRIdx_finite : Finite CSRIdx :=
-    {| enum := [MStatus;Mie;MTvec;MScratch;MEpc;MCause;MPMP0CFG;MPMP1CFG;MPMP2CFG;MPMP3CFG;MPMPADDR0;MPMPADDR1;MPMPADDR2;MPMPADDR3;MPMPADDR4;MPMPADDR5;MPMPADDR6;MPMPADDR7;MPMPADDR8;MPMPADDR9;MPMPADDR10;MPMPADDR11;MPMPADDR12;MPMPADDR13;MPMPADDR14;MPMPADDR15;Mip;Medeleg;Mideleg;SStatus;STvec;SScratch;SEpc;SCause;Sip;Sie] |}.
+    {| enum := [MStatus;Mie;MTvec;MScratch;MEpc;MCause;MTval;MHartid;MCounteren;MPMP0CFG;MPMP1CFG;MPMP2CFG;MPMP3CFG;MPMPADDR0;MPMPADDR1;MPMPADDR2;MPMPADDR3;MPMPADDR4;MPMPADDR5;MPMPADDR6;MPMPADDR7;MPMPADDR8;MPMPADDR9;MPMPADDR10;MPMPADDR11;MPMPADDR12;MPMPADDR13;MPMPADDR14;MPMPADDR15;Mip;Medeleg;Mideleg;SStatus;STvec;SScratch;SEpc;SCause;Sip;Sie] |}.
 
   #[export,program] Instance EventTy_finite : Finite EventTy :=
     {| enum := [IOWrite; IORead; IOShutdown] |}.
@@ -953,6 +956,7 @@ Module Export RiscvPmpBase <: Base.
   Definition ty_retired                        := (ty.enum retired).
   Definition ty_word_width                     := (ty.enum wordwidth).
   Definition ty_mcause                         := (ty_xlenbits).
+  Definition ty_mtval                          := (ty_xlenbits).
   Definition ty_scause                         := (ty_xlenbits).
   Definition ty_exc_code                       := (ty.bvec 8).
   Definition ty_ast                            := (ty.union ast).
@@ -1384,6 +1388,7 @@ Module Export RiscvPmpBase <: Base.
     | medeleg       : Reg ty_Medeleg
     | mtvec         : Reg ty_xlenbits
     | mcause        : Reg ty_mcause
+    | mtval         : Reg ty_mtval
     | mepc          : Reg ty_xlenbits
     | mscratch      : Reg ty_xlenbits
     | stvec         : Reg ty_xlenbits
@@ -1577,6 +1582,7 @@ Module Export RiscvPmpBase <: Base.
         | mscratch      , mscratch      => left eq_refl
         | mepc          , mepc          => left eq_refl
         | mcause        , mcause        => left eq_refl
+        | mtval         , mtval         => left eq_refl
         | stvec         , stvec         => left eq_refl
         | sscratch      , sscratch      => left eq_refl
         | sepc          , sepc          => left eq_refl
@@ -1673,6 +1679,7 @@ Module Export RiscvPmpBase <: Base.
           existT _ mscratch;
           existT _ mepc;
           existT _ mcause;
+          existT _ mtval;
           existT _ stvec;
           existT _ sscratch;
           existT _ sepc;
@@ -1750,6 +1757,7 @@ Module Export RiscvPmpBase <: Base.
           nextpc;
           mtvec;
           mcause;
+          mtval;
           mscratch;
           mepc;
           stvec;

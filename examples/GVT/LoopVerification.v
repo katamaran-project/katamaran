@@ -87,6 +87,7 @@ Module ArchState.
       ; pmpentries : list (Pmpcfg_ent * Xlenbits)
       ; mpp        : Privilege
       ; mcause     : Xlenbits
+      ; mtval      : Xlenbits
       ; mscratch   : Xlenbits
       ; mepc       : Xlenbits
       ; mpie       : bool
@@ -122,6 +123,7 @@ Module ArchState.
     .["pmpentries"∷ty.list (ty.prod (ty.record rpmpcfg_ent) (ty.bvec 32)) ↦ pmpentries ms]
     .["mpp"∷ty.enum privilege ↦ mpp ms].["spp"∷ty.enum privilege ↦ spp ss]
     .["pc"∷ty.bvec 32 ↦ pc archstate].["mcause"∷ty.bvec 32 ↦ mcause ms]
+    .["mtval"∷ty.bvec 32 ↦ mtval ms]
     .["mscratch"∷ty.bvec 32 ↦ mscratch ms].["mepc"∷ty.bvec 32 ↦ mepc ms]
     .["scause"∷ty.bvec 32 ↦ scause ss].["sscratch"∷ty.bvec 32 ↦ sscratch ss]
     .["sepc"∷ty.bvec 32 ↦ sepc ss].["mpie"∷ty.bool ↦ mpie ms]
@@ -369,7 +371,7 @@ Section Loop.
     iIntros ([v|e] δ); last (iIntros "_"; by rewrite semWP_fail);
       iIntros "[HRes | [HRes | [HRes | [HRes | HRes]]]]";
       iApply (semWP_call_inline loop _).
-    - iDestruct "HRes" as "(Hacc & Hgprs & Hpmp & Hmie & Hmip & (%i' & Hpc & Hnpc) & Hmtvec & Hmepc & Hmideleg & Hmedeleg & Hmscratch & Hmcause & [HRes | HRes])".
+    - iDestruct "HRes" as "(Hacc & Hgprs & Hpmp & Hmie & Hmip & (%i' & Hpc & Hnpc) & Hmtvec & Hmepc & Hmideleg & Hmedeleg & Hmscratch & Hmcause & Hmtval & [HRes | HRes])".
       + (* Normal execution in M-mode (only pc changed) *)
         iDestruct "HRes" as "([%Hm _] & Hcp & Hstvec & Hmstatus & Hsepc & Hsscratch & Hscause)".
         cbn in Hm.
@@ -378,7 +380,7 @@ Section Loop.
         iSplitR "HM_CSRMod HM_Trap HMRET HSRET".
         { unfold Step_pre; cbn.
           rewrite ?Hm.
-          now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcp Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hsscratch Hscause". }
+          now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcp Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause". }
         rewrite !transition_update_pc.
         iFrame "HM_CSRMod HM_Trap HMRET HSRET".
       + (* S/U-mode: still in S/U-mode, the privilege and S-mode state may have changed *)
@@ -389,7 +391,7 @@ Section Loop.
         iApply ("H" $! (ArchState.mkArchState m' ms (ArchState.mkSState stvec' spp' scause' sscratch' sepc' spie' sie') i')).
         iSplitR "HM_CSRMod HM_Trap HMRET HSRET".
         { unfold Step_pre; cbn.
-          now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcp Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hsscratch Hscause". }
+          now iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcp Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause". }
         iSplitL "HM_CSRMod".
         { iIntros "!> H'". iDestruct (M_CSRMod_machine with "H'") as %Heq.
           cbn in Heq. contradiction. }

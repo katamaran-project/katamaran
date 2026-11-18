@@ -99,7 +99,7 @@ Module Import RiscvPmpSpecification.
            @post pmp_entries(ents) ∗ (mode(m) ∗ pc(i)) ∨ (mode(M) ∗ pc(h) ...)
            τ f(Δ...)*)
         Definition instr_exec_contract {τ Δ} : SepContract Δ τ :=
-          let Σ := ["m" :: ty_privilege; "mtvec" :: ty_xlenbits; "stvec" :: ty_xlenbits; "pc" :: ty_xlenbits; "pmpentries" :: ty.list ty_pmpentry; "mpp" :: ty_privilege; "spp" :: ty_privilege; "mepc" :: ty_xlenbits; "sepc" :: ty_xlenbits; "npc" :: ty_xlenbits; "mpie" :: ty.bool; "spie" :: ty.bool; "mie" :: ty.bool; "sie" :: ty.bool; "sscratch" :: ty_xlenbits; "mscratch" :: ty_xlenbits; "mcause" :: ty_xlenbits; "scause" :: ty_xlenbits; "vmip" :: ty_Minterrupts; "vmie" :: ty_Minterrupts; "mideleg" :: ty_Minterrupts; "medeleg" :: ty_Medeleg] in
+          let Σ := ["m" :: ty_privilege; "mtvec" :: ty_xlenbits; "stvec" :: ty_xlenbits; "pc" :: ty_xlenbits; "pmpentries" :: ty.list ty_pmpentry; "mpp" :: ty_privilege; "spp" :: ty_privilege; "mepc" :: ty_xlenbits; "sepc" :: ty_xlenbits; "npc" :: ty_xlenbits; "mpie" :: ty.bool; "spie" :: ty.bool; "mie" :: ty.bool; "sie" :: ty.bool; "sscratch" :: ty_xlenbits; "mscratch" :: ty_xlenbits; "mcause" :: ty_xlenbits; "mtval" :: ty_xlenbits; "scause" :: ty_xlenbits; "vmip" :: ty_Minterrupts; "vmie" :: ty_Minterrupts; "mideleg" :: ty_Minterrupts; "medeleg" :: ty_Medeleg] in
           {| sep_contract_logic_variables := sep_contract_logvars Δ Σ;
              sep_contract_localstore      := create_localstore Δ Σ;
              sep_contract_precondition    :=
@@ -118,6 +118,7 @@ Module Import RiscvPmpSpecification.
                            mideleg       ↦ term_var "mideleg" ∗
                            medeleg       ↦ term_var "medeleg" ∗
                            mcause        ↦ term_var "mcause" ∗
+                           mtval         ↦ term_var "mtval" ∗
                            scause        ↦ term_var "scause" ∗
                            mip ↦ term_var "vmip" ∗
                            mie ↦ term_var "vmie" ∗
@@ -141,6 +142,7 @@ Module Import RiscvPmpSpecification.
                        medeleg       ↦ term_var "medeleg" ∗
                        mscratch      ↦ term_var "mscratch" ∗
                        mcause        ↦ term_var "mcause" ∗
+                       mtval         ↦ term_var "mtval" ∗
                   (  (* Executing normally in M-mode. Nothing changes, no transitions, those are handled by the other disjuncts, so we rule them out here. *)
                                  term_var "m" = term_val ty_privilege Machine ∗
                                  cur_privilege ↦ term_val ty_privilege Machine ∗
@@ -177,6 +179,7 @@ Module Import RiscvPmpSpecification.
                   ∃ "new_medeleg", medeleg ↦ term_var "new_medeleg" ∗
                   ∃ "new_mscratch", mscratch ↦ term_var "new_mscratch" ∗
                   ∃ "new_mcause", mcause ↦ term_var "new_mcause" ∗
+                  ∃ "new_mtval", mtval  ↦ term_var "new_mtval" ∗
                   ∃ "new_sscratch", sscratch ↦ term_var "new_sscratch" ∗
                   ∃ "new_scause", scause ↦ term_var "new_scause"
                 ∨
@@ -203,6 +206,7 @@ Module Import RiscvPmpSpecification.
                   medeleg ↦ term_var "medeleg" ∗
                   ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
+                  ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "new_sscratch", sscratch ↦ term_var "new_sscratch" ∗
                   ∃ "scause", scause ↦ term_var "scause"
                 ∨
@@ -221,6 +225,7 @@ Module Import RiscvPmpSpecification.
                   medeleg       ↦ term_var "medeleg" ∗
                   ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
+                  ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "sscratch", sscratch ↦ term_var "sscratch" ∗
                   ∃ "scause", scause ↦ term_var "scause"
                 ∨
@@ -239,6 +244,7 @@ Module Import RiscvPmpSpecification.
                   medeleg       ↦ term_var "medeleg" ∗
                   ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
+                  ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "sscratch", sscratch ↦ term_var "sscratch" ∗
                   ∃ "scause", scause ↦ term_var "scause")
           |}.
@@ -340,6 +346,9 @@ Module Import RiscvPmpSpecification.
             | MScratch  => x_reg mscratch
             | MEpc      => x_reg mepc
             | MCause    => x_reg mcause
+            | MTval     => x_reg mtval
+            | MHartid   => d_mstatus ∗ d_x ∗ d_i ∗ d_j ∗ d_d ∗ d_es
+            | MCounteren => d_mstatus ∗ d_x ∗ d_i ∗ d_j ∗ d_d ∗ d_es
             | STvec     => x_reg stvec
             | SScratch  => x_reg sscratch
             | SEpc      => x_reg sepc
@@ -404,6 +413,9 @@ Module Import RiscvPmpSpecification.
             | MScratch  => ∃ "v", mscratch ↦ term_var "v" ∗ all_defaults
             | MEpc      => ∃ "v", mepc ↦ term_var "v" ∗ all_defaults
             | MCause    => ∃ "v", mcause ↦ term_var "v" ∗ all_defaults
+            | MTval     => ∃ "v", mtval ↦ term_var "v" ∗ all_defaults
+            | MHartid   => all_defaults
+            | MCounteren => all_defaults
             | Mideleg   => ∃ "v", mideleg ↦ term_var "v" ∗ all_defaults
             | Medeleg   => ∃ "v", medeleg ↦ term_var "v" ∗ all_defaults
             | MPMP0CFG  => own_pmp_entries ∗ all_defaults
@@ -469,6 +481,9 @@ Module Import RiscvPmpSpecification.
                             | MScratch  => term_eq (term_var p) (term_val ty_privilege Machine)
                             | MEpc      => term_eq (term_var p) (term_val ty_privilege Machine)
                             | MCause    => term_eq (term_var p) (term_val ty_privilege Machine)
+                            | MTval     => term_eq (term_var p) (term_val ty_privilege Machine)
+                            | MHartid   => term_eq (term_var p) (term_val ty_privilege Machine)
+                            | MCounteren => term_eq (term_var p) (term_val ty_privilege Machine)
                             | Mideleg   => term_eq (term_var p) (term_val ty_privilege Machine)
                             | Medeleg   => term_eq (term_var p) (term_val ty_privilege Machine)
                             | MPMP0CFG  => term_eq (term_var p) (term_val ty_privilege Machine)
@@ -846,7 +861,7 @@ Module Import RiscvPmpSpecification.
              ∗ asn_gprs }}.
 
         Definition sep_contract_step {τ Δ} : SepContract Δ τ :=
-          let Σ := ["m" :: ty_privilege; "mtvec" :: ty_xlenbits; "stvec" :: ty_xlenbits; "pmpentries" :: ty.list ty_pmpentry; "mpp" :: ty_privilege; "spp" :: ty_privilege; "pc" :: ty_xlenbits; "mcause" :: ty_xlenbits; "mscratch" :: ty_xlenbits; "mepc" :: ty_xlenbits; "scause" :: ty_xlenbits; "sscratch" :: ty_xlenbits; "sepc" :: ty_xlenbits; "mpie" :: ty.bool; "spie" :: ty.bool; "mie" :: ty.bool; "sie" :: ty.bool; "mideleg" :: ty_Minterrupts; "medeleg" :: ty_Medeleg] in
+          let Σ := ["m" :: ty_privilege; "mtvec" :: ty_xlenbits; "stvec" :: ty_xlenbits; "pmpentries" :: ty.list ty_pmpentry; "mpp" :: ty_privilege; "spp" :: ty_privilege; "pc" :: ty_xlenbits; "mcause" :: ty_xlenbits; "mtval" :: ty_xlenbits; "mscratch" :: ty_xlenbits; "mepc" :: ty_xlenbits; "scause" :: ty_xlenbits; "sscratch" :: ty_xlenbits; "sepc" :: ty_xlenbits; "mpie" :: ty.bool; "spie" :: ty.bool; "mie" :: ty.bool; "sie" :: ty.bool; "mideleg" :: ty_Minterrupts; "medeleg" :: ty_Medeleg] in
           {| sep_contract_logic_variables := sep_contract_logvars Δ Σ;
              sep_contract_localstore      := create_localstore Δ Σ;
              sep_contract_precondition    :=
@@ -868,6 +883,7 @@ Module Import RiscvPmpSpecification.
                            medeleg       ↦ term_var "medeleg" ∗
                            mscratch      ↦ term_var "mscratch" ∗
                            mcause        ↦ term_var "mcause" ∗
+                           mtval         ↦ term_var "mtval" ∗
                            sscratch      ↦ term_var "sscratch" ∗
                            scause        ↦ term_var "scause";
              sep_contract_result          := "result_mach_inv";
@@ -886,6 +902,7 @@ Module Import RiscvPmpSpecification.
                               medeleg       ↦ term_var "medeleg" ∗
                               mscratch ↦ term_var "mscratch" ∗
                               mcause ↦ term_var "mcause" ∗
+                              mtval  ↦ term_var "mtval" ∗
                   (  (* Executing normally in M-mode. Nothing changes, no transitions, those are handled by the other disjuncts, so we rule them out here. *)
                                  term_var "m" = term_val ty_privilege Machine ∗
                                  cur_privilege ↦ term_val ty_privilege Machine ∗
@@ -925,6 +942,7 @@ Module Import RiscvPmpSpecification.
                   ∃ "new_medeleg", medeleg       ↦ term_var "new_medeleg" ∗
                   ∃ "new_mscratch", mscratch ↦ term_var "new_mscratch" ∗
                   ∃ "new_mcause", mcause ↦ term_var "new_mcause" ∗
+                  ∃ "new_mtval", mtval  ↦ term_var "new_mtval" ∗
                   ∃ "new_sscratch", sscratch ↦ term_var "new_sscratch" ∗
                   ∃ "new_scause", scause ↦ term_var "new_scause"
                 ∨
@@ -956,6 +974,7 @@ Module Import RiscvPmpSpecification.
                   medeleg       ↦ term_var "medeleg" ∗
                   ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
+                  ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "new_sscratch", sscratch ↦ term_var "new_sscratch" ∗
                   ∃ "scause", scause ↦ term_var "scause"
                 ∨
@@ -977,6 +996,7 @@ Module Import RiscvPmpSpecification.
                   stvec         ↦ term_var "stvec" ∗
                   ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
+                  ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "sscratch", sscratch ↦ term_var "sscratch" ∗
                   ∃ "scause", scause ↦ term_var "scause" ∗
                   ∃ "mie", mstatus ↦ term_record rmstatus [nenv term_val ty_privilege User; term_var "spp"; term_val ty.bool true; term_var "spie"; term_var "mie"; term_var "sie" ]
@@ -999,6 +1019,7 @@ Module Import RiscvPmpSpecification.
                   stvec         ↦ term_var "stvec" ∗
                   ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
+                  ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "sscratch", sscratch ↦ term_var "sscratch" ∗
                   ∃ "scause", scause ↦ term_var "scause" ∗
                   ∃ "sie", mstatus ↦ term_record rmstatus [nenv term_var "mpp"; term_val ty_privilege User; term_var "mpie"; term_val ty.bool true; term_var "mie"; term_var "sie" ])
