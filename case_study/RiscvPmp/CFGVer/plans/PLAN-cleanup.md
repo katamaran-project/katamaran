@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-18). STARTED; Phase 0 done.**
+> **HANDOFF (2026-11-18). STARTED; Phases 0-1 done.**
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -22,7 +22,14 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   ZZMontymul*, ZZArrvOfBytesAl) or `PLAN-triple-shape.md`.
 > - Phase 0 DONE (baseline tables in §0a and §0b below; tree green on the
 >   sentinels via the -vok route, reach.py output unchanged vs 87d3bcdf).
-> - NEXT: Phase 1 (orphaned probes, no build).
+> - Phase 1 DONE: 8 orphaned probes (ZZLoop{I,K,M}Arr are in Example/Muladd,
+>   not Rsa) archived verbatim in `.claude/archive/orphaned-probes-2026-11-18.md`
+>   and deleted; none were in `_CoqProject` (no -vos needed, no build run);
+>   archive pointers added to 5 diagnostics/plan docs. Left as is:
+>   `Muladd/MuladdParamInstrs.v` header comment still names ZZMuladdFullN2.v
+>   (comment only; fix when that file is next edited, e.g. Phase 3/4).
+>   Other plans (PLAN-muladd-full, -composed) name the probes as history.
+> - NEXT: Phase 2 (dead code and history comments in framework files).
 > - Nothing is waiting on Emiel.
 
 ## 0. The tool: `tools/reach.py`
