@@ -156,7 +156,10 @@ nothing. Three tiers of intervention now exist, and only the last two work:
   Bash, 2026-11-11): when `git commit` (as a command word) leaves a HEAD whose
   subject starts `WIP (LLM): PLAN-` and that is under 120 s old, it injects the
   name-only **fresh-session** skill: write the handoff (PLAN, memory, uncommitted
-  files, ZZ probes, background jobs), then ask Emiel to `/clear`. It asks git
+  files, ZZ probes, background jobs), then coordinator mode (2026-11-18): the
+  next phase goes to a fresh `phase-worker` subagent (`.claude/agents/`, slim
+  reinstatement of the agent removed in fb429214), milestones relayed per
+  commit; it stops and asks Emiel when the next step waits on him. It asks git
   rather than reading the output, because every commit here is `-q`. It is
   silent in subagents. Once per phase (2026-11-18): quiet on a HANDOFF commit,
   and each hash nudges once per session (state in

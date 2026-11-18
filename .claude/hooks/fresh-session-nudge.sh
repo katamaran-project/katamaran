@@ -74,7 +74,7 @@ seen=$state/${sid:-nosid}
 grep -qxF "$hash" "$seen" 2>/dev/null && exit 0
 printf '%s\n' "$hash" >>"$seen" 2>/dev/null
 
-msg="FRESH-SESSION POINTER (fresh-session-nudge): phase commit ${hash} on ${plan} just landed. Load the fresh-session skill NOW and run its checklist (PLAN handoff, memory line, uncommitted files, ZZ probes, background jobs), then stop and ask Emiel to /clear before the next phase. If this commit was not a phase boundary, say so in one line and carry on."
+msg="FRESH-SESSION POINTER (fresh-session-nudge): phase commit ${hash} on ${plan} just landed. Load the fresh-session skill NOW and run its checklist (PLAN handoff, memory line, uncommitted files, ZZ probes, background jobs), then follow its coordinator section: hand the next phase to a fresh phase-worker subagent, or stop and ask Emiel if the next step waits on him. If this commit was not a phase boundary, say so in one line and carry on."
 
 jq -n --arg m "$msg" \
   '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$m}}' 2>/dev/null
