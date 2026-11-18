@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-18). STARTED.**
+> **HANDOFF (2026-11-18). STARTED; Phase 0 done.**
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -20,7 +20,9 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   set are fine, -j1, with an RSS watchdog (compile-cutoff rule).
 > - Do not touch the uncommitted ZZ probes of other work (Rsa/ZZPrecomp*,
 >   ZZMontymul*, ZZArrvOfBytesAl) or `PLAN-triple-shape.md`.
-> - NEXT: Phase 0.
+> - Phase 0 DONE (baseline tables in §0a and §0b below; tree green on the
+>   sentinels via the -vok route, reach.py output unchanged vs 87d3bcdf).
+> - NEXT: Phase 1 (orphaned probes, no build).
 > - Nothing is waiting on Emiel.
 
 ## 0. The tool: `tools/reach.py`
@@ -41,7 +43,12 @@ header: it is a token heuristic. Three rules follow from that.
 3. To ask "what dies once X is gone", pass X's users as extra FILEs
    (Phase 4 does this).
 
-The joint run on the 15 framework files (2026-11-16, at `87d3bcdf`):
+The joint run on the 15 framework files (re-run 2026-11-18 at `186c0455`, Phase 0;
+identical to the 2026-11-16 run at `87d3bcdf`, i.e. the RSA merge touched none of
+them). Invocation: `python3 case_study/RiscvPmp/CFGVer/tools/reach.py` on
+`GenCompose GenSegment Adequacy VerifierRel Verifier EndToEnd Contracts Tables
+GenContract Spec TablesRel SpecIris GenProg Validity SpecLists` (all `.v` under
+`case_study/RiscvPmp/CFGVer/`):
 
 | File | dead decls | dead lines / total |
 |---|---|---|
@@ -54,6 +61,50 @@ The joint run on the 15 framework files (2026-11-16, at `87d3bcdf`):
 | `Contracts.v`, `Tables.v` | 4, 5 | 80, 80 |
 | `GenContract.v`, `Spec.v`, `TablesRel.v`, `SpecIris.v` | 2, 13, 3, 1 | 58, 55, 34, 25 |
 | `GenProg.v`, `Validity.v`, `SpecLists.v` | 0 | 0 |
+
+### 0a. Baseline: sentinel timings (Phase 0, 2026-11-18, commit `186c0455`)
+
+Route: `make -j1 -f Makefile.coq case_study/RiscvPmp/CFGVer/<file>.vok` after
+deleting the stale `.vok` (deps' `.vo`/`.vos` current, so only the file itself
+is checked, plus a `-vos` of `CheckScalarParamLoop1.v` that Loop2 needed).
+Measured with `/usr/bin/time` (user+sys CPU, wall, peak RSS of the make tree),
+one file at a time, RSS watchdog 12 GB (never triggered). All five green, no
+errors (only the known notation-prefix warning). Later phases compare against
+THIS table, same route. A real `.vo` of `RsaCcopy.v` (~21 min, 9.6 GB) was NOT
+rebuilt; `-vok` is the phase-check route.
+
+| Sentinel (family) | user s | sys s | wall s | peak RSS GB |
+|---|---|---|---|---|
+| `Example/CheckScalar/CheckScalarParamLoop2.v` (byte-array loops; incl. Loop1 `-vos`) | 19.5 | 7.3 | 26.9 | 4.76 |
+| `Example/Cmovznz4.v` (flat, parametric base) | 15.0 | 3.7 | 18.7 | 4.82 |
+| `Example/Muladd/MuladdParamLoopI.v` (muladd loops) | 38.1 | 4.1 | 42.2 | 5.39 |
+| `Example/Rsa/RsaCcopy.v` (RSA/arrv, header phase) | 51.2 | 4.1 | 55.3 | 5.51 |
+| `Example/Rsa/RsaSpikeSubResult.v` (Iris side, end to end) | 18.6 | 5.6 | 24.2 | 7.46 |
+
+Kill threshold for a later phase: 1.5x the user-s column.
+
+### 0b. "Before" line counts (`wc -l`, commit `186c0455`)
+
+| File (CFGVer/) | lines |
+|---|---|
+| `Verifier.v` | 2,494 |
+| `VerifierRel.v` | 3,032 |
+| `EndToEnd.v` | 2,610 |
+| `GenCompose.v` | 2,478 |
+| `GenSegment.v` | 2,484 |
+| `Adequacy.v` | 2,478 |
+| `SpecIris.v` | 1,452 |
+| `Spec.v` | 979 |
+| `GenContract.v` | 860 |
+| `Contracts.v` | 849 |
+| `TablesRel.v` | 411 |
+| `Tables.v` | 409 |
+| `GenProg.v` | 267 |
+| `Validity.v` | 192 |
+| `SpecLists.v` | 160 |
+| 15 files total | 21,155 |
+| all `CFGVer/**/*.v` excl. `ZZ*` | 42,961 (of which in `_CoqProject`: 40,227) |
+| all `theories/**/*.v` excl. `ZZ*` | 55,451 (of which in `_CoqProject`: 48,511) |
 
 ## 1. What the survey found
 
