@@ -1,6 +1,6 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
-## HANDOFF (2026-11-17, 18:10) — 5d DONE (the squaring loop, D18, light half); 5e is next
+## HANDOFF (2026-11-18, 11:35) — 5d DONE (the squaring loop, D18, light half; `515e3577`); 5e is next
 
 Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
 5d's result is under §4 Phase 5 "5d RESULT": `Example/Rsa/RsaSquare.v`
