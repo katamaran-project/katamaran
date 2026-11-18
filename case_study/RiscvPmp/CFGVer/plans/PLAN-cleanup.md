@@ -1,0 +1,446 @@
+# PLAN-cleanup: remove the code that accumulated since June 2026
+
+Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
+(another agent was using the tree). Line figures come from
+`tools/reach.py` (§0) unless marked (est.).
+
+> **HANDOFF (2026-11-16).**
+> - Emiel decided the design questions (§2). v2 was written by Fable so that
+>   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
+> - Do NOT start while PLAN-rsa Phase 4 is open: another agent works in the
+>   same tree on `issue/rsa-muladd`. Start from `KatamaranRel` after Phase 4
+>   has landed, on a new branch `issue/cleanup`.
+> - First step: Phase 0.
+> - Nothing is waiting on Emiel.
+
+## 0. The tool: `tools/reach.py`
+
+```
+python3 case_study/RiscvPmp/CFGVer/tools/reach.py [--roots a,b] FILE.v …
+```
+
+It analyses the given files JOINTLY and prints every declaration in them
+whose name no other file of `_CoqProject` mentions (transitively). Read its
+header: it is a token heuristic. Three rules follow from that.
+
+1. Every name it prints still gets a `command grep -rw <name>` over all
+   `.v` files, `.claude/`, both `CLAUDE.md`s and `plans/` before deletion.
+2. A declaration's printed span runs to the next declaration, so it can
+   include a comment block, a `Section`/`End` line or an `Ltac`. Read the
+   span; delete only the declaration (and comments that are about it).
+3. To ask "what dies once X is gone", pass X's users as extra FILEs
+   (Phase 4 does this).
+
+The joint run on the 15 framework files (2026-11-16, at `87d3bcdf`):
+
+| File | dead decls | dead lines / total |
+|---|---|---|
+| `GenCompose.v` | 71 | 1,908 / 2,478 |
+| `GenSegment.v` | 119 | 1,537 / 2,484 |
+| `Adequacy.v` | 19 | 401 / 2,478 |
+| `VerifierRel.v` | 8 | 155 / 3,032 |
+| `Verifier.v` | 16 | 141 / 2,494 |
+| `EndToEnd.v` | 3 | 139 / 2,610 |
+| `Contracts.v`, `Tables.v` | 4, 5 | 80, 80 |
+| `GenContract.v`, `Spec.v`, `TablesRel.v`, `SpecIris.v` | 2, 13, 3, 1 | 58, 55, 34, 25 |
+| `GenProg.v`, `Validity.v`, `SpecLists.v` | 0 | 0 |
+
+## 1. What the survey found
+
+Baseline for "before": commit `89142500` (2026-06-16, the last commit before
+the first LLM commit `a71bc67b`). Net growth since: about 36,100 lines under
+`case_study/RiscvPmp/CFGVer`, about 8,000 in `theories/`.
+
+Emiel's hypothesis (use `rsolve` properly, merge helper-lemma zoos) holds
+only in part:
+
+- `rsolve` is already used wherever it applies in `VerifierRel.v`. The one
+  large hand proof (`rexFS`, about 185 lines) is blocked by a disabled
+  feature, the dead-variable drop (Phase 3).
+- The largest zoo is that feature's own lemmas, in CFGVer AND in
+  `theories/`.
+- The rest of the bulk is superseded generations that no built file
+  reaches, and history comments. Genuine lemma-family merges are the
+  smallest category.
+
+| Item | Lines | Phase |
+|---|---|---|
+| Dead declarations in the framework files (table in §0) | ~4,600 | 2 |
+| History comments (`Verifier.v` 48% comment lines, `VerifierRel.v` 31%, examples ~40%) | 1,500–2,500 (est.) | 2, 6 |
+| The drop in CFGVer (`Verifier.v`, `VerifierRel.v`) | 1,000–1,250 (est.) | 3 |
+| The older contract-generator family (`EndToEnd.v` 1,619, `GenContract.v` 745) | 2,364 | 4 |
+| The drop's support in `theories/` (`PExt`/`CExt`/`SExt`, about 700; `dropk`, about 300 est.) | ~1,000 | 5 |
+| Two older examples with a newer twin (decision 10) | ~500 (est.) | 4 |
+| The throwaway unquantify port (`GenOccursCheck.v` 1,261 + about 250 elsewhere) | ~1,500 | 5 |
+| Other `theories/` items | ~900 (est.) | 5 |
+| Six orphaned `ZZ*` probes + `ZZMuladdFullN2/N4` | ~1,400 | 1 |
+| Lemma-family merges and shared example preludes | 800–1,200 (est.) | 6 |
+
+Total: roughly 15,000 lines.
+
+## 2. Decisions (Emiel, 2026-11-16)
+
+1. **Remove the dead-variable drop**, then retry `rexFS` and
+   `rexec_triple_addr` with plain `rsolve`.
+2. **Retire the older contract-generator family** by migrating its
+   examples to the newer one (13 use it; 2 are deleted instead, decision 10).
+3. **Remove the throwaway unquantify port** from `theories/`.
+4. **Archive verbatim.** Every removed block goes to
+   `.claude/archive/cleanup-<topic>-<date>.md`, with source file, line range
+   and the last commit that contained it.
+5. **Gate:** add `theories/` to the merge gate's proof-hole scan.
+6. **`selftest_*` lemmas stay**, clearly marked as tests, in a separate
+   section or file.
+7. **`ZZMuladdFullN2/N4`: archive.**
+8. **BlockVer is never coming back.** Code kept only for it goes.
+9. **Drop `SymProp.dropk`** from `theories/` too (Phase 5 step 2).
+10. **Delete the older examples that have a newer twin**, instead of
+    migrating them: `BearSSLCheckScalar` (16 straight-line instructions; the
+    whole function is `CheckScalar/CheckScalarParam` and `…Ptr`) and
+    `BearSSLMuladd` (12 instructions, the `q` fragment; the whole function is
+    `Muladd/MuladdParam`). This removes four end theorems from the trusted
+    surface (Phase 4 step 0).
+
+Not in this plan (high risk, little size): one definition for the symbolic
+and concrete executors over an abstract monad; folding the `words` column
+into `instrs` (`Adequacy.v:1339–1345` depends on it). The 3-line license
+block in 47 example files stays.
+
+## 3. Phases
+
+### Who executes what
+
+| Model | Use it for |
+|---|---|
+| **Haiku** | EDITING ONLY, from an exact list written by the driving session: deleting listed declarations, moving listed comment blocks to the archive, replacing an import block. It never builds and never decides what is dead. The driving session reviews the diff and builds (memory `project_haiku_editing`). |
+| **Sonnet** | Driving a deletion phase end to end (run `reach.py`, grep each name, edit, phase check), the doc sweeps, the example migrations AFTER the pilot, the shared preludes. |
+| **Opus** | Any step where a proof that stays must change or a statement is designed: Phase 3 steps 3–5, the Phase 4 pilot and bridge removal, Phase 5 steps 2 and 4, Phase 6 step 5. |
+
+Each step below carries its model in brackets. A weaker model that meets
+one of the STOP conditions reports to Emiel; it does not improvise.
+
+### Rules for every phase
+
+- One branch `issue/cleanup`; one commit per step, `WIP (LLM): …`.
+- Deletion follows §0's three rules.
+- Checks follow the `phase-check` skill: full proof check of the edited
+  files, `-vos` for their users, the sentinel set. A restore of the full
+  closure runs ONCE per phase, at its end, `-j1`, after asking Emiel.
+- Docs travel with code (§4), in the same commit.
+- A phase that would change the statement surface (`Noninterference.v`,
+  `Layout.v`, `Example/*Result.v` statements, `*_instrs`) STOPS and asks.
+  No phase is meant to.
+- STOP and report after two failed attempts at the same proof.
+
+### Phase 0 — baseline [Sonnet]
+
+1. Confirm PLAN-rsa Phase 4 has landed and the tree is green. Record time
+   and peak memory of the sentinel files: the comparison for every later
+   phase.
+2. Re-run `reach.py` as in §0 (the tree will have moved); replace §0's
+   table. Record `wc -l` per file as the "before" table.
+
+### Phase 1 — orphaned probes (no build) [Haiku edits, Sonnet drives]
+
+Archive, then delete: `Example/Rsa/ZZLoopIArr.v`, `ZZLoopKArr.v`,
+`ZZLoopMArr.v`, `ZZArrvAmbig.v`, `ZZArrvAmbigSwap.v`,
+`theories/diagnostics/ZZEnvLookupProbe.v`, `Example/ZZMuladdFullN2.v`,
+`Example/ZZMuladdFullN4.v`. Keep the probes the skills cite:
+`ZZArrvCatalogue`, `ZZArrvWords`, `ZZArrvInteract`, `ZZArrvCost`,
+`ZZArrvPubTake`, `ZZArrvTagged`, `ZZArrvSplit`. Do not touch the
+uncommitted probes of other work (`ZZArrvOfBytesAl`, `ZZMontymulFn*`).
+
+### Phase 2 — dead code and history comments in the framework files
+
+Deletion only; no statement or proof that stays is edited.
+
+1. [Sonnet] Take `reach.py`'s list (§0). Delete everything on it EXCEPT:
+
+   | Keep | Why |
+   |---|---|
+   | `Contracts.v` `DebugCFGVerifierContract`; `Spec.v` `ValidContractWithFuelDebug`, `valid_contract_with_fuel_debug` | debugging tools the skills teach (`cfgver-solve-vc`) |
+   | `Spec.v` `ADD`, `SUB`, `JALR`, `RET`, `MULH`, `MULHSU`; `Tables.v` `LW`, `SW` | the instruction-builder vocabulary, for future programs |
+   | `Spec.v` `linted_cenv`, `linted_cenvex` | checks that run when the file compiles |
+   | `Verifier.v` 1431–1500 (`instrA` … `blk_code_in_miss`), `ghost_binds_nil`; `Contracts.v` `is_head_table_of_list` | tests of the definitions: keep, under a comment `(* TESTS: no other file uses these *)` |
+
+   Everything else on the list goes, including (decision 8) the BlockVer-only
+   lemmas of `Adequacy.v`: `pcOutOfInstrs` … `mem_sync_app` (289–340), the
+   `semWP2_lockstep` chain and `adequacy_gen_RiscVNStepsExitCond` (446–613),
+   `instrsMemory`, `instrsAndDataMemory`, `pc*_WP2_loop`.
+   `gen_contract_rel`, `gen_contract_noninterferent_rel` and
+   `…_u_simple` go here too (their only users were the archived
+   `ZZMuladdFullN2/N4`).
+   In `GenCompose.v` 14 declarations stay (the closure of
+   `blkValid_of_spec`, `contract_run`, `seg_exit_table_ok`); in
+   `GenSegment.v` the dead ranges are 154–320, 731–1118, 1174–1366,
+   1372–1985, 1993–2006, 2014–2028, 2036–2141, 2196–2235 (at `87d3bcdf`).
+   `LoopSpec` (1119–1173) prints as live but only the dead ranges use it:
+   grep it, and delete it if so.
+2. [Sonnet decides, Haiku may edit] Comments, in the same files: move
+   HISTORY (what was tried, phase logs, "used to live here", measurements of
+   abandoned variants, duplicated headers) to the archive. Keep what explains
+   the code as it is: invariants, why a proof is not `rsolve`, traps, DON'Ts.
+   When unsure, keep. Known blocks: `Verifier.v` 1933–2008, 2031–2057;
+   `VerifierRel.v` 246–256, 750–773, 2069–2093, 2137–2144, 2690–2713,
+   2904–2943; `SpecIris.v` about 70 lines of commented-out code. (The
+   comments about the drop go in Phase 3.)
+3. [Sonnet] Phase check, then one restore of the CFGVer closure.
+
+Exit check: no VC script changed; sentinels within noise of the baseline.
+STOP if a deletion makes a kept file fail: the name was reached through an
+instance or a tactic; restore it and note it here.
+
+### Phase 3 — remove the dead-variable drop; `rsolve` on `rexFS`
+
+The drop is `drop_dead drop_fuel …` in `sexec_cfg_addr`
+(`Verifier.v:2086–2101`) with `Definition drop_fuel : nat := 0.`
+(`Verifier.v:1737`). Checked by reading (2026-11-16): `drop_dead O` is
+`SHeapSpec.pure tt`, and the bind continues at `acc_refl`. So removing it
+changes no behaviour. Whether the `vm_compute`d VC is syntactically the
+same is the exit check.
+
+Porting rule (Emiel, 2026-11-18): `rsolve` may later be replaced by main's
+`solve_related` (origin/main f54d83fb, `theories/Symbolic/UnifLogic.v`). It
+uses the same idea: peel applications, close each pair of constants with a
+`Related`/`RelatedFrom` instance. A `RefineCompat` instance becomes a
+`RelatedFrom` mechanically. What does NOT port: `solve_related` does not
+use the Iris proof mode (goals `Γ ⊢ P`, hypotheses are Rocq hypotheses
+`H : Γ ⊢ Q`), so `Hint Extern`s on `envs_entails` and `iApply`/`iFrame`
+scripts that close `rsolve`'s leftovers would be rewritten. So: close what
+you can with an INSTANCE (`RefineCompat`, or a `Hint Extern` whose pattern
+is the `RefineCompat` class, not the proof-mode goal), and keep hand-closed
+leftovers few. The concrete mirror ops will need `Typeclasses Opaque` at
+port time; nothing to do now.
+
+1. [Opus] `Verifier.v`: remove `drop_candidate`, `find_dead`, `drop_dead`,
+   `drop_fuel` and their comments (about L1484–1737), and the bind at the
+   call site, so that `step_after_drop` receives `tr0`, `tb0`, … directly
+   (its name can stay). Remove the `PExt`/`CExt`/`SExt` lemmas at
+   L2111–2287. The `trans` argument STAYS: the self-call uses it
+   (`subst (sc_fix sc) trans`).
+2. [Opus] `VerifierRel.v`: remove `cdrop_dead` (L168), `mono_cdrop_dead`
+   (L171), its use in `cexec_cfg_addr` (L450), and the drop cluster
+   L816–1700 (`Factors`, `WitnessBlind`, `dbundle*`, `OmegaIndep`,
+   `rdrop_*`, `factors_*`) EXCEPT `rexec_block_chk`'s helpers and
+   `option_convoy`. Run `reach.py` on the two files afterwards: anything
+   newly dead goes too.
+3. [Opus] Reprove `rexFS` (L1716). First attempt: plain `rsolve`, with a
+   `RefineCompat` instance for the block and self-call arms if needed.
+   Load `cfgver-rsolve` first. Develop in a `ZZ` probe file in the style of
+   `Example/ZZGhostRefineProbe.v`, not in `VerifierRel.v` (the interactive
+   server cannot open it). FALLBACK after two bounded attempts: the current
+   hand proof with the `Factors` steps deleted; that still removes the
+   lemmas. The fallback is the proof-mode-heavy shape that ports worst to
+   `solve_related` (porting rule above): use it only after the instance
+   route has really failed, and say so in the HANDOFF. Then update the
+   comment at L1834–1840.
+4. [Opus] Retry `rexec_triple_addr` (L2714) with `HeapSpec.refine_bind`.
+   Same fallback.
+5. [Opus] `Adequacy.v:1743–1765` uses `cexec_cfg_addr`: adapt if its shape
+   changed.
+6. [Sonnet] Restore; run EVERY sentinel VC unchanged.
+
+Exit check: the same VC scripts close, time and memory within noise.
+STOP if any VC script needs a change.
+
+### Phase 4 — retire the older contract-generator family
+
+OLDER: `gen_contract` / `gen_contract_u` / `gen_contract_param` /
+`gen_contract_rel*` (`GenContract.v`), bridges `gen_contract_noninterferent_*`
+(`EndToEnd.v`). NEWER: `gen_prog_contract` (`GenSegment.v:2471`), bridge
+`gen_prog_noninterferent` (`GenProg.v:112`).
+
+What each of the 13 programs uses (all use plain `cfg_vc`; no blocks, no
+ghosts):
+
+| Program | Older builders | Memory |
+|---|---|---|
+| `MvSwap`, `SetX2` | `gen_contract` (fixed address) + `_param` | none |
+| `Jumps`, `Precompute`, `BearSSLModpow`, `BearSSLCheckScalar`, `BearSSLMuladd`, `Aes/InvMixColumns` (×2) | `_param` | none |
+| `Countdown` | `_param` + `_rel_classed` | words, `PVBaseOff`/`PVConst` |
+| `Cmovznz4`, `KeyScheduleLoop`, `BearSSLModpowFull` | `_rel_classed` | words |
+| `BearSSLCheckScalarLoop1` | `_rel_bytes` | bytes |
+
+Translation (read off the definitions; not compiled):
+
+| Older | Newer |
+|---|---|
+| `gen_contract_param regs instrs fuel` | `gen_prog_contract "p" _ regs' facts 0 [] instrs fuel post` |
+| register `Known (PVConst v)` | `Known (PQConst v)` |
+| register `Known (PVBaseOff k)` | `Known (PQAt "p" _ k)` |
+| register `Exist` / public / secret | the same `val_spec` constructor |
+| memory word with spec `sp` (`_rel_classed`) | `DCell sp'`, `sp'` over terms: `PVConst v` ↦ `term_val`, `PVBaseOff k` ↦ `p + k` |
+| memory bytes (`_rel_bytes`) | `DBytes pub count name` |
+| data right after the code | `doff := 4 * length instrs` |
+| bridge `gen_contract_noninterferent_param_simple` etc. | `gen_prog_noninterferent`, then `ni_of_cells` |
+
+TEMPLATE to copy: `Example/CheckScalar/CheckScalarPtrResult.v` L65–206
+(validity by `ValidCFGVerifierContract_intro`, the valuation, the
+`ni_of_cells` step with `perm_of_eq`, then `apply (gen_prog_noninterferent
+"p" _ regs facts doff data instrs fuel …)` and its eight bullets).
+The other users of the bridge, for comparison: `RsaSpikeSubResult.v`,
+`RsaSpikeSub2Result.v`, `RsaCcopyGateResult.v`, `MuladdParamResult.v`,
+`CheckScalarParamResult.v`. None of them is register-only with `data := []`:
+the pilot's `Countdown` `_param` form is the first.
+
+Two differences to expect:
+- `PQAt` makes the register value public (`GenSegment.v:2140`). The older
+  `PVBaseOff` did too in every example here, but check per program.
+- The fixed-address `gen_contract` VCs of `MvSwap`/`SetX2` have no newer
+  form. Their fixed-address Result theorems become corollaries of the
+  parametric ones (this is already the rule, `cfgver-new-example`).
+
+Steps:
+
+0. [Sonnet] Delete the two twinned examples (decision 10). Archive, then
+   remove `Example/BearSSLCheckScalar.v`, `BearSSLCheckScalarResult.v`,
+   `BearSSLMuladd.v`, `BearSSLMuladdResult.v`; their four `_CoqProject`
+   lines; their two lines in `Results.v`; from `scripts/gate.sh`'s
+   `AXIOM_CLEAN_THMS` the entries `check_scalar_noninterferent_param` and
+   `muladd_q_noninterferent_param` (and the fixed-address
+   `check_scalar_noninterferent` / `muladd_q_noninterferent` if listed).
+   No other `.v` file requires them; `BearSSLModpow.v` L61 and
+   `BearSSLModpowFull.v` L28, L51 refer to `BearSSLMuladd.v` in COMMENTS for
+   the bodies of `EQ`/`NOT`: copy those quoted bodies into
+   `BearSSLModpow.v` and fix the three comments. `BearSSLCheckScalarLoop1`
+   is NOT covered by the decision: if its instructions turn out to be a
+   fragment of `CheckScalar/CheckScalarParamLoop1`, ask Emiel before
+   migrating it.
+1. [Opus] Pilot: `Countdown` (both forms) and `Cmovznz4`. The
+   STATEMENT of every theorem in the `*Result.v` file must not change, not
+   by a character; only the contract, the VC and the proof do. Record the
+   VC's time and memory before and after.
+2. [Opus] Report the pilot to Emiel. Go on only if the statements are
+   untouched and no VC costs more than 1.5× its baseline. Write what the
+   pilot taught into this section as the recipe for step 3.
+3. [Sonnet] Migrate the other nine by the recipe, one commit each,
+   cheapest first: `Jumps`, `SetX2`, `MvSwap`, `Precompute`,
+   `BearSSLModpow`, `InvMixColumns`, `KeyScheduleLoop`,
+   `BearSSLModpowFull`, `BearSSLCheckScalarLoop1`.
+   STOP on a statement change, a VC over 1.5×, or two failed attempts.
+4. [Sonnet lists, Opus deletes] Run
+   `reach.py EndToEnd.v GenContract.v TablesRel.v SpecLists.v Adequacy.v`.
+   The 2026-11-16 simulation says 62 declarations (1,619 lines) of
+   `EndToEnd.v` go: L412–1300 (the memory intro lemmas and `gen_implpre_mem*`),
+   `cfg_instrs_endToEnd_with_memory`, L1489–1753, and all
+   `gen_contract_noninterferent_*` (L1853–2250). 44 declarations (745 of
+   860 lines) of `GenContract.v` go. `cfg_instrs_endToEnd_gen`, `ni_cells`,
+   `ni_of_cells`, `perm_of_eq`, `solve_cells_eq` STAY (the newer bridge
+   uses them). If `GenContract.v` is left with only `param_val`-free
+   leftovers, move them to `GenSegment.v` and delete the file
+   (`_CoqProject`, `CFGVer/CLAUDE.md`).
+5. [Sonnet] Rewrite the skills `cfgver-gen-contract`,
+   `cfgver-gen-contract-internals`, `cfgver-endtoend(-internals)`,
+   `cfgver-memory`, `cfgver-new-example` for the one family (through
+   `skill-creator` / `skill-routing-maintenance` where a description
+   changes).
+
+This is the costliest phase: 11 VCs at 4–10 GB each, plus the Result files.
+
+### Phase 5 — `theories/`
+
+Any edit here invalidates every `.vo` in the repository: the phase is
+edited as a whole and restored ONCE (ask Emiel first). `Solver.v` builds
+only through `make` (about 6 minutes).
+
+1. [Sonnet] Remove the unquantify port (commits `c5437a16`, `929d55c6`):
+   - delete `theories/Syntax/GenOccursCheck.v` entirely (1,261 lines; only
+     the port uses it) and its `_CoqProject` line;
+   - `git show c5437a16 929d55c6 --stat`, then revert exactly those hunks:
+     `Base.v` (its `Require`/export), `Messages.v` 117–139, `Chunks.v`
+     214–242, `Formulas.v` 291–340, `OccursCheck.v` (5 lines),
+     `Propositions.v` from L1953 to the end of `unquantify` (about L2140),
+     the comment at `TypeDecl.v:877`.
+   STOP if a hunk does not revert cleanly or a later commit built on it.
+2. [Opus] Remove the drop's support, dead after Phase 3 (confirm each with
+   `command grep -rw` first):
+   - `Symbolic/Monads.v`: the `PExt` section (L943–1200) and the `CExt`
+     section (L1719–1967);
+   - `MicroSail/SymbolicExecutor.v`: the `SExt` lemmas (L526–847).
+   Then the `SymProp.dropk` constructor and its plumbing (decision 9).
+   Start from `git show 3cdaf029` (170 lines in `Shallow/Monads.v`,
+   `Symbolic/Monads.v`, `Symbolic/OccursCheck.v`, `Symbolic/Propositions.v`,
+   `Symbolic/Worlds.v`, `Syntax/Chunks.v`) and revert it by hand; later
+   commits added more cases, so finish with
+   `command grep -rnw "dropk\|acc_drop\|wdrop" theories case_study`, which
+   must come back empty except for the three kept probes below. Known
+   sites: `Propositions.v` (the constructor near L157–205, cases at
+   383/427/470, `proper_dropk*`, the size/count functions, `dropk_prune`,
+   `prune_dropk_sound`, the four push functions, `uq_dropk` which goes
+   with the port anyway); `Worlds.v` (`acc_drop`, `wdrop`);
+   `Symbolic/Monads.v:800`; `Shallow/Monads.v:497`; comments in
+   `Refinement/Monads.v:1274`, `OccursCheck.v:250`, `Chunks.v:210`,
+   `SymbolicExecutor.v` 524/795. Three kept probes match on the
+   constructor in a node-counting function (`Example/Rsa/ZZArrvSplit.v:358`,
+   `ZZArrvTagged.v:24`, `CheckScalar/ZZArrvInteract.v:171`): delete that
+   one match arm in each.
+   Do step 1 (the port) BEFORE this one: the port's code also matches on
+   `dropk`. STOP if a proof that is not about `dropk` breaks.
+3. [Sonnet] `PartialEvaluation.v`: delete the ~270 commented-out lines in
+   `peval_bvadd_sound` (L2017–2346). Move the 26 `selftest_*` lemmas into
+   one `Section SelfTests` at the end of the file, under a comment saying
+   they are tests and nothing uses them (decision 6).
+4. [Opus] Merges, each optional (skip one that does not close in two
+   attempts): `peval_plus_sound`/`peval_minus_sound` bodies (L1855–1900);
+   `Solver.v` `relop_eq_*_split` / `propeq_*_split` (L1470–1545,
+   L2075–2150) and the four `formula_refuted_by` contradiction lemmas
+   (L5071–5190); the stale comment at `Solver.v:4047`.
+5. [Sonnet] `Bitvector.v`: unused `lxor_app`, `lxor_ones_r`,
+   `mulx_raw_sound_gen_landswap` (grep first). Leave the `mulx` swap
+   variants unless unused.
+6. [Sonnet] Gate (decision 5), AFTER step 1: extend `scripts/gate.sh`'s
+   proof-hole scan to the `theories/` files LISTED IN `_CoqProject` (not
+   the directory: `theories/Staging/NewShallow/*` and
+   `theories/Iris/LaterBinaryWp.v` are out of the build and contain
+   `Admitted`). Check first that
+   `command grep -n "Admitted\|Admit Obligations"` over those files is
+   empty.
+7. Not touched: the scheduler proofs in `Refinement/Monads.v` L1808–2290.
+
+### Phase 6 — examples and small merges
+
+1. [Sonnet, Haiku edits] `Example/HeavyPrelude.v`: the 26-line Iris import
+   block repeated in about 14 heavy files. A NEW file, so
+   `Example/Prelude.v` stays free of `EndToEnd`.
+2. [Sonnet] `Example/BlkHelpers.v` (heavy): `withBlksV`/`blkAt`/`noBlk`
+   (now `RsaMontymulValid.v` L72–93), `liftV` (5 files),
+   `map_snd_combine_seq` (4 files).
+3. [Opus] The register-only Result skeleton repeated in about 9 files: one
+   lemma, if Phase 4 has not already made them uniform.
+4. [Sonnet decides, Haiku edits] Example comments: history to the archive,
+   as in Phase 2 step 2.
+5. [Opus] Optional merges: `VerifierRel.v` `rcfg_verification_condition`
+   with its loop twin, the three `*table_rel_of_faith_forget` lemmas;
+   `Adequacy.v` the `intro_ptstomem_word` twins (L788–907) and the three
+   copies of the `Htrip` discharge; `SpecIris.v` a prologue tactic for the
+   19 `clem_arrv_*_sound` lemmas.
+6. [Opus, with Emiel] The merge gate, once, then the merge into
+   `KatamaranRel` (`branch-workflow`; comprehension check first).
+
+## 4. Documentation that names removed code
+
+Fix in the commit that removes the name: skills `cfgver-contracts`,
+`cfgver-loop-vc` (`blkValid_of_loop_contract`, `is_head_table_of_list`),
+`cfgver-ghosts` (`ghost_binds_nil`, `step_after_drop`), `cfgver-endtoend`,
+`cfgver-memory` (`instrsAndDataMemory`), `cfgver-soundness`
+(`adequacy_gen_RiscVNStepsExitCond`), `cfgver-gen-contract*`,
+`cfgver-refinement`/`cfgver-rsolve` (the drop), `core-monads`
+(`PExt`/`CExt`); `.claude/hooks/skill-path-guard.sh`; `CFGVer/CLAUDE.md`
+(rows `GenSegment.v`, `GenCompose.v`, `GenContract.v`, `EndToEnd.v`, the
+BlockVer name-clash paragraph); `REFACTORING_STATUS.md`;
+`plans/PLAN-dropk.md` (mark superseded).
+
+## 5. Open questions and what is NOT verified
+
+No open questions (the two of v2 are decisions 9 and 10).
+
+Not verified, because nothing could be compiled:
+
+- that the VCs are unchanged after the drop is removed (Phase 3 exit check);
+- that `rsolve` closes `rexFS` (Phase 3 has a fallback);
+- that the newer generator's VCs cost at most 1.5× (Phase 4 pilot);
+- the comment-block line numbers: they are from 2026-11-16 and will drift;
+  locate blocks by content.
+
+Still owed, separate from this plan: a verified read of the trusted
+statement surface (the earlier audit was a subagent's and was not checked).
