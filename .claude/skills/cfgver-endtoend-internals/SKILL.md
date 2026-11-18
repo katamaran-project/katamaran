@@ -78,7 +78,7 @@ argument is `γ1 : RegStore`) but **explicit** in `cfg_instrs_safe_with_mem`
 (explicit: `γ1, γ2, data_specs, μ1, μ2, contract`). Passing `data_specs` where a
 `RegStore` is expected is the tell.
 
-The same applies to the `gen_contract_noninterferent_rel*` **bridges**, and it
+The same applies to the `gen_contract_noninterferent*` **bridges**, and it
 bites when one bridge delegates to another. **Every** data argument — `reg_specs`, `mem_specs`, `instrs`,
 `bound`, `fuel`, `init_addr` — is implicit, because
 each occurs in some premise's type, so the first *explicit* argument is `HND`. The
@@ -154,7 +154,7 @@ unified pair, rather than where their predecessors sat.
 The chain threads the gmap instruction ownership
 `ptsto_instrs (instrs_of_list (bv.of_N init_addr) instrs)` over the plain
 `instrs : list AST` (= `cfg_instrs contract`, via the `contractInstrs` premise),
-materialized from raw memory by `instrsMemory` (code only) / `instrsAndDataMemory`
+materialized from raw memory by `instrsAndDataMemory_at`
 (code + data words) / `intro_ptsto_instrs` — internally via `big_sepM_insert` with
 side condition `instrs_of_list_fresh`. There is no `strip`/`fmap` bridge in
 `cfg_instrs_endToEnd*`: that projection

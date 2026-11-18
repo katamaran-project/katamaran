@@ -286,57 +286,12 @@ Import iris.algebra.gmap.
       + by iApply Hstep.
   Qed.
 
-  Definition pcOutOfInstrs (start : Val ty_word) (instrs : list AST) (pc : Val ty_xlenbits) : Prop :=
-      bv.ult pc start \/ bv.uge pc (start + bv.of_N (4 * N.of_nat (length instrs))).
-
-  Definition pcBehindInstrs (start : Val ty_word) (instrs : list AST) (pc : Val ty_xlenbits) : Prop :=
-    pc  = (start + bv_instrsize * bv.of_nat (length instrs))%bv.
-
   Add Ring BitVector : (bv.ring_theory 32).
-  Definition pcBehindInstrs_app (start : Val ty_word) (instr : AST) (instrs : list AST) (pc : Val ty_xlenbits) : pcBehindInstrs start (instr :: instrs) pc <-> pcBehindInstrs (start + bv_instrsize)%bv instrs pc.
-  Proof.
-    unfold pcBehindInstrs.
-    split; intro H; rewrite H;
-      cbn; rewrite bv.of_nat_S; ring.
-  Qed.
 
     Import IrisModel.RiscvPmpIrisBase.
 
-    Lemma reg2_change `{sailGS2 Σ} {γ1 γ2 γ1' γ2'} :
-      own_regstore2 γ1 γ2 ∗ regs_inv2 γ1' γ2' ⊢
-        ⌜ read_register γ1 pc = read_register γ1' pc /\ read_register γ2 pc = read_register γ2' pc ⌝.
-    Proof.
-      iIntros "(HownRegstore & Hinv)".
-      unfold own_regstore2; cbn.
-      iDestruct "HownRegstore" as "(Hpc & _)".
-      iPoseProof (reg_valid2 with "Hinv Hpc") as "(%eq1 & %eq2)".
-      cbn in *. rewrite eq1 eq2. done.
-    Qed.
-
     Definition list_sum_plus_one (l : list nat) :=
       foldr (fun a b => a + 1 + b) 0 l.
-
-    Lemma list_sum_plus_one_app : ∀ l1 l2 : list nat, list_sum_plus_one (l1 ++ l2) = list_sum_plus_one l1 + list_sum_plus_one l2.
-    Proof.
-      unfold list_sum_plus_one.
-      induction l1.
-      - auto.
-      - cbn in *. intro l2. rewrite IHl1. induction l2.
-        + lia.
-        + cbn. lia.
-    Qed.
-
-    Definition memory_in_sync (μ1 μ2 : Memory) (la : list Addr) :=
-      Forall (fun a => (memory_ram μ1) a = (memory_ram μ2) a) la.
-
-    Lemma mem_sync_app μ1 μ2 a la1 :
-      memory_in_sync μ1 μ2 (a :: la1) <-> (memory_ram μ1) a = (memory_ram μ2) a /\ memory_in_sync μ1 μ2 la1.
-    Proof.
-      unfold memory_in_sync.
-      split.
-      - intro H. by inversion H.
-      - intros (h & H). by constructor.
-    Qed.
 
         Lemma create_resources Σ {sG' : subG memΣ2 Σ} {sG'' : subG sailΣ2 Σ} (Hinv : invGS Σ) γ1 γ2 μ1 μ2 :
       ⊢ |==>
@@ -441,174 +396,6 @@ Import iris.algebra.gmap.
       cbn. split.
       + by rewrite Hlen.
       + econstructor; eauto.
-  Qed.
-
-    Lemma semWP2_lockstep `{sailGS2 Σ} {s1 s2}
-      {γ1 μ1 δ1 γ1' μ1' n}
-      {γ2 μ2 δ2}
-      {Q}
-      (Hsteps1 : NSteps γ1 μ1 δ1 s1 γ1' μ1' [env] (stm_val ty.unit ()) n) :
-      mem_inv2 _ μ1 μ2 ∗
-        regs_inv2 γ1 γ2 ∗
-        semWP2 δ1 δ2 s1 s2 Q ⊢
-        |={⊤,∅}=> |={∅}▷=>^n ⌜ ∃ γ2' μ2', NSteps γ2 μ2 δ2 s2 γ2' μ2' [env] (stm_val ty.unit tt) n ⌝.
-    Proof.
-      revert s1 s2 γ1 γ1' δ1 μ1 μ1' γ2 δ2 μ2 Hsteps1 Q.
-      induction n.
-      - intros s1 s2 γ1 γ1' δ1 μ1 μ1' γ2 δ2 μ2 Hsteps1 Q.
-        iIntros "(Hmem & Hregs & Hwp)".
-        inversion Hsteps1. subst.
-        rewrite semWP2_unfold. cbn.
-          destruct s2; cbn; iMod "Hwp"; auto.
-          iApply fupd_mask_intro; first set_solver. iIntros "Hclose". iPureIntro.
-          do 2 eexists. destruct v. env.destroy δ2. constructor.
-      - intros s1 s2 γ1 γ1' δ1 μ1 μ1' γ2 δ2 μ2 Hsteps1 Q.
-        iIntros "(Hmem & Hregs & Hwp)".
-        inversion Hsteps1. subst.
-        destruct (stm_to_val s2) as [[v2|m2]|] eqn:Hs2.
-        + rewrite semWP2_unfold. rewrite (stm_val_stuck H1). rewrite Hs2. cbn.
-          iMod "Hwp". done.
-        + rewrite semWP2_unfold. rewrite (stm_val_stuck H1). rewrite Hs2. cbn.
-          iMod "Hwp". done.
-        + destruct (progress s2) as [Hfinal2 | Hprog2].
-          * destruct s2; cbn in *; try contradiction; congruence.
-          * specialize (Hprog2 γ2 μ2 δ2) as (γ' & μ' & δ' & s' & Hstep2).
-            iPoseProof (semWP2_step H1 Hstep2 with "[$Hregs $Hmem $Hwp]") as "Hwp".
-            iMod "Hwp". iModIntro. iMod "Hwp". do 2 iModIntro. do 2 iMod "Hwp".
-            iDestruct "Hwp" as "(Hregs & Hmem & Hwp)".
-            iMod (IHn s0 s' γ0 γ1' δ0 μ0 μ1' γ' δ' μ' H6 Q
-                   with "[$Hmem $Hregs $Hwp]") as "IH".
-            iModIntro.
-            iApply (step_fupdN_mono with "IH").
-            iPureIntro.
-            intros (γ2'' & μ2'' & HNSteps).
-            eexists γ2'', μ2''.
-            exact (nstep_trans Hstep2 HNSteps).
-    Qed.
-
-    Lemma strip_step_fupdN_pure `{sailGS2 Σ} (n : nat) (φ : Prop) :
-      £ n -∗ (|={∅}▷=>^n ⌜φ⌝) -∗ |={∅}=> ⌜φ⌝.
-    Proof.
-      induction n as [|k IHk]; simpl.
-      - iIntros "_ H". iModIntro. iExact "H".
-      - iIntros "Hcred H".
-        iDestruct "Hcred" as "[H1 Hk]".
-        iMod "H" as "H".
-        iMod (lc_fupd_elim_later with "H1 H") as "H".
-        iMod "H" as "H".
-        iApply (IHk with "Hk H").
-    Qed.
-
-    Lemma semWP2_lockstep_plain `{sailGS2 Σ} {s1 s2}
-      {γ1 μ1 δ1 γ1' μ1' n}
-      {γ2 μ2 δ2}
-      {Q}
-      (Hsteps1 : NSteps γ1 μ1 δ1 s1 γ1' μ1' [env] (stm_val ty.unit ()) n) :
-      £ n ∗ mem_inv2 _ μ1 μ2 ∗
-        regs_inv2 γ1 γ2 ∗
-        semWP2 δ1 δ2 s1 s2 Q ⊢
-        |={⊤,∅}=> ⌜ ∃ γ2' μ2', NSteps γ2 μ2 δ2 s2 γ2' μ2' [env] (stm_val ty.unit tt) n ⌝.
-    Proof.
-      iIntros "(Hcred & Hmem & Hregs & Hwp)".
-      iPoseProof (semWP2_lockstep Hsteps1 with "[$Hmem $Hregs $Hwp]") as "H".
-      iMod "H" as "H".
-      iApply (strip_step_fupdN_pure with "Hcred H").
-    Qed.
-
-    Lemma semWP2_preservation' `{sailGS2 Σ} n {s11 s21} {γ11 γ12 γ21 γ22} {μ11 μ12 μ21 μ22}
-    {δ11 δ21}
-    {Q}  :
-    NSteps γ11 μ11 δ11 s11 γ12 μ12 [env] (stm_val ty.unit ()) n ->
-      Steps γ21 μ21 δ21 s21 γ22 μ22 [env] (stm_val ty.unit ()) ->
-    mem_inv2 _ μ11 μ21 ∗ regs_inv2 γ11 γ21 -∗
-      semWP2 δ11 δ21 s11 s21 Q
-    ={⊤,∅}=∗ |={∅}▷=>^(n) |={∅,⊤}=> mem_inv2 _ μ12 μ22 ∗ regs_inv2 γ12 γ22 ∗
-                                      semWP2 [env] [env] (stm_val ty.unit ()) (stm_val ty.unit ()) Q.
-  Proof.
-    revert s11 s21 μ11 μ21 γ11 γ21 μ12 μ22 γ12 γ22 δ11 δ21 Q.
-    induction n as [|n IH]=> s11 s21 μ11 μ21 γ11 γ21 μ12 μ22 γ12 γ22 δ11 δ21 Q /=.
-    { intros steps1 steps2.
-      inversion steps1. inversion steps2; subst; iIntros "(Hmem & Hregs)"; iIntros "Hwp".
-      - iFrame.
-        by iApply fupd_mask_subseteq.
-      - rewrite {1}semWP2_unfold. cbn.
-        destruct s21; cbn; iMod "Hwp"; auto.
-        + iApply fupd_mask_intro; first set_solver. iIntros "Hclose". iMod "Hclose".
-          inversion H4.
-    }
-    iIntros (steps1 steps2) "(Hmem & Hregs)".
-    iIntros " Hwp".
-    inversion steps1 as [ | ? γ1 ? μ1 ? ? ? ? ? Hstep1 Hevaln1]. subst.
-    inversion steps2; subst.
-    { rewrite {1}semWP2_unfold. cbn. 
-      destruct s11; cbn; iMod "Hwp"; auto.
-      all: inversion Hstep1.
-    }
-    iPoseProof (semWP2_step Hstep1 H0 with "[$Hmem $Hregs $Hwp]") as "Hwp".
-    iMod "Hwp". iModIntro. iMod "Hwp". do 2 iModIntro. do 2 iMod "Hwp".
-    iDestruct "Hwp" as "(Hregs & Hmem & Hwp)".
-    specialize (IH _ _ _ _ _ _ _ _ _ _ _ _ Q Hevaln1 H1).
-    by iApply (IH with "[$Hmem $Hregs]").
-  Qed.
-
-      Lemma adequacy_gen_RiscVNStepsExitCond n exitCond {γ11 γ12 γ21 γ22} {μ11 μ12 μ21 μ22}
-    (φ : Prop) :
-    ⟨ γ11, μ11 ⟩ -( exitCond , n )->* ⟨ γ12, μ12 ⟩ ->
-    ⟨ γ21, μ21 ⟩ -( exitCond , n )->* ⟨ γ22, μ22 ⟩ ->
-    (forall `{sailGS2 Σ},
-        mem_res2 μ11 μ21 ∗ own_regstore2 γ11 γ21 ⊢
-          |={⊤}=> myWP2_loop (∃ v, pc ↦ᵣ SyncVal v ∗ ⌜exitCond v⌝)
-        ∗ (mem_inv2 _ μ12 μ22 ={⊤,∅}=∗ ⌜φ⌝)
-    )%I -> φ.
-  Proof.
-    intros Heval1 Heval2 Hwp.
-    apply nsteps_to_lsteps in Heval1.
-    destruct Heval1 as (l1 & Hl1 & Heval1).
-    refine (uPred.pure_soundness _
-              (step_fupdN_soundness_gen (Σ := sailΣ2) _ HasLc (list_sum_plus_one l1) (list_sum_plus_one l1) _)).
-    iIntros (Hinv) "Hcred'".
-    iMod (create_resources Hinv γ11 γ21 μ11 μ21) as (regs1 regs2 memG) "(Hmem & Rmem & Hregs & Rregs)".
-    pose (sG := @SailGS2 sailΣ2 Hinv (SailRegGS2 (SailRegGS (@reg_pre_inG2_left _ (@subG_sailGpreS _ _)) regs1) (SailRegGS (@reg_pre_inG2_right _ (@subG_sailGpreS _ _)) regs2)) memG).
-    specialize (Hwp _ sG).
-    iPoseProof (Hwp with "[$Rmem $Rregs]") as "Hwp2".
-    clear Hwp.
-    iStopProof.
-    revert Heval1 Heval2.
-    revert γ11 μ11 γ21 μ21 n Hl1.
-    induction l1; iIntros (γ11 μ11 γ21 μ21 n Hl1 Heval1 Heval2) "(Hcred & Hmem & Hregs & Hwp2)".
-    - inversion Heval1. cbn in Hl1. subst.
-      inversion Heval2. subst.
-      iMod "Hwp2" as "[_ Hcont]".
-      iMod ("Hcont" with "Hmem") as "%Hφ".
-      cbn. done.
-    - inversion Heval1 as [ | ? ? γ1 ? μ1 ? nEC1 Hstep1 Hevaln1]. clear Heval1. subst.
-      inversion Heval2. subst. clear Heval2.
-      rename H1 into Hstep2. rename H4 into Hevaln2. rename H0 into nEC2.
-      specialize (IHl1 _ _ _ _ _ eq_refl Hevaln1 Hevaln2).
-      rewrite fixpoint_myWP2_loop_eq.
-      unfold myWP2_loop_fix, step_then.
-      iMod "Hwp2" as "([H | Hwp2] & Hφ)".
-      + iDestruct "H" as (v) "(Hpc & %Hec)".
-        unfold reg_pointsTo2.
-        iPoseProof (reg_valid2 with "[$Hregs] [$Hpc]") as "(%eq1 & _)".
-        rewrite eq1 in nEC1. tauto.
-      + iDestruct "Hwp2" as "(%v & Hpc & Hwand)".
-        iPoseProof ("Hwand" with "Hpc") as "Hwp2".
-        iPoseProof (semWP2_preservation' Hstep1 Hstep2 with "[$Hmem $Hregs]") as "Hwp".
-        iSpecialize ("Hwp" with "Hwp2").
-        iMod "Hwp".
-        change (list_sum_plus_one (a :: l1)) with (a + 1 + list_sum_plus_one l1).
-        iAssert (|={∅}▷=>^a |={∅}=>  |={∅}▷=> |={∅}▷=>^(list_sum_plus_one l1) ⌜φ⌝)%I with "[-]" as "H"; last first.
-        { do 2 rewrite step_fupdN_add. destruct a. done. by iApply step_fupdN_S_fupd. }
-        iApply (step_fupdN_wand with "Hwp").
-        iIntros ">(Hmem & Hregs & Hwp)".
-        rewrite semWP2_val.
-        iMod "Hwp" as "Hwp".
-        rewrite (into_sep_lc_add (a + 1) (list_sum_plus_one l1)).
-        rewrite (into_sep_lc_add a 1).
-        iDestruct "Hcred" as "[[Hcreda Hcred1] Hcredl]".
-        iMod (lc_fupd_elim_later with "Hcred1 Hwp") as "Hwp".
-        now iMod (IHl1 with "[$Hmem $Hcredl $Hregs $Hwp $Hφ]") as "IHl".        
   Qed.
 
     Lemma semWP2_preservation_strong `{sailGS2 Σ} n {s11 s21} {γ11 γ12 γ21} {μ11 μ12 μ21}
@@ -772,11 +559,6 @@ Section AdequacyTools.
   Lemma regPstsTo_sync_is_nonsync `{sailGS2 Σ} σ r (v : Val σ) : r ↦ᵣ NonSyncVal v v ⊣⊢ r ↦ᵣ SyncVal v.
   Proof.
     unfold reg_pointsTo2. auto.
-  Qed.
-
-  Lemma interp_pstsTo_sync_is_nonsync `{sailGS2 Σ} r v : interp_ptsto r (NonSyncVal v v) ∗-∗ interp_ptsto r (SyncVal v).
-  Proof.
-    unfold interp_ptsto. auto.
   Qed.
 
   (* Word-level analog of regPstsTo_sync_is_nonsync *)
@@ -997,46 +779,6 @@ Section AdequacyTools.
           cbn -[N.mul] in *.
         now Lia.lia.
         unfold lenAddr in Hrep. lia.
-  Qed.
-
-  Lemma instrsMemory `{sailGS2 Σ} {μ1 μ2 : Memory} (start : N) ws instrs :
-    (start + 4 * N.of_nat (length instrs) < lenAddr)%N ->
-    mem_has_instrs μ1 (bv.of_N start) ws instrs ->
-    mem_has_instrs μ2 (bv.of_N start) ws instrs ->
-    @mem_res2_without_leak _ sailGS2_memGS μ1 μ2 ⊢ |={⊤}=>
-      ptsto_instrs (instrs_of_list (bv.of_N start) instrs).
-  Proof.
-    iIntros (Hrep Hinit1 Hinit2) "Hmem".
-    unfold mem_res2_without_leak, IrisInstance.RiscvPmpIrisAdeqParameters.mem_res_without_leak.
-    replace liveAddrs with
-      (bv.seqBv (n := 32) (bv.of_N minAddr) start ++
-         bv.seqBv (n := 32) (bv.of_N start) (4 * N.of_nat (length instrs)) ++
-         bv.seqBv (n := 32) (bv.of_N start + bv.of_N (4 * N.of_nat (length instrs)))
-                  (lenAddr - start - 4 * N.of_nat (length instrs))).
-    2: {
-      assert (Heq : (bv.of_N minAddr + bv.of_N start : bv 32)%bv = bv.of_N start).
-      { rewrite bv.of_N_add. f_equal. }
-      rewrite <- Heq.
-      rewrite <- !bv.seqBv_app.
-      apply f_equal. lia.
-    }
-    iDestruct "Hmem" as "[[[Hbefore1 [Hinst1 Hrest1]] Htr1] [[Hbefore2 [Hinst2 Hrest2]] Htr2]]".
-    iModIntro.
-    (* ptsto_instrs is now ∃ words over the word-indexed form; the witness is
-       the word list mem_has_instrs already supplies. *)
-    iExists (words_of_list (bv.of_N start) ws).
-    iApply (intro_ptsto_instrs (μ1 := μ1) (μ2 := μ2)); eauto.
-    { match goal with
-      | |- (_ + bv.bin ?a < _)%N =>
-          assert (Hb : (bv.bin a <= start)%N) by apply bv.bin_of_N_decr
-      end.
-      (* The gmap import activates a Zify rewrite of bv.bin (bv.of_N _) into
-         _ mod 2^word; the huge modulus makes lia's certificate search fail,
-         so make the atom opaque first. *)
-      set (B := bv.bin (bv.of_N start)) in *; clearbody B. lia. }
-    (* `all:` rather than a bare `auto`: the explicit iModIntro above leaves one
-       fewer goal than the implicit modality handling did. *)
-    iFrame. all: auto.
   Qed.
 
   (* ------------------------------------------------------------------ *)
@@ -1287,45 +1029,14 @@ Section AdequacyTools.
     change (ty.Val ty_word) with (bv word) in *. lia.
   Qed.
 
-  (* The contiguous layout (data words at start + 4·|instrs| + 4·i), as a
-     corollary of instrsAndDataMemory_at. *)
-  Lemma instrsAndDataMemory `{sailGS2 Σ} {μ1 μ2 : Memory} (start : N) ws_instrs data_specs instrs :
-    (start + 4 * N.of_nat (length instrs) +
-     4 * N.of_nat (length data_specs) < lenAddr)%N →
-    mem_has_instrs μ1 (bv.of_N start) ws_instrs instrs →
-    mem_has_instrs μ2 (bv.of_N start) ws_instrs instrs →
-    (∀ i spec, data_specs !! i = Some spec →
-      spec.1 = (start + 4 * N.of_nat (length instrs)
-                + 4 * N.of_nat i)%N) →
-    @mem_res2_without_leak _ sailGS2_memGS μ1 μ2 ⊢ |={⊤}=>
-      ptsto_instrs (instrs_of_list (bv.of_N start) instrs) ∗
-      interp_mem_with_memory μ1 μ2 data_specs.
-  Proof.
-    intros Hlen HMem1 HMem2 HDataAddrs.
-    eapply instrsAndDataMemory_at; [lia|exact HMem1|exact HMem2|].
-    apply contig_data_layout; assumption.
-  Qed.
-
   (* Definition pcOutOfInstrs_WP2_loop `{sailGS2 Σ} instrs := *)
   (*   myWP2_loop *)
   (*   (∃ γ0 γ3 : RegStore, own_regstore2 γ0 γ3 ∗ *)
   (*                          ⌜pcOutOfInstrs (bv.of_N init_addr) instrs (read_register γ0 pc) *)
   (*                        ∨ pcOutOfInstrs (bv.of_N init_addr) instrs (read_register γ3 pc)⌝)%I. *)
 
-  Definition pcOutOfInstrs_WP2_loop `{sailGS2 Σ} instrs :=
-    myWP2_loop
-      (∃ a, pc ↦ᵣ a ∗
-                             ⌜pcOutOfInstrs (bv.of_N init_addr) instrs (ty.projLeft a)
-                           ∨ pcOutOfInstrs (bv.of_N init_addr) instrs (ty.projRight a)⌝)%I.
-
   Definition exitCond_WP2_loop `{sailGS2 Σ} (exitCond : bv xlenbits -> bool) : iProp Σ :=
     myWP2_loop (∃ v, pc ↦ᵣ SyncVal v ∗ ⌜exitCond v⌝)%I.
-
-  Definition pcBehindInstrs_WP2_loop `{sailGS2 Σ} start instrs :=
-    myWP2_loop
-      (∃ γ0 γ3 : RegStore, own_regstore2 γ0 γ3 ∗
-                             ⌜pcBehindInstrs start instrs (read_register γ0 pc)
-                           ∨ pcBehindInstrs start instrs (read_register γ3 pc)⌝)%I.
 
     Import iris.base_logic.lib.iprop iris.proofmode.tactics.
     Import RiscvPmpIrisInstanceWithContracts.
@@ -2088,57 +1799,6 @@ Section AdequacyTools.
       now apply postprocess_sound in H.
     Qed.
 
-    Lemma sound_scfg_verification_condition_myWP2_w {Γ pre post instrs cexit fuel}
-        (words : bv xlenbits -> bv word)
-        (* the ALIASES, never a spelled-out tuple.  This is now the SIXTH
-           signature caught with a literal `list (Term _ ty_xlenbits * AST)` in
-           it (five in VerifierRel.v), and every one of them silently failed to
-           track BOTH table columns added since — the word column and then
-           AnnotInstr.  The type error always surfaces far from the cause. *)
-        {tbl : SInstrTable (wlctx Γ)}
-        {exits : SExitTable (wlctx Γ)}
-        (Hverif : safeE (Contracts.cfg_postprocess (
-            scfg_verification_condition
-              pre tbl exits fuel post wnil)))
-        (ι : Valuation Γ) (ExitCond : iProp Σ)
-        (Hif : itable_rel (w := wlctx Γ) instrs tbl ι)
-        (Hef : etable_rel (w := wlctx Γ) cexit exits ι) :
-      (* The block premise.  Blocks ride in `instrs` and hence in `tbl`, so
-         this is the ONLY thing they add at this level. *)
-      ⊢ blocksSound words instrs -∗
-        ∀ a : RelVal ty_xlenbits,
-          asn.interpret pre (ι.["a"∷ty_xlenbits ↦ a]) ∗ ⌜secLeak a⌝ ∗
-          pc ↦ᵣ a ∗ (∃ v, nextpc ↦ᵣ v) ∗
-          ptsto_instrs_w words (ai_instr <$> instrs) -∗
-          (∀ an,
-             ⌜∃ v, an = SyncVal v ∧ exit_hit cexit v = true⌝ ∗
-             pc ↦ᵣ an ∗ (∃ v, nextpc ↦ᵣ v) ∗
-             ptsto_instrs_w words (ai_instr <$> instrs) ∗
-             (* the exit assertion — see sound_cexec_triple_addr_myWP2 *)
-             asn.interpret post (ι.["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ an]) -∗
-             ExitCond) -∗
-          myWP2_step ExitCond.
-    Proof.
-      assert (Htrip : forall wds : bv xlenbits -> bv word,
-                 cexec_triple_addr None pre instrs wds
-                   cexit fuel post tbl exits (λ _ _, True) []).
-      { intros wds.
-        apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.
-        (* the world pinned: cfg_postprocess is stated at [ctx], from which
-           `apply` cannot recover wnil (MicroSail's symbolic_vcgen_fuel_soundness
-           does the same) *)
-        apply (LogicalSoundness.psafe_safe (w := wnil)) in Hverif; [|done].
-        revert Hverif.
-        apply rcfg_verification_condition.
-        - easy.
-        - constructor. }
-      iIntros "#Hbs" (a) "Hpre Hk".
-      iPoseProof (sound_cexec_triple_addr_myWP2_w words ExitCond Hif Hef Htrip with "Hbs")
-        as "Hrun".
-      iApply ("Hrun" $! a with "[] Hpre Hk").
-      iModIntro. cbn [cself_of option_map selfSound]. done.
-    Qed.
-
     (* The loop VC's self-call, at a valuation: the block `b` with its fixed
        parameters, which are the fixed part of the run's own valuation. *)
     Lemma cself_of_self_of_blk (b : BlkAnnot) (ι : Valuation (blk_ctx b))
@@ -2436,14 +2096,6 @@ Definition blkValid (b : BlkAnnot) : Prop :=
    at any base. *)
 Definition annotsValid (l : list AnnotInstr) : Prop :=
   List.Forall (fun ai => forall b, ai_block ai = Some b -> blkValid b) l.
-
-(* A program with no block annotations: every example written as a plain
-   list of ASTs (with Verifier.ai_block_none_of_AST). *)
-Lemma annotsValid_of_none (l : list AnnotInstr) :
-  List.Forall (fun ai => ai_block ai = None) l -> annotsValid l.
-Proof.
-  apply List.Forall_impl. intros ai H b Hb. rewrite H in Hb. discriminate.
-Qed.
 
 (* ---- blocksSound FROM ANNOTATIONS THAT CARRY THEIR VALIDITY --------------
    (PLAN-valid-blk-annot.md Phase 3.)  For a program written as

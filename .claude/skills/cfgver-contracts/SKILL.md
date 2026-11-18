@@ -78,8 +78,7 @@ Definition ValidCFGVerifierContract {R} (c : @CFGVerifierContract R) : Prop :=
 (* The witness is TYPED: each block carries its blkValid proof (vb_ok). *)
 ```
 
-Every bridge takes this (`EndToEnd.v`, `GenCompose.contract_run` / `seg_run` /
-`loop_*`). A loop's own VC is `cfg_vc_loop` (**cfgver-loop-vc**).
+Every bridge takes this (`EndToEnd.v`, `GenCompose.contract_run`). A loop's own VC is `cfg_vc_loop` (**cfgver-loop-vc**).
 
 - **Block-free program:** `solve_valid <VC>`.
 - **Program with blocks:** write its `LV` in the heavy Result file (blocks as
@@ -118,8 +117,8 @@ subset of the program (checked by `blk_code_in`) needs no hand-written Iris:
 **When you do compose by hand:** the caller owns `ptsto_instrs P` of the WHOLE
 program and runs the segment with **`GenCompose.contract_run`**. Its table-side
 premises are the placement, a no-wrap fit, and `instrs_of_list pbase
-(cfg_instrs c) ⊆ P` (typically `Tables.instrs_of_list_segment` lifted by
-`map_fmap_mono`). It derives table faithfulness itself and hands the
+(cfg_instrs c) ⊆ P` (a sub-map of `instrs_of_list` at the
+program's base, lifted by `map_fmap_mono`). It derives table faithfulness itself and hands the
 instruction ownership back. Users: `SwapComposedResult`,
 `CountdownComposedResult`, `TwoLoopsComposedResult`. Two traps:
 
@@ -127,8 +126,8 @@ instruction ownership back. Users: `SwapComposedResult`,
   record field coerces a `list AST`; `ptsto_instrs` and `itable_rel` do not.
   Symptom: "Cannot infer the implicit parameter M of fmap" on `<$>`.
 - **Define the program AS the decomposition** (`padded_annot := pl_pre ++
-  pl_seg ++ pl_post`, all three named), so `instrs_of_list_segment`'s
-  `pre ++ seg ++ post` matches syntactically.
+  pl_seg ++ pl_post`, all three named), so the `pre ++ seg ++ post`
+  split matches syntactically.
 
 ## Hand-writing a contract: the assertion vocabulary
 

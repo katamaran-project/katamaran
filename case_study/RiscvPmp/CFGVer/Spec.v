@@ -128,9 +128,6 @@ Module RiscvPmpCFGVerifSpec <: Specification RiscvPmpBase RiscvPmpSignature Risc
   Definition term_eqb {Σ} (e1 e2 : Term Σ ty_regno) : Term Σ ty.bool :=
     term_binop (bop.relop bop.eq) e1 e2.
 
-  Definition term_eqb_1 {Σ} (e1 e2 : Term Σ (ty.bvec 1)) : Term Σ ty.bool :=
-    term_binop (bop.relop bop.eq) e1 e2.
-
   Local Notation "e1 '=?' e2" := (term_eqb e1 e2).
 
   Definition z_term {Σ} : Z -> Term Σ ty.int := term_val ty.int.
@@ -198,15 +195,8 @@ Module RiscvPmpCFGVerifSpec <: Specification RiscvPmpBase RiscvPmpSignature Risc
     (asn.match_bool (r =? term_val ty_regno (bv.of_N 31)) (asn x31)
      ⊥))))))))))))))))))))))))))))))).
 
-    Definition asn_with_reg_1 {Σ} (r : Term Σ (ty.bvec 1)) (asn : Reg ty_xlenbits -> Assertion Σ) (asn_default : Assertion Σ) : Assertion Σ :=
-     asn.match_bool (term_eqb_1 r (term_val (ty.bvec 1) (bv.of_N 0))) (asn_default)
-    (asn.match_bool (term_eqb_1 r (term_val (ty.bvec 1) (bv.of_N 1))) (asn x1)⊥).
-
   Definition asn_reg_ptsto {Σ} (r : Term Σ ty_regno) (w : Term Σ ty_word) : Assertion Σ :=
     asn_with_reg r (fun r => asn.chunk (chunk_ptsreg r w)) (w = term_val ty_word bv.zero).
-
-  Definition asn_reg_ptsto_1 {Σ} (r : Term Σ (ty.bvec 1)) (w : Term Σ ty_word) : Assertion Σ :=
-    asn_with_reg_1 r (fun r => asn.chunk (chunk_ptsreg r w)) (w = term_val ty_word bv.zero).
 
   Local Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
 

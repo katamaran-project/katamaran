@@ -452,8 +452,6 @@ Import asn.notations.
 
     Definition mem_rel_keys (specs : list mem_spec_rel) : list N :=
       List.map (fun s => let '(k, _) := s in k) specs.
-    Definition mem_full_keys (specs : list mem_cell) : list N :=
-      List.map (fun s => let '(a, _) := s in a) specs.
 
     (* Empty classes emit NOTHING -- an `asn.exist` of width 0 would cost a
        logic variable for no cells, which is exactly what this builder exists
@@ -653,26 +651,6 @@ Import asn.notations.
       ∗ gen_mem_priv_class_ks_bytes
           (mem_rel_keys
              (List.filter (fun s => andb (mem_spec_is_exist s) (negb (mem_spec_is_pub s))) specs)).
-
-    (* bound: an N ≥ (max accessed byte offset)+4, so the fetch/access upper
-       bounds are dischargeable from unsigned p + bound ≤ lenAddr. *)
-    Definition gen_contract_rel
-        (reg_specs : list reg_spec_rel)
-        (mem_specs : list mem_spec_rel)
-        (instrs : list AST)
-        (bound : N)
-        (fl : nat)
-        : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      @MkCFGVerifierContract ["p" :: ty_xlenbits]
-        (term_var "p")
-        (exit_of_off (term_var "p") (4 * N.of_nat (length instrs)))
-        ( asn_pc_eq (term_var "p")
-          ∗ asn.formula (formula_relop bop.le
-               (term_binop bop.plus (term_unop uop.unsigned (term_var "p"))
-                  (term_val ty.int (Z.of_N bound)))
-               (term_val ty.int (Z.of_N lenAddr)))
-          ∗ gen_pre_rel reg_specs ∗ gen_mem_pre_rel mem_specs )
-        instrs fl asn_no_post.
 
     (* ================================================================== *)
     (* THE UNIFIED BUILDER (PLAN-unify-generators.md stage 3).             *)

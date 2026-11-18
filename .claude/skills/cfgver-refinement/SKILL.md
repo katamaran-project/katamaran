@@ -56,8 +56,7 @@ model, discharged by case analysis inside the proof. That is why
 Above the executors sits `cexec_triple_addr`: demonic Σ/pc intro → ASSUME
 `itable_faith`/`etable_faith` at the chosen valuation → `produce req` → run →
 `consume ens`. `run` performs **no leakcheck**. The guard makes the triple hold
-vacuously except at the one valuation the end-to-end proof discharges it at
-(`refine_guard`).
+vacuously except at the one valuation the end-to-end proof discharges it at.
 
 ## `RefineCompat` — the relation structure
 

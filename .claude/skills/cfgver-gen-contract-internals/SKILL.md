@@ -119,7 +119,7 @@ UNCHANGED (`has_pm`). Soundness: `asn_canon_interp` (`⊣⊢`) and
 `asn_canon_interp_ext` (under `extend_to_minimal_pre`). A proof that reads the
 shape of a generated contract does
 `cbn -[… asn_canon]. rewrite asn_canon_interp. cbn …` (worked cases:
-`GenCompose.blkValid_of_spec`, `loop_one_trip`, `Example/CountdownRecResult.v`).
+`GenCompose.blkValid_of_spec`, `Example/CountdownRecResult.v`).
 
 A NON-LEAF function (worked case `Example/Rsa/RsaSpikeSub2.v`, a caller with
 a frame and a tail call): its `code` is ITSELF AND ITS CALLEES as linked —

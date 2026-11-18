@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-18). STARTED; Phases 0-1 done.**
+> **HANDOFF (2026-11-18). STARTED; Phases 0-2 done.**
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -29,7 +29,27 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   `Muladd/MuladdParamInstrs.v` header comment still names ZZMuladdFullN2.v
 >   (comment only; fix when that file is next edited, e.g. Phase 3/4).
 >   Other plans (PLAN-muladd-full, -composed) name the probes as history.
-> - NEXT: Phase 2 (dead code and history comments in framework files).
+> - Phase 2 DONE: dead declarations in the 15 framework files removed by
+>   reach.py to a fixed point (239 names minus the Keep list), plus a manual
+>   cut of GenSegment scaffolding and orphan comments in GenSegment/GenCompose;
+>   all archived verbatim in `.claude/archive/cleanup-framework-dead-2026-11-18.md`
+>   (source ranges at `c3ec08b0`). LoopSpec and `gen_contract_rel` removed.
+>   `#[local] Existing Instance asn.sub_assertion` in GenCompose went too (still
+>   compiles). Kept with a `TESTS:` comment in Verifier.v: ghost_binds_nil, the
+>   table self-tests. Phase check green: `.vo` of the whole framework chain +
+>   GenProg/Validity/SpecLists (389 s user, 8.1 GB peak), five sentinels `-vok`
+>   green. Closure restore is NOT per phase any more: ONE at the end of Phase 6.
+>   After wc -l: Verifier 2466, VerifierRel 2924, EndToEnd 2508, GenCompose 580,
+>   GenSegment 951, GenContract 838, Spec 969, SpecIris 1448, Adequacy 2130,
+>   Contracts 840, Tables 350, TablesRel 377, GenProg 267, Validity 192,
+>   SpecLists 160.
+>   NOT done in Phase 2: history-comment pruning in Verifier.v, VerifierRel.v,
+>   SpecIris.v, Adequacy.v (only orphans of deleted code removed); still-stale
+>   skill DESCRIPTIONS (gated by skill-routing-maintenance): cfgver-gen-contract
+>   and cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
+>   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma.
+>   Fold both into Phase 3 or let Emiel route them.
+> - NEXT: Phase 3 (remove the dead-variable drop; rsolve on rexFS).
 > - Nothing is waiting on Emiel.
 
 ## 0. The tool: `tools/reach.py`
@@ -192,11 +212,10 @@ one of the STOP conditions reports to Emiel; it does not improvise.
 - One branch `issue/cleanup`; one commit per step, `WIP (LLM): …`.
 - Deletion follows §0's three rules.
 - Checks follow the `phase-check` skill: full proof check of the edited
-  files, `-vos` for their users, the sentinel set. A restore of the full
-  closure runs ONCE per phase, at its end, `-j1`. Emiel approved these
-  restores for every phase in advance (2026-11-18): run them without asking,
-  under an RSS watchdog; STOP only if a file fails or exceeds 1.5× its
-  baseline.
+  files, `-vos` for their users, the sentinel set.
+- Per phase: the phase check only. ONE full closure restore at the end of
+  the plan, before the merge (Emiel, 2026-11-18; pre-approved, -j1, RSS
+  watchdog, stop on failure or >1.5x baseline).
 - Docs travel with code (§4), in the same commit.
 - A phase that would change the statement surface (`Noninterference.v`,
   `Layout.v`, `Example/*Result.v` statements, `*_instrs`) STOPS and asks.
@@ -255,7 +274,7 @@ Deletion only; no statement or proof that stays is edited.
    `VerifierRel.v` 246–256, 750–773, 2069–2093, 2137–2144, 2690–2713,
    2904–2943; `SpecIris.v` about 70 lines of commented-out code. (The
    comments about the drop go in Phase 3.)
-3. [Sonnet] Phase check, then one restore of the CFGVer closure.
+3. [Sonnet] Phase check.
 
 Exit check: no VC script changed; sentinels within noise of the baseline.
 STOP if a deletion makes a kept file fail: the name was reached through an
@@ -309,7 +328,7 @@ port time; nothing to do now.
    Same fallback.
 5. [Opus] `Adequacy.v:1743–1765` uses `cexec_cfg_addr`: adapt if its shape
    changed.
-6. [Sonnet] Restore; run EVERY sentinel VC unchanged.
+6. [Sonnet] Phase check; run EVERY sentinel VC unchanged.
 
 Exit check: the same VC scripts close, time and memory within noise.
 STOP if any VC script needs a change.
@@ -485,7 +504,9 @@ only through `make` (about 6 minutes).
    `Adequacy.v` the `intro_ptstomem_word` twins (L788–907) and the three
    copies of the `Htrip` discharge; `SpecIris.v` a prologue tactic for the
    19 `clem_arrv_*_sound` lemmas.
-6. [Opus, with Emiel] The merge gate, once, then the merge into
+6. [Sonnet] Full closure restore: `-j1`, RSS watchdog, pre-approved (Emiel,
+   2026-11-18); stop on failure or >1.5x baseline.
+7. [Opus, with Emiel] The merge gate, once, then the merge into
    `KatamaranRel` (`branch-workflow`; comprehension check first).
 
 ## 4. Documentation that names removed code

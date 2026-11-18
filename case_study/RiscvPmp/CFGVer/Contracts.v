@@ -826,12 +826,6 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
 
     Notation "r '↦ᵣ' v" := (asn_regidx_pts r v) (at level 70) : asn_scope.
 
-    Ltac unfold_asn_regidx_pts :=
-      match goal with
-      | |- context[asn.interpret (asn_regidx_pts ?r ?v) ?ι] =>
-          change (asn.interpret (asn_regidx_pts ?r ?v) ?ι) with
-          (lptsreg r (inst_term v ι))
-      end.
     Notation "a '↦ₘ' t" := (asn.chunk (chunk_user (@ptstomem bytes_per_word) [a; t])) (at level 70).
 
     Definition asn_init_pc {Σ} (start : Val ty_xlenbits) : Assertion (Σ ▻ "a" :: ty_xlenbits) :=
@@ -841,9 +835,6 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
       term_var "a" = t.
 
     Local Notation term_pc_val := (term_var "a").
-
-    Definition asn_next_pc_eq {Σ} (t : Term (Σ ▻ "an" :: ty_xlenbits) ty_xlenbits) : Assertion (Σ ▻ "an" :: ty_xlenbits) :=
-      term_var "an" = t.
 
     Import SymProp.notations.
     Import Erasure.notations.

@@ -190,10 +190,6 @@ Module RiscvPmpIrisInstanceWithContracts.
     iExists (SyncVal true). iSplitR; first auto. by iFrame "HL HR".
  Qed.
 
-  (* Important sanity condition on mmio predicates - NOTE: could be in typeclass, together with the condition that reads are either all accepted, or none of them are *)
-  Lemma mmio_pred_cons {bytes : nat} t e: event_pred bytes e → mmio_pred bytes t → mmio_pred bytes (cons e t).
-  Proof. now apply List.Forall_cons. Qed.
-
   (* Lemma mmio_write_sound `{!sailGS Σ} `(H: restrict_bytes bytes) : *)
   (*   TValidContractForeign (@RiscvPmpCFGVerifSpec.sep_contract_mmio_write _ H) (mmio_write H). *)
   (* Proof. *)

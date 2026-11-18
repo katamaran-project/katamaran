@@ -1832,14 +1832,6 @@ Import IrisModel.RiscvPmpIrisBase.
           apply List.map_ext; intros ?; apply (f_equal2 pair); [lia | reflexivity]
       end.
 
-  Lemma words_at_app (a : N) (l1 l2 : list (val_spec (Val ty_word))) :
-    words_at a (l1 ++ l2) = words_at a l1 ++ words_at (a + 4 * N.of_nat (length l1)) l2.
-  Proof.
-    revert a. induction l1 as [|w l1 IH]; intros a; cbn [app words_at length].
-    - f_equal. lia.
-    - rewrite IH. f_equal. f_equal. f_equal. lia.
-  Qed.
-
   (* A block of n equal words, as cells: what concretize_data's arrays are. *)
   Lemma words_at_repeat (a : N) (s : val_spec (Val ty_word)) (n : nat) :
     words_at a (repeat s n) = List.map (fun i => ((a + 4 * N.of_nat i)%N, s)) (seq 0 n).
@@ -1947,100 +1939,6 @@ Import IrisModel.RiscvPmpIrisBase.
     iApply (gen_implpre_mem_bytes_class byte_data init_addr _
               HInitMem1b HInitMem2b).
     iExact "Hbyte".
-  Qed.
-
-  (* Kept as an ALIAS of gen_contract_noninterferent_u: since
-     PLAN-exit-targets.md there is no exit to specialise, so the two say the
-     same thing. *)
-  Lemma gen_contract_noninterferent_u_simple
-      (reg_specs : list reg_spec_rel)
-      (word_data : list mem_spec_rel)
-      (byte_data : list mem_spec_rel)
-      (instrs : list AST) (bound : N) (fuel : nat) (init_addr : N)
-      (HND : NoDup (map reg_spec_idx (map (concretize_reg init_addr) reg_specs)))
-      (HDataAddrs : ∀ i spec,
-          ((map (concretize_mem init_addr) (word_data ++ byte_data))) !! i = Some spec →
-          spec.1 = (init_addr + 4 * N.of_nat (length instrs)
-                    + 4 * N.of_nat i)%N)
-      (Hlen : (init_addr + 4 * N.of_nat (length instrs) +
-               4 * N.of_nat (length (word_data ++ byte_data)) < lenAddr)%N)
-      (Hbound : (init_addr + bound < lenAddr)%N)
-      (* ANNOTATION-FREE since 2026-09-23.  The hint list, the strip equation
-         and the block obligations are all SEALED inside
-         ValidCFGVerifierContract; a caller supplies this in one line with
-         `solve_valid <its own VC>` and never names a hint. *)
-      (valid_contract : ValidCFGVerifierContract
-          (gen_contract_u reg_specs word_data byte_data instrs
-             bound fuel)) :
-    ni_cells init_addr instrs (init_addr + 4 * N.of_nat (length instrs))
-      (map (concretize_reg init_addr) reg_specs)
-      (map (concretize_mem init_addr) (word_data ++ byte_data)).
-  Proof.
-    exact (gen_contract_noninterferent_u HND HDataAddrs Hlen Hbound valid_contract).
-  Qed.
-
-  (* The UNCLASSED bridge, over gen_contract_rel (one existential per memory
-     cell).  Deleted 2026-08-18 as callerless (59492f5f), RESTORED 2026-09-29
-     for the flat muladd with loop blocks (Example/ZZMuladdBlk.v): classing
-     would turn its secret cells into slices of one wide variable, while the
-     loop blocks' entry ghosts build their arrays from individual cells.
-     Proof = _u's with the memory half through the concretize rewrite, which
-     IS available unclassed (gen_mem_pre_rel_concretize + gen_implpre_mem). *)
-  Lemma gen_contract_noninterferent_rel
-      (reg_specs : list reg_spec_rel) (mem_specs : list mem_spec_rel)
-      (instrs : list AST) (bound : N) (fuel : nat) (init_addr : N)
-      (HND : NoDup (map reg_spec_idx (map (concretize_reg init_addr) reg_specs)))
-      (HDataAddrs : ∀ i spec,
-          ((map (concretize_mem init_addr) mem_specs)) !! i = Some spec →
-          spec.1 = (init_addr + 4 * N.of_nat (length instrs)
-                    + 4 * N.of_nat i)%N)
-      (Hlen : (init_addr + 4 * N.of_nat (length instrs) +
-               4 * N.of_nat (length mem_specs) < lenAddr)%N)
-      (Hbound : (init_addr + bound < lenAddr)%N)
-      (valid_contract : ValidCFGVerifierContract
-          (gen_contract_rel reg_specs mem_specs instrs bound fuel)) :
-    ni_cells init_addr instrs (init_addr + 4 * N.of_nat (length instrs))
-      (map (concretize_reg init_addr) reg_specs)
-      (map (concretize_mem init_addr) mem_specs).
-  Proof.
-    intros γ1 γ2 μ1 μ2 ws Hmem1 Hmem2 HpubReg HpubMem
-      HInitReg1 HInitReg2 HInitMem1 HInitMem2
-      γ1curpriv γ2curpriv γ1pc γ2pc Htrace n γ1' μ1' steps1.
-    assert (HexitFaith : etable_rel (w := wlctx ["p"∷ty_xlenbits])
-      (ty.SyncVal (bv.of_N (init_addr + 4 * N.of_nat (length instrs))))
-      (exit_of_off (term_var "p") (4 * N.of_nat (length instrs)))
-      ([env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)])).
-    { rewrite <- bv.of_N_add. now apply etable_faith_exit_of_off. }
-    eapply (@cfg_instrs_endToEnd_with_memory γ1 γ2 γ1' μ1 μ2 μ1'
-      instrs (init_addr + 4 * N.of_nat (length instrs)) n ws
-      ["p"∷ty_xlenbits] ([env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)])
-      (gen_public_regs (map (concretize_reg init_addr) reg_specs)) HpubReg
-      ((map (concretize_mem init_addr) mem_specs)) HpubMem
-      (gen_contract_rel reg_specs mem_specs instrs bound fuel)
-      valid_contract eq_refl
-      init_addr
-      eq_refl HexitFaith HDataAddrs).
-    all: try eauto.
-    2: { rewrite !length_map. exact Hlen. }
-    intros Σ H.
-    iIntros "(Hregs & Hmemdata & Hpriv & #Hinv)".
-    cbn.
-    iFrame "Hpriv #".
-    iSplitL "".
-    { iSplit; [iPureIntro | done]. cbn [ty.valToRelVal]. reflexivity. }
-    iSplitL "".
-    { iSplit; [iPureIntro | done]. unfold bv.unsigned.
-      pose proof lenAddr_rep as Hexp.
-      assert (Hib : (init_addr < bv.exp2 xlenbits)%N).
-      { set (E := bv.exp2 xlenbits) in *; clearbody E. lia. }
-      rewrite (bv.bin_of_N_small Hib). lia. }
-    iSplitL "Hregs".
-    { rewrite gen_pre_rel_concretize.
-      iApply (gen_implpre (map (concretize_reg init_addr) reg_specs) _ HpubReg HND HInitReg1 HInitReg2).
-      iExact "Hregs". }
-    rewrite gen_mem_pre_rel_concretize.
-    iApply (gen_implpre_mem (map (concretize_mem init_addr) mem_specs) _ HInitMem1 HInitMem2).
-    iExact "Hmemdata".
   Qed.
 
   (* ------------------------------------------------------------------- *)

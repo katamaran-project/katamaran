@@ -87,7 +87,7 @@ term — for `cfg_exit := exit_of_off p off` discharge it with
 
 **No annotation appears here.** Every bridge —
 this one, `_with_memory`, `cfg_instrs_verified`/`_safe`(`_with_mem`),
-`GenCompose.contract_run`/`seg_run`/`loop_*` — takes only the SEALED
+`GenCompose.contract_run` — takes only the SEALED
 `ValidCFGVerifierContract contract` (`Validity.v`) and states memory over the
 plain `list AST`. The annotated list, the raw `cfg_vc`, and block validity live
 inside the seal, and are supplied only where the contract is proved valid:

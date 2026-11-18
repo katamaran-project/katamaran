@@ -596,13 +596,6 @@ Local Arguments List.cons {_} & _ _.
 Coercion list_AST_AnnotInstr (l : list AST) : list AnnotInstr :=
   List.map AST_AnnotInstr l.
 
-(* Every program written as a plain list of ASTs carries NO block contracts.
-   This is what lets each existing example discharge blocksSound (Adequacy.v)
-   in one line without its statement being restricted. *)
-Lemma ai_block_none_of_AST (l : list AST) :
-  List.Forall (fun ai => ai_block ai = None) (list_AST_AnnotInstr l).
-Proof. apply List.Forall_map, List.Forall_forall. reflexivity. Qed.
-
 (* A program written as a plain list of ASTs strips back to itself.  Used by
    the soundness bridge to discharge `strip a = cfg_instrs c` for the
    un-annotated case (PLAN-contract-ast §2.2).  A real lemma rather than
@@ -653,18 +646,6 @@ Definition AST_AnnotInstrV {Valid : BlkAnnot -> Prop} (i : AST) : AnnotInstrV Va
 Lemma strip_eraseV {Valid} (l : list (AnnotInstrV Valid)) :
   strip (List.map eraseV l) = List.map aiv_instr l.
 Proof. unfold strip. rewrite List.map_map. reflexivity. Qed.
-
-(* `strip` commutes with slicing, so a SEGMENT of the annotated program strips
-   to the same segment of the AST program.  This is what lets the soundness
-   bridge discharge `strip a = cfg_instrs c` for a generated segment contract,
-   whose cfg_instrs is `firstn take (skipn skip (strip prog))`. *)
-Lemma strip_firstn (n : nat) (l : list AnnotInstr) :
-  strip (List.firstn n l) = List.firstn n (strip l).
-Proof. unfold strip. now rewrite List.firstn_map. Qed.
-
-Lemma strip_skipn (n : nat) (l : list AnnotInstr) :
-  strip (List.skipn n l) = List.skipn n (strip l).
-Proof. unfold strip. now rewrite List.skipn_map. Qed.
 
 (* REQUIRED (same trap as Tables.v): RiscvPmp.Sig re-imports ctx.notations,
    whose `_ :: _` Binding notation hijacks list cons. Without this, pattern
@@ -914,8 +895,6 @@ Section CFGVerificationDerived.
     Definition SInstrTableW : TYPE :=
       fun w => list (Term (wctx w) ty_xlenbits * Term (wctx w) ty_word * AnnotInstr).
 
-    Definition persist_itable {w1 w2} (θ : w1 ⊒ w2) : SInstrTable w1 -> SInstrTable w2 :=
-      List.map (fun '(t,i) => (persist__term t θ, i)).
     Definition persist_itableW {w1 w2} (θ : w1 ⊒ w2) : SInstrTableW w1 -> SInstrTableW w2 :=
       List.map (fun '(t,x,i) => (persist__term t θ, persist__term x θ, i)).
     Definition persist_etable {w1 w2} (θ : w1 ⊒ w2) : SExitTable w1 -> SExitTable w2 :=
@@ -1137,6 +1116,7 @@ Section CFGVerificationDerived.
     (* one that hung at 2274a22b.  Corollary worth stating plainly:        *)
     (* sexec_cfg_addr's shape has changed FOR THE PROOF whether or not any *)
     (* program ever writes a ghost; only the computed VC is unaffected.    *)
+    (* TESTS: no other file uses ghost_binds_nil. *)
     Example ghost_binds_nil {A w} (f : Box (Impl Unit (SHeapSpec A)) w)
         (Φ : Box (Impl A (Impl (fun w' => SHeap w') (fun w' => 𝕊 w'))) w)
         (h : SHeap w) :
@@ -1423,7 +1403,7 @@ Section CFGVerificationDerived.
         (l : list AST) : bool :=
       blk_code_in_at tbl apc 0 l.
 
-    (* --- Self-tests (cheap sanity anchors for lookup_instr / is_exit /   *)
+    (* TESTS: no other file uses these. --- Self-tests (cheap sanity anchors for lookup_instr / is_exit /   *)
     (* peval; NOT part of the soundness chain). *)
     Section TableLookupSelfTests.
       Let w1 : World := wlctx ([ctx] ▻ "p"∷ty_xlenbits).
@@ -1543,14 +1523,6 @@ Section CFGVerificationDerived.
       forallb_sc (fun e => match e with (t, x, _) =>
                       oc_ok (AT := STerm ty_xlenbits) bIn t
                       && oc_ok (AT := STerm ty_word) bIn x end) tbl.
-
-    Lemma itableW_free_forallb {w : World} {b} (bIn : (b ∈ w)%katamaran)
-        (tbl : SInstrTableW w) :
-      itableW_free bIn tbl =
-      List.forallb (fun e => match e with (t, x, _) =>
-                      oc_ok (AT := STerm ty_xlenbits) bIn t
-                      && oc_ok (AT := STerm ty_word) bIn x end) tbl.
-    Proof. apply forallb_sc_spec. Qed.
 
     Definition etable_free {w : World} {b} (bIn : (b ∈ w)%katamaran)
         (exits : SExitTable w) : bool :=

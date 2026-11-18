@@ -24,13 +24,12 @@ Moved verbatim from SKILL.md (moderate trim, context-economy review 2, 2026-11-1
     depend on the ENTRY valuation, stated semantically over `env.cat fx e1`
     vs `env.cat fx e2`; `Hpl` at the self-call's entry plus `Hfix` give
     v' = v). For `selfBlk` `Hfix` is `env.view` on the two empty entry
-    envs (`blkValid_of_loop_contract`).
+    envs.
   - The pin reaches the proof through `cself_of_self_of_blk`, which rewrites
     `cself_of (Some (self_of_blk b)) ι.[a↦_]` to the fixed half
     `inst (sub_cat_left (blk_entry b)) ι` (= `env.drop`).
   - Wrappers: `GenCompose.blockSound_of_loop_contract` (also takes `Hfix`),
-    `blkValid_of_loop_blk` (any split block, takes `Hfix`), its `selfBlk`
-    corollary `blkValid_of_loop_contract`, and for a generated block
+    `blkValid_of_loop_blk` (any split block, takes `Hfix`), and for a generated block
     `blkValid_of_seg_at_blk`. **Call sites use `blkValid_of_spec s LV _
     Hcode Herase Hv`** for a `GenSegment.SegSpec` `s` (`MkSegSpec "q"
     (ExitOff t | ExitRet "r") code fuel regs pre post`, block `ss_blk s`,

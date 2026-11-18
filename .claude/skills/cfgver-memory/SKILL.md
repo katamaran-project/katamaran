@@ -18,7 +18,7 @@ Data-memory extension of the end-to-end wiring. This is the register-machinery
 (→ **cfgver-gen-contract** / **cfgver-endtoend**) mirrored for programs that also access
 data memory. Read **cfgver-endtoend** first for the register-only base lemma.
 
-`instrsAndDataMemory` / `intro_ptsto_instrs` produce the instruction-memory
+`instrsAndDataMemory_at` / `intro_ptsto_instrs` produce the instruction-memory
 ownership (`ptsto_instrs`) plus the data-word ownership for you (their proof
 mechanics: → **cfgver-endtoend-internals**).
 
@@ -84,15 +84,14 @@ Usage: `rewrite (something_memory data_specs HpubMem)` rewrites `interp_mem_with
 to `interp_mem_with_public_memory` in the current Iris proof state (including hypothesis
 types, since Iris environments are Coq terms).
 
-## `instrsAndDataMemory_at` (data ANYWHERE) and `instrsAndDataMemory`
+## `instrsAndDataMemory_at` (data ANYWHERE)
 
 `instrsAndDataMemory_at` is the general form: its data premise is
 `data_layout_ok start (length instrs) data_specs` — every cell in range, clear
 of the code `[start, start+4|instrs|)`, cells pairwise disjoint
 (`ForallOrdPairs data_cell_sep`). Proof: code bytes ++ data bytes are NoDup and
 live, so a sub-multiset of `liveAddrs`; `big_sepL_submseteq` peels them off.
-`contig_data_layout` derives `data_layout_ok` from the old contiguous premise,
-and `instrsAndDataMemory` (below) is now that corollary. To prove
+`contig_data_layout` derives `data_layout_ok` from a contiguous premise. To prove
 `data_layout_ok` for a layout of contiguous RUNS (e.g. code-adjacent data plus
 an array behind a pointer), rewrite the cells to `GenProg.data_runs` with
 `concretize_run_map` and apply `GenProg.data_layout_runs` — interval
@@ -100,21 +99,6 @@ conditions, closed by `lia` (worked example: `CheckScalarPtrResult.v`).
 
 The trusted statement never required contiguity (`noninterferent_strong` takes a
 `mem_layout` of blocks at arbitrary addresses).
-
-The contiguous form: data words occupy the `4*|data_specs|` bytes immediately
-following the instruction region.
-
-```coq
-Lemma instrsAndDataMemory `{sailGS2 Σ} {μ1 μ2} ws_instrs data_specs instrs :
-  (4 * N.of_nat (length instrs) + 4 * N.of_nat (length data_specs) < lenAddr)%N →
-  mem_has_instrs μ1 (bv.of_N init_addr) ws_instrs instrs →
-  mem_has_instrs μ2 (bv.of_N init_addr) ws_instrs instrs →
-  (∀ i spec, data_specs !! i = Some spec →
-    spec.1 = (init_addr + 4 * N.of_nat (length instrs) + 4 * N.of_nat i)%N) →
-  mem_res2_without_leak μ1 μ2 ⊢ |={⊤}=>
-    ptsto_instrs (SyncVal (bv.of_N init_addr)) instrs ∗
-    interp_mem_with_memory μ1 μ2 data_specs.
-```
 
 ## `cfg_instrs_verified_with_mem` / `cfg_instrs_safe_with_mem`
 

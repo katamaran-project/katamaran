@@ -39,7 +39,7 @@ sound_scfg_verification_condition_myWP2  — bridges via itable_faith/etable_fai
 cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem  →  exitCond_WP2_loop
 cfg_instrs_endToEnd_gen  (THE core; _with_memory and the register-only
         ↓                 cfg_instrs_endToEnd are corollaries)
-        ↓  adequacy_gen_RiscVNStepsExitCond + memory (instrsAndDataMemory_at)
+        ↓  adequacy_gen_RiscVNStepsExitCond_strong + memory (instrsAndDataMemory_at)
 gen_contract_noninterferent_{param,rel,…} / GenProg.gen_prog_noninterferent
         → concrete leakage equivalence
 ```
@@ -62,7 +62,7 @@ exit-condition proposition, which is what adequacy needs in order to know *when*
 execution stops. That is why the live bridge targets `myWP2_loop` directly, via the
 table-based `sound_scfg_verification_condition_myWP2` chain in `Adequacy.v`.
 `exitCond_WP2_loop` must use the `⌜exitCond v ∨ exitCond v'⌝` (Is_true
-coercion) form to match `adequacy_gen_RiscVNStepsExitCond`'s statement. This
+coercion) form to match `adequacy_gen_RiscVNStepsExitCond_strong`'s statement. This
 generic layer still takes an arbitrary exit predicate; CFGVer instantiates it
 with `atPc exit_addr`.
 

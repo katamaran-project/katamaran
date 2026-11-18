@@ -84,8 +84,6 @@ Public existential entries are fine to byte-expand: the precondition asks for
 `secLeakvar` on the *word* variable, which is exactly the SyncVal word
 `interp_mem_with_public_memory` provides.
 
-Don't make `gen_contract_rel` delegate to the bytes variant: nine `vm_compute` VC proofs reduce through it (archive/skill-history-cfgver-gen-contract-2026-11-10.md, "Memory-word specs (contract side) / Byte-granular cells").
-
 `Tables.v` supplies `LBU rd rs imm` (= `LOAD imm rs rd true BYTE`; the `true` is
 the zero-extend flag, and `LW` passes `false`). Byte programs DO have end
 theorems: the whole `check_scalar` at every klen, via `DBytes` data and ONE
@@ -149,9 +147,8 @@ discharging the exit fact internally. The end theorem itself is reached through
 - **`gen_contract_noninterferent_rel_bytes_simple`** — the same premises for a
   BYTE-granular data block (`gen_contract_rel_bytes`).
 
-`gen_contract_noninterferent_rel_simple` (over `gen_contract_rel`) is deleted. The
-builder `gen_contract_rel` stays (rig users; unclassed control arm for `|Σ|` cost
-measurements).
+`gen_contract_noninterferent_rel_simple` and the builder `gen_contract_rel`
+are deleted (PLAN-cleanup Phase 2; `.claude/archive/cleanup-framework-dead-2026-11-18.md`).
 
 For these three the **"discharge valid_contract FIRST" ordering hazard below
 cannot arise** (only `fuel` floats, and it appears only in the VC premise — so
@@ -223,7 +220,7 @@ Qed.
 `ni_of_cells` needs `clear_of_code`, `in_range` (both from `Layout.v`: `compile_clear`,
 `compile_in_range` with the `fits` hypothesis), `regs ≡ₚ regs'` and `cells m ≡ₚ cs`.
 `solve_cells_eq` (`EndToEnd.v`) closes cell-list equalities address by address
-with `lia`; at SYMBOLIC sizes rewrite with `words_at_repeat` / `words_at_app`
+with `lia`; at SYMBOLIC sizes rewrite with `words_at_repeat`
 first (worked: `CheckScalarParamResult.check_scalar_cells`,
 `MuladdParamResult.muladd_cells`). A layout the region front-end cannot express
 is written as a `mem_layout` directly, with its own disjointness proof
@@ -334,15 +331,8 @@ the contract record touches `gen_contract_u` alone.
   `reg_spec_to_rel` translation *and* fixes `bound = 4·|instrs|`, which is why it
   is worth keeping. **Three arguments** — `reg_specs instrs fl`. It takes no
   memory list: data memory → call `gen_contract_u`.
-- **`gen_contract_rel`** — for reg/mem specs whose values are BASE-RELATIVE:
-  entries `(x, val_spec param_val)` with `param_val = PVConst v | PVBaseOff k`
-  (meaning `p+k`) under `Known`, needed when a
-  register holds a base-relative address (e.g. cmovznz4's `A1 = p+116`) or a
-  data word's OWN address shifts with the base (e.g. countdown_mem's counter at
-  `p+16`). Takes an extra `bound : N` param (≥ max accessed byte offset + 4) and
-  builds `reg_spec_rel`/`mem_spec_rel` lists instead of the plain ones.
-- **`gen_contract_rel_classed`** — same signature and same statement strength as
-  `gen_contract_rel`, but the data block emits **one existential per publicness
+- **`gen_contract_rel_classed`** — for reg/mem specs whose values are BASE-RELATIVE
+  (`reg_spec_rel`/`mem_spec_rel`, `PVBaseOff k`, extra `bound : N` param); the data block emits **one existential per publicness
   class** instead of one per `Secret`/`Public` entry: an N-cell class becomes a single
   `bv (xlenbits * N)` variable whose cells are `bvtake`/`bvdrop` slices. This is
   *equivalent*, not weaker, and it exists because `|Σ|` is the dominant VC cost
@@ -359,7 +349,7 @@ the contract record touches `gen_contract_u` alone.
   `gen_contract_param` is itself classed (delegates to `gen_contract_rel_classed`
   at `mem_specs = []`). Don't class a **non-empty concrete `mem_cell` block**: the
   two sides' existential widths (`mem_class_width (mem_rel_keys L)` vs
-  `mem_class_width (mem_full_keys (map (concretize_mem ia) L))`) are equal only
+  `mem_class_width` of the concrete side's keys) are equal only
   propositionally (dependent transport across a type index, **core-solver**
   "Adding a NEW solver rule" step 6; note at `GenContract.v:536`), and a `mem_cell` carries ABSOLUTE addresses
   where the classed block needs base-relative offsets.
@@ -383,7 +373,7 @@ architecturally hardwired to the constant `0` (`Machine.v`'s `rX`/`wX` special-
 case register index `00000` to `[bv 0]` / a no-op write) — a `LOAD`/`STORE`
 computing its address via `X0 + imm` is an ABSOLUTE address `imm`, regardless of
 where the program is loaded, and CANNOT be made base-relative by any contract-
-level trick. To make a data word move WITH the base (so `gen_contract_rel`'s
+level trick. To make a data word move WITH the base (so `gen_contract_rel_classed`'s
 contiguous-layout `HDataAddrs` premise can hold at any base), the address must
 instead be computed off a general register pre-initialized to the base
 (`reg_spec_rel` entry `Known (PVBaseOff 0)`) — a genuine INSTRUCTION-STREAM change

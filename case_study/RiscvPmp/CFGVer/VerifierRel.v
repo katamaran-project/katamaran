@@ -849,30 +849,6 @@ Section CFGVerificationDerived.
       unfold four. rewrite Hg. now rewrite persist_trans.
     Qed.
 
-    (* SUFFICIENT: an x-free carrier makes the continuation blind to the drop's
-       witness, which is the whole gap Phase 0's Hindep had to bridge.  The
-       x-freeness premise is `occurs_check xIn a = Some a'` -- precisely what
-       var_dead computes. *)
-    Lemma factors_witness_indep {V : TYPE} {w : World} {x : LVar} {σ : Ty}
-        {xIn : (x∷σ ∈ w)%katamaran} {pc' : PathCondition (wctx w - x∷σ)}
-        (Hpc : occurs_check xIn (wco w) = Some pc')
-        (a : A (wctx w)) (a' : A (wctx w - x∷σ))
-        (Ha : occurs_check xIn a = Some a')
-        (sPhi : forall w2 : World, Acc w w2 -> V w2 -> SHeap w2 -> 𝕊 w2)
-        (Hfac : Factors a sPhi)
-        (t1 t2 : Term (wctx w - x∷σ) σ) (w2 : World)
-        (om2 : Acc (@wdrop w x σ xIn) w2) (v : V w2) (h : SHeap w2) :
-      sPhi w2 (acc_trans (@acc_drop w x σ xIn pc' Hpc t1) om2) v h
-      = sPhi w2 (acc_trans (@acc_drop w x σ xIn pc' Hpc t2) om2) v h.
-    Proof.
-      destruct Hfac as [g Hg]. rewrite !Hg. f_equal.
-      rewrite !persist_trans. f_equal.
-      rewrite !persist_subst. cbn.
-      pose proof (occurs_check_sound xIn a) as HH.
-      unfold OccursCheckSoundPoint in HH. rewrite Ha in HH.
-      inversion HH as [? Heq|]. rewrite Heq.
-      now rewrite !subst_shift_single.
-    Qed.
     (* factors_witness_indep needs only substitution-invariance of the carrier,
        not an occurs-check on it.  Saying so directly DECOUPLES the carrier from
        OccursCheck instances -- which matters, because the real carrier bundles
@@ -1081,33 +1057,6 @@ Section CFGVerificationDerived.
   (* chain, with `Factors` as the SINGLE premise.                        *)
   (* ================================================================== *)
   Import logicalrelation logicalrelation.notations.
-
-  Lemma rdrop_dead_base {Sg0 : LCtx} : forall (w : World)
-      (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-      (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
-      (cPhi : unit -> SCHeap -> Prop)
-      (sPhi : forall w2 : World, Acc w w2 -> Unit w2 -> SHeap w2 -> 𝕊 w2)
-      (ch : SCHeap) (sh : SHeap (wctx w))
-      (iota : Valuation w) (Hpc : instprop (wco w) iota),
-      ℛ⟦RBox (RImpl RUnit (RImpl RHeap LogicalSoundness.RProp))⟧ cPhi sPhi iota ->
-      ℛ⟦RHeap⟧ ch sh iota ->
-      LogicalSoundness.psafe (drop_dead 0 trans tbl exits os apc anp wd sPhi sh) iota ->
-      cPhi tt ch.
-  Proof.
-    intros. cbn in *.
-    unfold RBox, RImpl in H. cbn in H.
-    unfold unconditionally, assuming in H.
-    specialize (H w acc_refl iota (inst_sub_id iota) Hpc).
-    cbn in H, H1.
-    specialize (H tt tt).
-    rewrite wand_unfold in H.
-    specialize (H eq_refl ch sh).
-    rewrite wand_unfold in H.
-    specialize (H H0).
-    unfold LogicalSoundness.RProp in H. cbn in H.
-    rewrite wand_unfold in H. apply H.
-    unfold SHeapSpec.pure, T in H1. exact H1.
-  Qed.
 
   (* find_dead hands back a bare sigT with no proof attached, so var_dead's
      verdict has to be recovered by an induction over the fold.  cbn [List.fold_right]
@@ -1441,21 +1390,6 @@ Section CFGVerificationDerived.
     destruct om; cbn; reflexivity.
   Qed.
 
-  Lemma dbundle5_persist {Sg0 : LCtx} {w1 w2 : World} (om : Acc w1 w2)
-      (trans : Sub Sg0 w1) (tbl : SInstrTableW w1) (exits : SExitTable w1)
-      (os : SOpened w1)
-      (apc anp : Term (wctx w1) ty_xlenbits) :
-    persist (A := dcarrier5 Sg0) (dbundle5 trans tbl exits os apc anp) om
-    = dbundle5 (persist (A := Sub Sg0) trans om) (persist_itableW om tbl)
-        (persist_etable om exits) (persist_opened om os)
-        (persist__term apc om) (persist__term anp om).
-  Proof.
-    unfold dbundle5, dcarrier5.
-    rewrite zz_persist_itableW_subst. rewrite zz_persist_etable_subst.
-    rewrite zz_persist_opened_subst.
-    unfold persist__term. destruct om; cbn; now rewrite ?subst_sub_id.
-  Qed.
-
   (* THE FORM rexec_cfg_addr WILL ACTUALLY USE at the drop's bind: from the
      five-component premise threaded through the fuel induction, produce exactly
      the six-component Factors that rdrop_dead consumes.
@@ -1555,12 +1489,6 @@ Section CFGVerificationDerived.
       OmegaIndep (fun (w1 : World) (_ : Acc w w1) (_ : V w1) (_ : SHeap w1) => SymProp.block).
     Proof. exists (fun w1 _ _ => SymProp.block). reflexivity. Qed.
 
-    Lemma factors_of_omega_indep {A : LCtx -> Type} {SubstA : Subst A}
-        {V : TYPE} {w : World} (a : A (wctx w))
-        (sPhi : forall w2 : World, Acc w w2 -> V w2 -> SHeap w2 -> 𝕊 w2) :
-      OmegaIndep sPhi -> Factors (A := A) a sPhi.
-    Proof. intros [g Hg]. exists (fun w2 _ v h => g w2 v h). exact Hg. Qed.
-
     (* THE LINCHPIN.  The executor call site's own continuation Factors,
        given only omega-independence of the triple's ambient one.
        `consume` is applied to `four sPhi om`, which MENTIONS om, so no
@@ -1588,21 +1516,6 @@ Section CFGVerificationDerived.
       cbn [dbundle3 fst].
       apply SHeapSpec.cext_consume.
       intros w4 th4 v h. unfold four. apply Hg2.
-    Qed.
-
-    Lemma rprop_error {w : World} (c : Prop) (msg : AMessage w) :
-      ⊢ ℛ⟦LogicalSoundness.RProp⟧ c (SymProp.error msg).
-    Proof. unfold LogicalSoundness.RProp; cbn. iIntros "%HF". destruct HF. Qed.
-
-    Lemma rprop_or {w : World} (c1 c2 : Prop) (s1 s2 : 𝕊 w) :
-      ℛ⟦LogicalSoundness.RProp⟧ c1 s1 -∗
-      ℛ⟦LogicalSoundness.RProp⟧ c2 s2 -∗
-      ℛ⟦LogicalSoundness.RProp⟧ (c1 \/ c2) (SymProp.angelic_binary s1 s2).
-    Proof.
-      unfold LogicalSoundness.RProp; cbn.
-      iIntros "H1 H2 [Hs|Hs]".
-      - iDestruct ("H1" with "Hs") as "%Hc". iPureIntro. now left.
-      - iDestruct ("H2" with "Hs") as "%Hc". iPureIntro. now right.
     Qed.
 
     (* Since sexec_cfg_addr stopped offering an angelic exit/execute choice
@@ -2195,22 +2108,6 @@ Section CFGVerificationDerived.
     (* this one-sided (concrete-only) assume; `refine_assume_formula`      *)
     (* there assumes on BOTH sides.  Generic over RA/SA/CA — a candidate   *)
     (* to promote to Refinement/Monads.v if a second use site appears, but *)
-    (* not moved now (core-theories churn is out of scope for this pass). *)
-    Lemma refine_guard {SA CA} (RA : Rel SA CA) (P : Prop)
-        (c : CHeapSpec CA) {w} (s : SHeapSpec SA w) :
-      ((⌜P⌝ -∗ ℛ⟦RHeapSpec RA⟧ c s) ⊢
-       ℛ⟦RHeapSpec RA⟧
-         (CHeapSpec.bind (CHeapSpec.lift_purespec (CPureSpec.assume_formula P)) (fun _ => c))
-         s)%I.
-    Proof.
-      constructor.
-      intros ι Hpc H.
-      cbn in H |- *.
-      cbv [RSat RImpl RHeapSpec LogicalSoundness.RProp CHeapSpec.bind CHeapSpec.lift_purespec CPureSpec.assume_formula CPureSpec.assume_pathcondition] in H |- *.
-      cbn in H |- *.
-      intros cΦ sΦ HΦ ch sh Hh Hs HP.
-      exact (H HP cΦ sΦ HΦ ch sh Hh Hs).
-    Qed.
 
     (* ================================================================== *)
     (* APPLIED-LEVEL PAIRING.  rexec_triple_addr below carries a premise   *)
@@ -2566,11 +2463,6 @@ Section CFGVerificationDerived.
          | Some v => ty.SyncVal (words v)
          | None   => ty.SyncVal bv.zero
          end) tbl.
-
-    Lemma cws_of_length (words : bv xlenbits -> bv word) {w} (tbl : SInstrTable w)
-        (ι : Valuation w) :
-      length (cws_of words tbl ι) = length tbl.
-    Proof. apply List.map_length. Qed.
 
     (* The same list at the PLAIN bv level.  env_of_words now needs raw words to
        concatenate, while wtable_rel and itable_relW_zip still speak RelVal, so
