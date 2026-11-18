@@ -1,5 +1,24 @@
 # PLAN-rsa — BearSSL RSA private-key operation (`br_rsa_i31_private`), noninterferent
 
+## HANDOFF (2026-11-18, 23:15) — 5e SHELVED (Emiel) for a large-scale refactor; `valid_pc`'s Qed blows memory
+
+Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
+Everything is under §4 Phase 5 "5e SHELVED". `Example/Rsa/RsaPrecomp.v`
+is committed but deliberately NOT in `_CoqProject`: its tactic part is
+green (454 s), its `Qed` went past 40 GB (13.3 GB RSS + 32 GB swap) and
+was killed, cause undiagnosed. **Do not put it back in the build** until
+that is fixed; any `make`/gate run would hit the Qed.
+
+**Resume with:** the `abstract` probe (5e SHELVED, "NEXT STEP"), with an
+RSS watchdog. Then the 4 negative controls (never ran), then the 5e
+RESULT and log row (the shelving row in §5 has the timing so far). Before
+resuming, check the file still elaborates after the refactor (names it
+uses are listed at the end of "5e SHELVED").
+
+Still waiting on Emiel, unchanged: the heavy halves of 5c/5d (stale `.vo`
+chain). Uncommitted, deliberately: the ZZ probes (incl. ZZPrecomp*.v),
+PLAN-cleanup*, PLAN-triple-shape, tools/reach.py.
+
 ## HANDOFF (2026-11-18, 11:35) — 5d DONE (the squaring loop, D18, light half; `515e3577`); 5e is next
 
 Branch `issue/rsa-muladd`, merge into `KatamaranRel` still Emiel's call.
@@ -1546,6 +1565,72 @@ modpow).**
   - Heavy half (`blkValid_of_spec sqSpec`) NOT written: needs the stale
     `.vo` chain (HANDOFF), and its Qed is the same size.
 - **5e** precompute loop (`.LBB0_8`, stock montymul block, slot cuts).
+  **Survey (2026-11-18).** mp 69..72 setup (`s9 := tmp + 12·m` = slot 2,
+  `s2 := 3`), body 73..83: `montymul(s9, s8, s3, s0, s1)` (d = slot u,
+  x = slot u−1, y = the program's x: three distinct arrays, the STOCK
+  `fnBlk`), then `srl a0,s2,s10; s2++; s9 += s11; s8 += s11; beqz a0 → 73`
+  (s2 = u+1, s10 = k = win_len ∈ 2..5); exit 84. Slot j at `eT + 4m(j−1)`
+  (5c's layout; s8 starts at slot 1, the memcpy'd x). montymul owns d's
+  header cell + limbs and only x's / y's LIMBS (`fn_limbs`), so each trip
+  carves two padded slots into header / `t_limbs h` limbs / padding. No
+  register holds m or `t_mw h` in WORDS (s2 was m, overwritten at 72):
+  only `s11 = 4m` and `s4 = 4·t_mw h`, in bytes.
+  **DECIDED 2026-11-18 (Emiel), D20–D21:**
+  - **D20 — the table is a BYTE array inside 5e.** Counts in bytes
+    (`s11·(…)`). Per trip: split at S11 twice (slot u−1, slot u), each
+    slot split at S4 (header+limbs | padding), `of_bytes_any` (count
+    `4·t_mw h`, 5d's) + `take_first` (the header); the reverse after the
+    call. Catalogue lemmas only. The 5e post (bytes, `s11·(N−1)`) does not
+    match 5c's word count `m·(s9−1)` syntactically: that conversion is a
+    5f/5g task (`of_bytes_al` + a local arm, or restate). Rejected: bytes
+    everywhere (reopens 5c), a byte-count split on word arrays (theories).
+  - **D21 — the bound N is a FIXED VARIABLE with the fact `N = 1 << k`**
+    (the caller proves it); `2 ≤u k ≤u 5`. Two local lemmas against N for
+    the exit test: `shiftr a k = 0 → a <u N` (latch) and `shiftr a k ≠ 0 ∧
+    a ≤u N → a = N` (exit).
+  **5e SHELVED (2026-11-18, Emiel): tactic green, Qed blows up; file
+  committed OUT of `_CoqProject`.** `Example/Rsa/RsaPrecomp.v`:
+  - One self-calling block, loop mp 73..83 (exit 84), segment mp 73..834
+    (762 instrs; montymul's STOCK `fnBlk` as a block at index 496). Fixed
+    `[q; sp; m; m0i; x; h; eT; W; N; k; v5..v7; VM; VY]`, entry `[j]`
+    (j = s2 = u+1). Table as three BYTE arrays "td" (done slots) / "sx"
+    (slot u−1) / "tr" (the rest); ghost lists `pc_cut` after index 4
+    (split "tr" at S11, both operand slots at S4, `of_bytes_any`,
+    `take_first`) and `pc_back` before 6 (the reverse; x's slot joins "td",
+    d's slot becomes "sx"). Values not tracked.
+  - D21 as built, deviations: N is spelled `1 << k[4:0]` (the program's
+    sll); the invariant has `N ≤u 32` instead of `2 ≤u k ≤u 5`; no `3 ≤ j`.
+    The latch/exit lemmas ARE needed, stated on bv with `s : bv 5`:
+    `pc_latch_core : x >> s = 0 → x <u 1 << s`, `pc_exit_core : j ≤u 1 << s
+    → j >> s ≠ 0 → j = 1 << s` (both Qed).
+  - The chain (vm_compute 46 s, solve_vc 118 s, hyp cbn 48 s; ~365 s CPU,
+    9.2 GB) leaves ONE goal whose search hits 13 leaves: (1) split
+    premise `W ≤u W·(N−(j−1))` → `pc_split` (`pc_split_le`, Z
+    arithmetic); (2–9) `t_mw h <u 2^30` / `t_mw h ≠ 0` for both operands,
+    left and right → `pc_mw` (clear every hyp mentioning `bv.shiftl`, then
+    `rv_leaf`; 2.0–5.5 s each); (10–11) latch `1 + j ≤u N` from `0 = j >>
+    k[4:0]`, (12–13) exit counts (td `W·(N−2)`, tr 0) from `j >> k[4:0] ≠
+    0` ∧ `j ≤u N` → `pc_shift` (restricted cbn keeping the shifts folded,
+    RelVal eqs to projections, the core lemma, N generalized opaque, then
+    `rv_leaf`; verified in rocq-mcp on reconstructed leaves only).
+    Why the arms: `rv_leaf`'s blanket `cbn in *` hangs (> 490 s) when
+    `bv.shiftl [bv 1] (bv.vector_subrange 0 5 k)` on a symbolic k is in
+    scope; the restricted cbn takes 7 ms.
+  - **THE OPEN PROBLEM.** `Time solve_pc_vc` succeeds (454.4 s / 460.9 s
+    CPU in two runs); the `Qed` then ran ~930 s more CPU, peak 13.3 GB RSS
+    + ~32 GB swap, 0 available, killed (exit 143). Controls c1–c4 never
+    ran. Cause NOT diagnosed. Suspects: (a) `pc_shift`'s `cbn … in *` /
+    `change` casts on hyps holding the symbolic shift, which the kernel
+    may unfold (the rv_leaf hang's mechanism); (b) `pc_mw`'s rv_leaf
+    (less likely: shift hyps cleared first); (c) the chain's own Qed
+    (never reached before; 5d's Qed was cheap, but 5d has no shift).
+    NEXT STEP when resumed: one probe run wrapping each leaf closer in
+    `abstract` with `Time`, so the kernel checks each leaf at once and the
+    log names the culprit (all 13 cheap ⇒ (c)); RSS watchdog ~12 GB.
+  - Out of the build because any `make`/gate run would hit that Qed and
+    swap the machine. Not compiled during the refactor, so a rename of
+    `rv_leaf`, `mb_eq_evar`, `clem_arrv_*`, `SegSpec`, `fnBlk`, `fn_limbs`,
+    `t_mw`, `clem_x4` … breaks it silently: grep it with the skills.
 - **5f** the rotated `while` loop: window fetch (`lbu` from secret e),
   both `acc_len < win_len` paths, 5c/5d, montymul, br_ccopy keeping x[0]
   public (Phase 2's resync; CHECK its post says so for word arrays).
@@ -1607,6 +1692,7 @@ not a human's; LOC and attempts are the more transferable measures.
 ### Log
 
 | date | step | start | end | wall | wait | authoring | VC CPU / RSS | annot LOC | attempts | notes |
+| 2026-11-18 | 5e the precompute loop, SHELVED (D20 byte table, D21 N fixed; `RsaPrecomp.v`: one self-calling block over mp 73..834, stock fnBlk, ghost lists `pc_cut`/`pc_back`, local arms `pc_split`/`pc_mw`/`pc_shift` + `pc_latch_core`/`pc_exit_core`; Qed blows memory, out of `_CoqProject`) | 11:56 | 23:15 | ~680 (incl. a power loss ~22:00 and idle) | most of it: many ~370–460 s chain runs (confirming runs, size probes ×3, step probe 218 s, leaves/arm probes ~405 s), plus the killed Qed run (1387 s user, 3481 s wall in swap) | not separable (power loss, idle) | tactic 454.4 s / 460.9 s CPU; chain ~9.2 GB; Qed > 40 GB (13.3 GB RSS + ~32 GB swap), killed | 372 (new file) | many (13 leaves found by probes; rv_leaf cbn hang on shiftl → pc_mw/pc_shift; Qed blowup open) | user: 5 questions (table view, loop bound, memory, stuck VC, shelve); controls never ran |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-10-21 | survey: prior work + clone | 18:13:32 | 18:14:50 | 1.3 | 0.1 | 1.2 | — | — | — | clone ~10 s |
 | 2026-10-21 | survey: read C sources + infra | 18:14:50 | 18:17:21 | 2.5 | 0 | 2.5 | — | — | — | |
