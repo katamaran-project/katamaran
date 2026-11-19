@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (steps 1-5 done). NEXT: Phase 5 step 6 (hole scan over theories/), then the phase check.**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (steps 1-6 done, all unbuilt downstream). NEXT: the Phase 5 phase check (pre-approved: -vos downstream; -vok changed theories files, users of removed names, 5 sentinels).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -270,6 +270,15 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >     "Two". Archive `.claude/archive/cleanup-bitvector-unused-2026-11-19.md`. `mulx_raw_sound_gen2`
 >     is also unused but NOT in the plan's list -> left, reported. `make PartialEvaluation.vo`
 >     (Bitvector.v rebuilt first; checks steps 4+5) green, 61 s user, 0.9 GB; downstream unbuilt.
+>   - Step 6 DONE: precheck `Admitted|Admit Obligations` over the 56 `_CoqProject`-listed
+>     theories files = empty (Worlds.v:354, BinaryAdequacy.v:781 are inside comments).
+>     `scripts/gate.sh` step (2) gained a SECOND, holes-only scan over those files (read from
+>     `_CoqProject` at gate time); the CFGVer scan is unchanged. Holes-only because the CFGVer
+>     regex's `Parameter|Axiom` part hits ~50 legitimate Module Type `Parameter`s in theories/
+>     plus `Axiom undefined` (Shallow/Monads.v:1572, Module CStatistics, upstream; left to the
+>     Print Assumptions pass) -- reported to Emiel. Tested standalone: PASS on 56 files;
+>     negative control (list + Iris/LaterBinaryWp.v) FAILS at its L1083 `Admitted.`.
+>     branch-workflow SKILL.md (body, not description) updated.
 >   - GenContract.v comment fold-in (deferred from Phase 4) DONE, comments only: Spec.v, SpecIris.v,
 >     VerifierRel.v, Verifier.v (light-layering mentions -> GenSegment.v; GenProg.v is HEAVY), Contracts.v
 >     L37/L797, Verifier.v L839-841 (removed `gen_contract_*` names -> `gen_prog_contract`/
