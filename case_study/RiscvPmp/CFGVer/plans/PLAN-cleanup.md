@@ -7,7 +7,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 > **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-2 done. Phase 4 step 3 IN PROGRESS (per-program commits below).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
-> - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical.
+> - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both).
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -588,6 +588,7 @@ measurement of `KeyScheduleLoop` (the cheaper of the two) before
 | Jumps (2 VCs) | ~0.04+0.04 s each, noise | ~0.04+0.04 s | 7.13 s / 4.71 GB | 12.47 s / 7.16 GB |
 | SetX2, MvSwap | below noise (not separately timed) | — | 7.2 s / 4.69 GB; 7.4 s / 4.71 GB | 12.5 s / 7.16 GB; 12.6 s / 7.16 GB |
 | Precompute | 0.5-1.0 + 0.8-1.8 s | 0.28 + 0.28 s (faster) | 8.06 s / 4.71 GB | 12.38 s / 7.16 GB |
+| BearSSLModpow | 0.14 + 0.14 s (GC outliers aside) | 0.14 + 0.14 s | 7.66 s / 4.71 GB | 12.55 s / 7.16 GB |
 
 RECIPE for step 3 (from the pilot; green on the first build):
 
