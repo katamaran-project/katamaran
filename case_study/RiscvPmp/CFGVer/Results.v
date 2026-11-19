@@ -59,7 +59,7 @@ From Katamaran Require Export
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.EndToEnd.
 
-(* The 28 end-to-end theorems, one file per program. *)
+(* The end-to-end theorems, one file per program. *)
 From Katamaran Require Export
      RiscvPmp.CFGVer.Example.MvSwapResult
      RiscvPmp.CFGVer.Example.JumpsResult
@@ -68,10 +68,8 @@ From Katamaran Require Export
      RiscvPmp.CFGVer.Example.Cmovznz4Result
      RiscvPmp.CFGVer.Example.PrecomputeResult
      RiscvPmp.CFGVer.Example.KeyScheduleLoopResult
-     RiscvPmp.CFGVer.Example.BearSSLMuladdResult
      RiscvPmp.CFGVer.Example.BearSSLModpowResult
      RiscvPmp.CFGVer.Example.BearSSLModpowFullResult
-     RiscvPmp.CFGVer.Example.BearSSLCheckScalarResult
      RiscvPmp.CFGVer.Example.BearSSLCheckScalarLoop1Result
      RiscvPmp.CFGVer.Example.SwapComposedResult
      RiscvPmp.CFGVer.Example.CountdownComposedResult

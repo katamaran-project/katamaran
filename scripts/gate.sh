@@ -72,10 +72,8 @@ AXIOM_CLEAN_THMS=(
   "cmovznz4_noninterferent_param"
   "precompute_noninterferent_param"
   "key_schedule_loop2_noninterferent_param"
-  "muladd_q_noninterferent_param"
   "modpow_win_noninterferent_param"
   "modpow_win_full_noninterferent_param"
-  "check_scalar_noninterferent_param"
   "check_scalar_loop1_noninterferent_param"
   # Not a noninterference end theorem: the two-contract COMPOSITION
   # demonstrator (Example/SwapComposedResult.v).  Listed here because it is

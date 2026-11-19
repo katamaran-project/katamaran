@@ -40,7 +40,8 @@ is ~4.3e9.
 
 `coalesce C S` mentions `C` **once**: the zero test lives inside the op's eval
 rather than as a second subterm. Measured on the real `check_scalar_instrs`
-unrolled 1–4× (`Example/ZZCsUnroll.v` + `ZZCsRun1..4.v`):
+(then in `Example/BearSSLCheckScalar.v`, deleted 2026-11-19; the same compare
+step lives in `CheckScalar/CheckScalarParam*`) unrolled 1–4× (`Example/ZZCsUnroll.v` + `ZZCsRun1..4.v`):
 
 | copies | `uop.expand` | `bop.coalesce` | `srl/sra by 31` |
 |---|---|---|---|

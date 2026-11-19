@@ -30,7 +30,7 @@
 (* Example/BearSSLCheckScalarLoop1Result.v — end-to-end noninterference for   *)
 (* BearSSL P-256 `check_scalar` loop 1 (klen = 32, byte-granular memory).     *)
 (*                                                                           *)
-(* TRUSTED STATEMENT SURFACE — see BearSSLMuladdResult.v for the rationale   *)
+(* TRUSTED STATEMENT SURFACE — see Results.v for the rationale               *)
 (* behind the Example/<Prog>Result.v split.  Deliberately separate from      *)
 (* Example/BearSSLCheckScalarLoop1.v so the Adequacy->EndToEnd chain builds  *)
 (* in parallel with the examples rather than ahead of all of them.          *)

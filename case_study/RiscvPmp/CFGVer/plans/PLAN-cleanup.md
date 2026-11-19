@@ -92,8 +92,29 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
 >   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma
 >   (`adequacy_gen_RiscVNStepsExitCond`, only `_strong` exists).
-> - NEXT: Phase 4 (retire the older contract-generator family), from its
->   section below. Nothing blocks it; the "Open for Emiel" items are his own.
+> - Phase 4 step 0 DONE (2026-11-19): `BearSSLCheckScalar{,Result}.v` and
+>   `BearSSLMuladd{,Result}.v` archived verbatim (as of `e8f2cd43`) in
+>   `.claude/archive/cleanup-twinned-examples-2026-11-19.md` and deleted
+>   (with their .vo/.vos/.vok/.glob); 4 `_CoqProject` lines, 2 `Results.v`
+>   exports, 2 `gate.sh` AXIOM_CLEAN_THMS entries (`muladd_q_…_param`,
+>   `check_scalar_noninterferent_param`; the fixed-address ones were not
+>   listed) removed; `Makefile.coq` regenerated. Comment fixes: EQ/NOT
+>   bodies copied into `BearSSLModpow.v`, `BearSSLModpowFull.v` L28/L51,
+>   `BearSSLModpowResult.v` + `BearSSLCheckScalarLoop1Result.v` now point
+>   to `Results.v` for the Result-split rationale, `peval-mask-algebra.md`
+>   notes where `check_scalar_instrs` lived. All four edited example files
+>   checked COMMENT-ONLY (comment-stripped code identical to `e8f2cd43`); no
+>   build run for step 0. Consequence: those four files are newer than
+>   their `.vo`s, so the closure restore rebuilds them (incl. the
+>   `BearSSLModpowFull` VC). Finding for step 3: `BearSSLCheckScalarLoop1`'s
+>   loop (`lbu; addi 1; or; bne`) is the SAME source loop as
+>   `CheckScalar/CheckScalarParamLoop1.l1_instrs` with a different register
+>   allocation (A0/A1/A2/A3 vs A5/A4/A2/A6), not a literal fragment: Emiel
+>   decides at step 3 whether that counts as a twin.
+> - NEXT: Phase 4 step 1 (pilot: Countdown both forms, Cmovznz4), from its
+>   section below. The `.vo`s of Verifier → … → Adequacy → EndToEnd are older
+>   than their sources (comment-only commits): the first make rebuilds that
+>   chain (~300 s, ~8 GB), expected.
 
 ## 0. The tool: `tools/reach.py`
 

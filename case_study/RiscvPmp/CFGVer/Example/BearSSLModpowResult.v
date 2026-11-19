@@ -30,7 +30,7 @@
 (* Example/BearSSLModpowResult.v — end-to-end noninterference for the        *)
 (* BearSSL `modpow_opt` window-lookup step.                                  *)
 (*                                                                           *)
-(* TRUSTED STATEMENT SURFACE — see BearSSLMuladdResult.v for the rationale   *)
+(* TRUSTED STATEMENT SURFACE — see Results.v for the rationale               *)
 (* behind the Example/<Prog>Result.v split.                                  *)
 (* ========================================================================= *)
 

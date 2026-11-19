@@ -79,10 +79,8 @@ case_study/RiscvPmp/CFGVer/Example/SetX2.v
 case_study/RiscvPmp/CFGVer/Example/Cmovznz4.v
 case_study/RiscvPmp/CFGVer/Example/Precompute.v
 case_study/RiscvPmp/CFGVer/Example/KeyScheduleLoop.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLMuladd.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpow.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpowFull.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalar.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalarLoop1.v
 case_study/RiscvPmp/CFGVer/Example/SwapComposed.v
 case_study/RiscvPmp/CFGVer/Example/CountdownComposed.v
@@ -129,10 +127,8 @@ case_study/RiscvPmp/CFGVer/Example/SetX2Result.v
 case_study/RiscvPmp/CFGVer/Example/Cmovznz4Result.v
 case_study/RiscvPmp/CFGVer/Example/PrecomputeResult.v
 case_study/RiscvPmp/CFGVer/Example/KeyScheduleLoopResult.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLMuladdResult.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpowResult.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpowFullResult.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalarResult.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalarLoop1Result.v
 case_study/RiscvPmp/CFGVer/Example/SwapComposedResult.v
 case_study/RiscvPmp/CFGVer/Example/CountdownComposedResult.v
