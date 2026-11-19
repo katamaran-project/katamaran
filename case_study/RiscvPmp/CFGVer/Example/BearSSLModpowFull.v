@@ -58,7 +58,9 @@
 (* exit address init_addr + 112, the fall-through (PLAN-exit-targets.md).    *)
 (* ------------------------------------------------------------------------ *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
 Definition modpow_win_full_instrs : list AST :=
   [ ITYPE (bv.of_Z 2) X0 A5 RISCV_ADDI      (* li    a5, 2 *)
@@ -116,33 +118,32 @@ Definition modpow_win_full_instrs : list AST :=
 (* branch condition on a NonSyncVal is False by construction.                *)
 (* ------------------------------------------------------------------------ *)
 
-Definition modpow_win_full_reg_specs_rel : list reg_spec_rel :=
-  [(A0, Known (PVBaseOff 112));            (* &t2[0]   *)
-   (A1, Known (PVBaseOff 128));            (* &base[0] *)
+Definition modpow_win_full_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+  [(A0, Known (PVOff "p" 112));            (* &t2[0]   *)
+   (A1, Known (PVOff "p" 128));            (* &base[0] *)
    (A2, Secret);                  (* bits — SECRET *)
-   (A3, Known (PVConst (bv.of_N 4)));       (* num_win = 1 << k, public *)
-   (A4, Known (PVConst (bv.of_N 4)));       (* mwlen, public *)
+   (A3, Known (PQConst (bv.of_N 4)));       (* num_win = 1 << k, public *)
+   (A4, Known (PQConst (bv.of_N 4)));       (* mwlen, public *)
    (A5, Secret); (A6, Secret); (A7, Secret);
    (T0, Secret); (T1, Secret); (T2, Secret);
    (T3, Secret); (T4, Secret); (T5, Secret);
    (T6, Secret)].
 
-Definition modpow_win_full_mem_specs_rel : list mem_spec_rel :=
-  [(112%N, Secret); (116%N, Secret);
-   (120%N, Secret); (124%N, Secret);
-   (128%N, Secret); (132%N, Secret);
-   (136%N, Secret); (140%N, Secret);
-   (144%N, Secret); (148%N, Secret);
-   (152%N, Secret); (156%N, Secret);
-   (160%N, Secret); (164%N, Secret);
-   (168%N, Secret); (172%N, Secret)].
+(* t2[0..3] at p+112 .. p+124, base[0..11] at p+128 .. p+172 *)
+Definition modpow_win_full_data_q : list (data_spec ["p"∷ty_xlenbits]) :=
+  [DCell Secret; DCell Secret; DCell Secret; DCell Secret;
+   DCell Secret; DCell Secret; DCell Secret; DCell Secret;
+   DCell Secret; DCell Secret; DCell Secret; DCell Secret;
+   DCell Secret; DCell Secret; DCell Secret; DCell Secret].
 
 (* Executed steps at num_win = mwlen = 4: 8 (prologue) + 3 outer iterations x
    38 (1 header + 6 setup + 3 x 9 inner + 1 j + 3 latch) = 122.  Fuel 150
-   leaves slack — tight fuel surfaces as a bare False deep in the VC. *)
-Definition modpow_win_full_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-  gen_contract_rel_classed modpow_win_full_reg_specs_rel modpow_win_full_mem_specs_rel
-    modpow_win_full_instrs 176 150.
+   leaves slack — tight fuel surfaces as a bare False deep in the VC.
+   Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (was
+   gen_contract_rel_classed ... 176 150). *)
+Definition modpow_win_full_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+  gen_prog_contract "p" _ modpow_win_full_regs_q (asn.formula formula_true) 112
+    modpow_win_full_data_q modpow_win_full_instrs 150 (asn.formula formula_true).
 
 (* TRUSTED-SURFACE ANCHOR (AnnotInstr migration, PLAN-annotinstr.md).
    The end theorem states noninterferent_strong over `modpow_win_full_instrs` while the

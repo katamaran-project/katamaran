@@ -7,7 +7,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 > **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-2 done. Phase 4 step 3 IN PROGRESS (per-program commits below).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
-> - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x).
+> - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -591,6 +591,7 @@ measurement of `KeyScheduleLoop` (the cheaper of the two) before
 | BearSSLModpow | 0.14 + 0.14 s (GC outliers aside) | 0.14 + 0.14 s | 7.66 s / 4.71 GB | 12.55 s / 7.16 GB |
 | InvMixColumns linux / alg7 | 4.62+4.62 / 12.5+12.5 s | 4.62+4.62 / 12.5+12.5 s (1.00) | 46.0 s / 5.52 GB (both VCs) | 13.0 s / 7.16 GB |
 | KeyScheduleLoop | 0.93 + 0.93 s | 1.0 + 0.98 s (1.07) | 12.3 s / 4.75 GB | 13.0 s / 7.16 GB |
+| BearSSLModpowFull | 9.6 + 9.4 s | 18.4 + 18.3 s (**1.93**, accepted) | .vo + Result.vo together: 65.8 s / 7.17 GB (old 48.7 s / 7.17 GB, 1.35x) | (included) |
 
 RECIPE for step 3 (from the pilot; green on the first build):
 
