@@ -2045,16 +2045,6 @@ Module bv.
       - now rewrite N_lxor_double_double, truncn_double.
     Qed.
 
-    Lemma lxor_app {m n} (x1 x2 : bv m) (y1 y2 : bv n) :
-      lxor (app x1 y1) (app x2 y2) =
-      app (lxor x1 x2) (lxor y1 y2).
-    Proof.
-      induction m.
-      - destruct (view x1), (view x2). now rewrite !app_nil.
-      - destruct (view x1) as [b1 x1], (view x2) as [b2 x2].
-        now rewrite lxor_cons, !app_cons, <- IHm, <- lxor_cons.
-    Qed.
-
     Lemma lxor_zero_l {m} (x : bv m) :
       lxor zero x = x.
     Proof.
@@ -2071,13 +2061,6 @@ Module bv.
 
     Lemma lxor_ones_l {m} (x : bv m) :
       lxor (ones m) x = not x.
-    Proof.
-      induction x using bv_rect; cbn; [easy|].
-      rewrite ones_S, lxor_cons, not_cons, IHx. now destruct b.
-    Qed.
-
-    Lemma lxor_ones_r {m} (x : bv m) :
-      lxor x (ones m) = not x.
     Proof.
       induction x using bv_rect; cbn; [easy|].
       rewrite ones_S, lxor_cons, not_cons, IHx. now destruct b.
@@ -2313,7 +2296,7 @@ Module bv.
       apply mulx_raw_sound_gen.
     Qed.
 
-    (* Three more orderings of mulx_raw_sound_gen's outer lxor/land operands
+    (* Two more orderings of mulx_raw_sound_gen's outer lxor/land operands
        -- needed by the peval recognizer's T2-shift branch (mask-and-r comes
        BEFORE the shift in the recognized bvxor, the reverse of T1-shift),
        each reached via a single named `apply`, never a blind
@@ -2333,17 +2316,6 @@ Module bv.
     Proof.
       rewrite (lxor_comm (land (negate (land h (of_N (n:=n) (N.of_nat 1)))) r)
                  (shiftr h (of_N (n:=n) (N.of_nat 1)))).
-      apply mulx_raw_sound_gen.
-    Qed.
-
-    Lemma mulx_raw_sound_gen_landswap {n} (h r : bv n) :
-      lxor (shiftr h (of_N (n := n) (N.of_nat 1)))
-        (land r (negate (land h (of_N (n := n) (N.of_nat 1)))))
-      = if eqb (land h (of_N (N.of_nat 1))) zero
-        then shiftr h (of_N (n := n) (N.of_nat 1))
-        else lxor (shiftr h (of_N (n := n) (N.of_nat 1))) r.
-    Proof.
-      rewrite (land_comm r (negate (land h (of_N (n:=n) (N.of_nat 1))))).
       apply mulx_raw_sound_gen.
     Qed.
 
