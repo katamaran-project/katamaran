@@ -64,7 +64,9 @@
 (* in InvMixColumnsResult.v reference them by name.                          *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
 (* ---- Linux master inv_mix_columns, 38 instructions, 3 multiplies ------- *)
 Definition imc_linux_instrs : list AST :=
@@ -114,8 +116,16 @@ Definition imc_linux_reg_specs : list reg_spec :=
   [(A0, Secret); (A1, Secret); (A2, Secret);
    (A3, Secret); (A4, Secret); (A5, Secret)].
 
-Definition imc_linux_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-  gen_contract_param imc_linux_reg_specs imc_linux_instrs 44.
+Definition imc_linux_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+  [(A0, Secret); (A1, Secret); (A2, Secret);
+   (A3, Secret); (A4, Secret); (A5, Secret)].
+
+(* Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (base
+   variable "p", no data, so doff is unused). *)
+Definition imc_linux_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+  gen_prog_contract "p" _ imc_linux_regs_q (asn.formula formula_true)
+    (4 * N.of_nat (length imc_linux_instrs)) []
+    imc_linux_instrs 44 (asn.formula formula_true).
 
 Lemma valid_imc_linux_cfg_contract_param :
   cfg_vc imc_linux_cfg_contract_param (cfg_instrs imc_linux_cfg_contract_param).
@@ -190,8 +200,17 @@ Definition imc_alg7_reg_specs : list reg_spec :=
    (A3, Secret); (A4, Secret); (A5, Secret);
    (A6, Secret); (A7, Secret)].
 
-Definition imc_alg7_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-  gen_contract_param imc_alg7_reg_specs imc_alg7_instrs 68.
+Definition imc_alg7_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+  [(A0, Secret); (A1, Secret); (A2, Secret);
+   (A3, Secret); (A4, Secret); (A5, Secret);
+   (A6, Secret); (A7, Secret)].
+
+(* Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (base
+   variable "p", no data, so doff is unused). *)
+Definition imc_alg7_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+  gen_prog_contract "p" _ imc_alg7_regs_q (asn.formula formula_true)
+    (4 * N.of_nat (length imc_alg7_instrs)) []
+    imc_alg7_instrs 68 (asn.formula formula_true).
 
 Lemma valid_imc_alg7_cfg_contract_param :
   cfg_vc imc_alg7_cfg_contract_param (cfg_instrs imc_alg7_cfg_contract_param).
