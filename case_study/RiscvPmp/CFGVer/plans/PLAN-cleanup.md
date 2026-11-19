@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done. NEXT: Phase 4.**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-2 done. NEXT: Phase 4 step 3, WAITING on Emiel's pilot review (the cmovznz4 VC is 1.64x, over the 1.5x line).**
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -111,10 +111,22 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   `CheckScalar/CheckScalarParamLoop1.l1_instrs` with a different register
 >   allocation (A0/A1/A2/A3 vs A5/A4/A2/A6), not a literal fragment: Emiel
 >   decides at step 3 whether that counts as a twin.
-> - NEXT: Phase 4 step 1 (pilot: Countdown both forms, Cmovznz4), from its
->   section below. The `.vo`s of Verifier → … → Adequacy → EndToEnd are older
->   than their sources (comment-only commits): the first make rebuilds that
->   chain (~300 s, ~8 GB), expected.
+> - Phase 4 steps 1-2 DONE: pilot committed `71adfff4` (Countdown both
+>   forms + Cmovznz4 on `gen_prog_contract` / `gen_prog_noninterferent`;
+>   the 4 files build green, -j1, peak 7.17 GB). Result statements
+>   byte-identical (statement-only diff empty), `*_instrs` unchanged. Cost
+>   table, the 1.64x finding with options (a)/(b)/(c) and the RECIPE for
+>   step 3: "Pilot result" under Phase 4 below. Not run: `Results.vos`
+>   (Results.v is the only other requirer of the four files and only
+>   re-exports; statements unchanged).
+> - ZZ probes of the pilot, untracked and gitignored, kept for Emiel to
+>   delete: `Example/ZZPilotGP.v`, `ZZPilotGPResult.v` (the pilot proofs
+>   against copies of the contracts), `ZZPilotVCTime.v`, `ZZPilotVCTime2.v`
+>   (old vs new cmovznz4 VC timed in one process; reusable for step 3's
+>   measurements), with their .vo/.vos/.vok/.glob.
+> - NEXT: Phase 4 step 3, ONLY after Emiel's pilot review decides the
+>   1.64x question (Pilot result, options a/b/c). The `.vo`s of the four
+>   pilot files and of Verifier → … → EndToEnd are current.
 
 ## 0. The tool: `tools/reach.py`
 
@@ -523,6 +535,102 @@ Steps:
    changes).
 
 This is the costliest phase: 11 VCs at 4–10 GB each, plus the Result files.
+
+#### Pilot result (steps 1–2, 2026-11-19, commit `71adfff4`) — for Emiel's review
+
+Statements: the statement-only extract (`Lemma`/`Definition` heads,
+comments stripped) of `CountdownResult.v` and `Cmovznz4Result.v` is
+IDENTICAL to `9c45db7b` (empty `diff`); `countdown_mem_instrs` and
+`cmovznz4_instrs` are unchanged too. Only the contracts (in
+`Countdown.v`/`Cmovznz4.v`) and the Result PROOFS changed.
+
+Cost (TIMED `make -j1`, user s / peak RSS; "VC" = one `Time`d
+`solve_param_vc` + `Qed` in a single process, steady state; the first VC
+in a process pays ~2 s of warm-up, so it was run twice in both orders):
+
+| | before (`9c45db7b`) | after (`71adfff4`) | ratio |
+|---|---|---|---|
+| `Countdown.vo` (both VCs) | 7.59 s / 4.71 GB | 7.49 s / 4.71 GB | 0.99 |
+| `Cmovznz4.vo` | 15.04 s / 4.82 GB | 17.36 s / 4.90 GB | 1.15 |
+| cmovznz4 VC alone (tactic + Qed) | 1.83 + 1.83 = 3.65 s | 3.0 + 3.0 = 6.0 s | **1.64** |
+| `CountdownResult.vo` | 12.54 s / 7.16 GB | 12.98 s / 7.16 GB | 1.04 |
+| `Cmovznz4Result.vo` | 17.05 s / 7.16 GB | 16.99 s / 7.17 GB | 1.00 |
+| countdown / countdown_mem VC | not separated (file is load floor + <0.5 s) | 0.08 s / 0.36 s | — |
+
+(`Prelude.vo` alone, the load floor: 7.03 s / 4.69 GB.)
+
+**The cmovznz4 VC is 1.64x its baseline, over step 2's 1.5x line**, so the
+plan says do not go on without Emiel. Cause (measured shape, not
+profiled): `gen_prog_contract` states the 12 secret words as 12 `DCell
+Secret`, i.e. 12 existentials + 12 points-to chunks, where
+`gen_contract_rel_classed` grouped all secret words into ONE existential.
+The whole file is only +2.3 s (1.15x), peak RSS unchanged. Options for
+Emiel: (a) accept (absolute +2.4 s per such VC; the remaining
+`_rel_classed` users are `KeyScheduleLoop` and `BearSSLModpowFull`, whose
+VCs are bigger, so the ratio there is the real question; measure them
+first); (b) state x/y/r as three `DArr false ArrUp 4 "x"` (grouped `arrv`
+chunks, like Muladd/Rsa): a different VC memory form (`cfgver-arrays`),
+untested here, and possibly a different `solve_param_vc` story; (c) keep
+`gen_contract_rel_classed` for the classed users only (Phase 4 then
+removes less of GenContract/EndToEnd). Recommendation: (a) with a
+measurement of `KeyScheduleLoop` (the cheaper of the two) before
+`BearSSLModpowFull`, falling back to (c) per program if one goes over.
+
+RECIPE for step 3 (from the pilot; green on the first build):
+
+1. Example file: add `RiscvPmp.CFGVer.GenSegment` to the import block. Keep
+   the contract name `<x>_cfg_contract_param` and the VC
+   `valid_<x>_cfg_contract_param` (the `cfgver-contracts` skill
+   description names `cmovznz4_cfg_contract_param`); the VC stays
+   `Proof. solve_param_vc. Qed.` unchanged.
+   - registers: `Definition <x>_regs_q : list (reg_spec_q ["p"∷ty_xlenbits])`;
+     `Known (PVConst v)` → `Known (PQConst v)`; `Known (PVBaseOff 0)` →
+     `Known (PVVar "p")`; `Known (PVBaseOff k)` → `Known (PVOff "p" k)`;
+     `Secret`/`Exist` unchanged.
+   - data: `Definition <x>_data_q : list (data_spec ["p"∷ty_xlenbits])`,
+     one `DCell` per word in address order: a pinned word
+     `Known (term_val ty_xlenbits (bv.of_N v))`, a secret word `Secret`.
+   - contract: `gen_prog_contract "p" _ <x>_regs_q (asn.formula
+     formula_true) doff <x>_data_q <x>_instrs fuel (asn.formula
+     formula_true)`, `doff = 4 * length instrs` (data right after the
+     code; any value with `[]` data), `fuel` = the old fuel.
+2. Result file: add `RiscvPmp.CFGVer.GenSegment` and
+   `RiscvPmp.CFGVer.GenProg` to the import block (`iPureIntro` is
+   available without an Iris import). Statements untouched. Proof:
+   ```coq
+   intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
+   set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)]
+          : Valuation ["p"∷ty_xlenbits]).
+   apply (ni_of_cells (regs' := map (concretize_reg_q ι) <x>_regs_q)
+                      (cs := concretize_data ι (init_addr + doff) <x>_data_q)).
+   - apply compile_clear; lia.
+   - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
+   - reflexivity.          (* regs; with PVOff: perm_of_eq. cbn. rewrite !bv.of_N_add. reflexivity. *)
+   - apply perm_of_eq. cbn. simpl. solve_cells_eq.
+   - apply (gen_prog_noninterferent "p" _ <x>_regs_q (asn.formula formula_true) doff
+              <x>_data_q <x>_instrs fuel (asn.formula formula_true) ι init_addr).
+     + reflexivity.
+     + repeat constructor.
+     + apply Prelude.nodup_fixed. reflexivity.
+     + intros Σ' H'. iPureIntro. split; exact I.
+     + (* data_ok; as compiled: countdown_mem (a pinned word)
+          `cbn. repeat split; try reflexivity. unfold maxAddr, minAddr. lia.`,
+          cmovznz4 (secret words) `cbn. repeat split; unfold maxAddr, minAddr; lia.` *)
+     + apply Adequacy.contig_data_layout.
+       * cbn. lia.
+       * intros i s Hi. exact (concretize_data_addrs ι <x>_data_q I (init_addr + doff) i s Hi).
+     + cbn. lia.
+     + solve_valid valid_<x>_cfg_contract_param.
+   ```
+   Register-only (`data = []`, the Countdown `_param` form): `(cs := [])`,
+   both `≡ₚ` bullets `reflexivity`, `data_ok` is `exact I`, the layout
+   bullet `split; constructor`, the fit bullet `exact (fits_nil Hbound)`.
+   `Adequacy.contig_data_layout` is written with the short path (EndToEnd
+   does not re-export Adequacy; import rule 4).
+3. Check: TIMED `make -j1` of `<x>.vo` and `<x>Result.vo` under the RSS
+   watchdog, the statement-only diff of `<x>Result.v` against the
+   pre-migration commit, and the VC's `Time`d cost against its old
+   contract in ONE process, both orders (warm-up skews the first VC).
 
 ### Phase 5 — `theories/`
 
