@@ -18,18 +18,20 @@ description: >
 Wires a verified `CFGVerifierContract` to a concrete leakage-equivalence statement
 for a program that touches only registers.
 
-**Shortcut for generated contracts:** if the contract came from `gen_contract_param`
-or one of the `gen_contract_rel*` builders, you normally never call this directly —
-the matching `gen_contract_noninterferent_param` / `_rel*` bridge
-(→ **cfgver-gen-contract**) wraps the whole wiring. This skill matters for
-hand-written contracts, for understanding/debugging the `ImplPre` obligation, and
-for a literal-base `gen_contract` contract: that builder is still live (it has
-example and rig users) but its bridge `gen_contract_noninterferent` is **deleted**, so a concrete-base end theorem must either wire through
-`cfg_instrs_endToEnd` here or recover that lemma from git history.
+**Shortcut for generated contracts:** if the contract came from
+`gen_prog_contract`, you normally never call this directly: the bridge
+`GenProg.gen_prog_noninterferent` (→ **cfgver-gen-contract**, "The end
+theorem") wraps the whole wiring. This skill matters for a contract that is
+NOT a whole-program `gen_prog_contract` (a hand-written one, or a linked
+program whose top contract carries blocks, as in `CountdownRecResult` and
+`PaddedLoopResult`), and for understanding/debugging the `ImplPre` obligation.
+(The older `gen_contract*` builders and their `gen_contract_noninterferent_*`
+bridges were removed in PLAN-cleanup Phase 4;
+`.claude/archive/cleanup-older-generator-family-2026-11-19.md`.)
 
-> **Data memory?** For programs that read/write data memory use the
-> **cfgver-memory** skill — `cfg_instrs_endToEnd_with_memory` and the `_with_mem`
-> lemma variants.
+> **Data memory?** Use `cfg_instrs_endToEnd_gen` directly (or, for a
+> generated contract, the bridge); the memory side (`data_layout_ok`,
+> `interp_mem_with_public_memory`) is in **cfgver-memory**.
 
 > **Modifying the wiring lemmas themselves** (their internal proofs, the
 > double-iFrame idiom, the `_with_mem` proof patterns)? That's
@@ -43,11 +45,12 @@ example and rig users) but its bridge `gen_contract_noninterferent` is **deleted
   corollary of it.
 - **`GenProg.gen_prog_noninterferent`** is the generic whole-program BRIDGE for
   a contract in `gen_prog_contract` form (see **cfgver-gen-contract**,
-  "Whole-program generator form"): ImplPre is done once inside; premises are a
+  "The end theorem"): ImplPre is done once inside; premises are a
   valuation, sync-ness, NoDup, facts, `data_ok`, `data_layout_ok`, the length
-  bound, validity. Prefer it for a new example with data or pointer arguments.
-- `cfg_instrs_endToEnd` (below, register-only) and `_with_memory`
-  (contiguous data) remain for existing callers.
+  bound, validity. The route for every generated program.
+- `cfg_instrs_endToEnd` (below, register-only, no data memory) remains for
+  contracts that are not `gen_prog_contract`s (users: `CountdownRecResult`,
+  `PaddedLoopResult`, `GenCompose`).
 
 ## `cfg_instrs_endToEnd`
 
@@ -86,7 +89,7 @@ term — for `cfg_exit := exit_of_off p off` discharge it with
 `seg_exit_table_ok` (`GenCompose.v`).
 
 **No annotation appears here.** Every bridge —
-this one, `_with_memory`, `cfg_instrs_verified`/`_safe`(`_with_mem`),
+this one, `cfg_instrs_endToEnd_gen`, `cfg_instrs_verified_with_mem`/`cfg_instrs_safe_with_mem`,
 `GenCompose.contract_run` — takes only the SEALED
 `ValidCFGVerifierContract contract` (`Validity.v`) and states memory over the
 plain `list AST`. The annotated list, the raw `cfg_vc`, and block validity live
@@ -121,26 +124,27 @@ concrete-base (`Σ = [ctx]`) contract. No CFGVer example supplies one: each
   goals (memory, register reads, execution steps) first, leaving only `ImplPre` and
   the length bound for the focused bullets.
 
-## The `ImplPre` obligation for `gen_contract` contracts
+## The `ImplPre` obligation
 
-When `contract = gen_contract …` (→ **cfgver-gen-contract**), the goal after `cbn` is a
-pair of `⌜P⌝ ∧ emp` fragments (one per precondition conjunct) followed by
-`cur_privilege` and `interp_inv_constant_time`.
-
-**Empty specs** pattern:
+The hypothesis gives Iris register ownership, `cur_privilege` and
+`interp_inv_constant_time`; the goal is the interpreted (canonicalised)
+precondition. Get the register points-tos from `gen_implpre` over a kernel
+`reg_spec` list (→ **cfgver-gen-contract-internals**), read the contract's pre
+back in written order, and frame. Worked: `Example/CountdownRecResult.v`:
 
 ```coq
-assert (HpubReg : declare_public_registers γ1 γ2 []) by constructor.
-eapply (@cfg_instrs_endToEnd ... [] HpubReg jmp_fwd_cfg_contract_gen
-  valid_jmp_fwd_cfg_contract_gen init_addr eq_refl).
-all: try eauto.
-- intros Σ H.
+- intros Σ' GS'.
   iIntros "(Hregs & Hpriv & #Hinv)".
-  cbn. iFrame "∗ #".                        (* frames Hpriv and Hinv *)
-  iSplit; (iSplit; [iPureIntro | done]).    (* decompose ⌜P⌝ ∧ emp per fragment *)
-  all: vm_compute; done.
-- cbn. by unfold lenAddr.
+  iPoseProof (gen_implpre [(X1, Known (bv.of_N 2)); (X2, Secret)]
+                _ HpubReg ltac:(apply Prelude.nodup_fixed; reflexivity)
+                HInitReg1 HInitReg2 with "Hregs") as "Hpre".
+  (* the pre is canonicalised (GenSegment §2b): read it back in written order *)
+  cbn -[bv.of_N asn_canon]. rewrite asn_canon_interp. cbn -[bv.of_N].
+  iDestruct "Hpre" as "(HX1 & HX2 & _)".
+  iFrame "Hpriv Hinv HX1 HX2".
+  repeat iSplit; try done; iPureIntro.
+  (* the remaining pure facts: reflexivity / bv.unsigned bounds / discriminate *)
 ```
 
-`declare_public_registers γ1 γ2 []` is proved `by constructor` (stdpp's `Forall_nil`
-is an iff lemma, not the constructor).
+With no registers, `declare_public_registers γ1 γ2 []` is proved `by
+constructor` (stdpp's `Forall_nil` is an iff lemma, not the constructor).

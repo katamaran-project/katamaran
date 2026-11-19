@@ -19,7 +19,7 @@ rather than starting from scratch. A new example gets **two** files:
 | File | Holds | Requires |
 |---|---|---|
 | `Example/<Prog>.v` | instrs + specs (statement-relevant), parametric contract, `valid_<prog>_cfg_contract_param` VC | just `Example.Prelude` |
-| `Example/<Prog>Result.v` | the end theorem(s) `<prog>_noninterferent[_param]` | `Example.Prelude` + `EndToEnd` + `Example.<Prog>` |
+| `Example/<Prog>Result.v` | the end theorem(s) `<prog>_noninterferent[_param]` | `Example.Prelude` + `EndToEnd` + `GenProg` + `Example.<Prog>` |
 
 Both go in `_CoqProject` before `Results.v`, the `Result` file is added to
 `Results.v`'s re-export list, and the end theorem names are added to the gate's
@@ -71,32 +71,32 @@ a concrete-base VC is dead compile time.
    N=2→8 already unfinished after minutes) — prove the loop by a loop VC
    instead (**cfgver-loop-vc**), and see **cfgver-scaling-diagnostics** before
    assuming more fuel/timeout will eventually get there.
-3. **Contract.** `gen_contract init_addr reg_specs mem_specs instrs fl` (or
-   `gen_contract_param reg_specs instrs fuel` — no load address: a parametric
-   contract is closed, the bridge takes `init_addr`) — spec-triple formats and public/private/pinned semantics in
+3. **Contract.** `<prog>_regs_q : list (reg_spec_q ["p"∷ty_xlenbits])`,
+   `<prog>_data_q : list (data_spec ["p"∷ty_xlenbits])` and
+   `<prog>_cfg_contract_param := gen_prog_contract "p" _ <prog>_regs_q
+   (asn.formula formula_true) doff <prog>_data_q <prog>_instrs fuel
+   (asn.formula formula_true)`, `doff = 4 * length instrs`. No load address: a
+   parametric contract is closed, the bridge takes `init_addr`. Register and
+   data vocabulary (public/private/pinned, cells, arrays, bytes, pointers) in
    **cfgver-gen-contract**. (Hand-written contracts instead: **cfgver-contracts**.)
-4. **VC.** `Lemma valid_<prog>_cfg_contract : ValidCFGVerifierContract ….
-   Proof. vm_compute. solve_vc. Qed.` — for a PARAMETRIC-base contract
-   (`gen_contract_param`/`_rel`, the usual choice for a new example) add the
-   symbolic-base fetch-residual closer:
-   `Proof. intros; vm_compute; solve_vc; solve_symbase_fetch. Qed.` Residuals
-   and debugging: **cfgver-solve-vc**.
-5. **End lemma.** `<prog>_noninterferent : noninterferent_strong …`. Common case
-   use the bridge **`gen_contract_noninterferent_param_simple`** (or
-   `_rel_classed_simple` when there is data memory — see step 3's note on
-   `gen_contract_rel_classed`, which is the default builder there): premises
-   NoDup + length-bound (+ `HDataAddrs`/`Hbound` for `_rel*`) + the VC; it
-   concludes at the fall-through exit and discharges the exit fact internally.
-   Premise-by-premise table: **cfgver-gen-contract**. Gotcha: `HDataAddrs` needs a case
-   split on *every* index of `mem_specs`, not just index 0.
+4. **VC.** `Lemma valid_<prog>_cfg_contract_param : cfg_vc
+   <prog>_cfg_contract_param (cfg_instrs <prog>_cfg_contract_param).
+   Proof. solve_param_vc. Qed.` (`solve_mb_vc` with arrays or pointer
+   arguments). Residuals and debugging: **cfgver-solve-vc**.
+5. **End lemma.** `<prog>_noninterferent_param : fits … → noninterferent_strong …`
+   over the Result file's own shallow `<prog>_data : list region` and
+   `<prog>_regs`: `ni_of_cells` plus ONE `GenProg.gen_prog_noninterferent`
+   application, which concludes at the fall-through exit and discharges the
+   exit fact internally. The full proof script, premise by premise, with its
+   register-only and pointer variants: **cfgver-gen-contract**, "The end
+   theorem". Fixed-address corollaries are sanity checks of `fits`.
 6. **Axiom hygiene.** `Print Assumptions <prog>_noninterferent.` must show only
    `pure_decode` and `mmioenv` (the model's inherent parameters). Anything else —
    especially `functional_extensionality` — means a proof took a shortcut; fix it.
 
-**If the program uses data memory:** the old generators want it contiguously
-right after the code (the `countdown_mem` pattern). Since 2026-10-02 real
-POINTER ARGUMENTS work: use `gen_prog_contract` with `DPtr x` data specs and
-`GenProg.gen_prog_noninterferent` (worked example `Example/CheckScalar/
-CheckScalarPtr*.v`; see **cfgver-gen-contract**). Loops over arrays: the `arrv`
+**If the program uses data memory:** data right after the code is `DCell`s
+(the `countdown_mem`, `cmovznz4` pattern); real POINTER ARGUMENTS are `DPtr x`
+data specs (worked example `Example/CheckScalar/CheckScalarPtr*.v`; see
+**cfgver-gen-contract**). Loops over arrays: the `arrv`
 chunk + ghost-lemma catalogue (**cfgver-arrays**), template
 `Example/Muladd/MuladdParamLoopN.v`. Data-memory proof plumbing: **cfgver-memory**.

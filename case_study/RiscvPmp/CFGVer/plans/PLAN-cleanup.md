@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-4 done (older generator family deleted, GenContract.v gone). NEXT: Phase 4 step 5 (skill bodies), then the Phase 4 phase check (step 6), then Phase 5.**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-5 done (older generator family deleted, GenContract.v gone, skill bodies rewritten). NEXT: the Phase 4 phase check (step 6), then Phase 5.**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -91,10 +91,32 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   VerifierRel.v); everything in it is now in VerifierRel.v.
 > - Not done in Phase 3: `Muladd/MuladdParamInstrs.v`'s header still names
 >   ZZMuladdFullN2.v (file not edited this phase).
-> - Open for Emiel (skill DESCRIPTIONS, gated): cfgver-gen-contract and
->   cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
->   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma
->   (`adequacy_gen_RiscVNStepsExitCond`, only `_strong` exists).
+> - Open for Emiel (skill DESCRIPTIONS, gated; bodies are current since
+>   Phase 4 step 5). Each description below names code that no longer exists:
+>   - cfgver-gen-contract: the whole description (gen_contract,
+>     gen_contract_param / gen_contract_rel, mem_full_spec, param_val /
+>     PVBaseOff, gen_contract_noninterferent(_param/_rel), the "discharge
+>     valid_contract FIRST" gotcha). The body is now the `gen_prog_contract`
+>     guide (reg_spec_q, data specs, `solve_param_vc`, the end-theorem recipe).
+>   - cfgver-gen-contract-internals: gen_mem_asn / gen_mem_pre, "For USING
+>     gen_contract".
+>   - cfgver-endtoend: "ImplPre … with its gen_contract patterns",
+>     gen_contract_param / gen_contract_rel*, gen_contract_noninterferent_param
+>     / _rel* bridge, "_with_mem / _with_memory variants".
+>   - cfgver-endtoend-internals: cfg_instrs_endToEnd_with_memory, the
+>     "_with_mem call pattern".
+>   - cfgver-memory: cfg_instrs_endToEnd_with_memory, `mem_spec`,
+>     `instrsAndDataMemory` (only `_at` exists), gen_mem_pre / mem_full_spec.
+>   - cfgver-new-example: "contract via gen_contract".
+>   - cfgver-contracts (L14): "the gen_contract generator's spec lists".
+>   - cfgver-soundness (L8): gen_contract_noninterferent_param, and the old
+>     adequacy lemma (`adequacy_gen_RiscVNStepsExitCond`, only `_strong`
+>     exists).
+>   - cfgver hub: the module-map ROW for cfgver-gen-contract is fixed (body);
+>     its description's routing text is still fine.
+>   Historical mentions left on purpose (measurement/diagnostic records):
+>   cfgver/references/layering.md L15 table, cfgver-scaling-diagnostics L43,
+>   reading-quiz/references/dpdgraph-reading-list.md L50.
 > - Phase 4 step 0 DONE (2026-11-19): `BearSSLCheckScalar{,Result}.v` and
 >   `BearSSLMuladd{,Result}.v` archived verbatim (as of `e8f2cd43`) in
 >   `.claude/archive/cleanup-twinned-examples-2026-11-19.md` and deleted
@@ -185,10 +207,21 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   Cmovznz4, KeyScheduleLoop, MvSwap, JumpsResult stay. Hooks NOT edited
 >   (Emiel's): `skill-path-guard.sh` L164 (dead `GenContract.v` case), L165,
 >   L183 messages; `.claude/hooks/README.md` L83.
-> - NEXT: Phase 4 step 5 (skill bodies of cfgver-gen-contract(-internals),
->   cfgver-endtoend(-internals), cfgver-memory, cfgver-new-example), then the
->   phase check (step 6: `-vos` closure + `-vok` of changed files + sentinels);
->   then Phase 5.
+> - Phase 4 step 5 DONE (2026-11-19): bodies of cfgver-gen-contract,
+>   cfgver-gen-contract-internals, cfgver-endtoend, cfgver-endtoend-internals,
+>   cfgver-memory, cfgver-new-example rewritten for the single family
+>   (gen_prog_contract → gen_prog_noninterferent → ni_of_cells; the end-theorem
+>   recipe is the step-3 RECIPE). Frontmatter untouched (git diff shows no
+>   `description:`/`name:` line). All six files as of `b6e4f5ee` archived
+>   verbatim in `.claude/archive/cleanup-skills-generator-family-2026-11-19.md`.
+>   Remaining removed-name hits in the bodies are explicit "removed in
+>   PLAN-cleanup Phase 4" history notes.
+> - NEXT: Phase 4 step 6, the phase check: `-vos` closure (Results.vos + the
+>   six Rsa*Valid, a background run was started before the step-4 commit, log
+>   in the session scratchpad, may be lost; rerun if so), `-vok` of the
+>   changed files (12 Result files, SetX2, Precompute, MvSwap, the 6
+>   Rsa*Valid, Results), the sentinels as `-vok`; timings against §0a; then
+>   Phase 5.
 > - Step 3 ZZ probes (untracked, gitignored, for Emiel to delete): Example/ZZVCJumps.v,
 >   ZZVCPre.v, ZZVCMod.v, ZZVCImc.v, ZZVCKs.v, ZZVCFull.v (+ .vo etc.). Helper scripts
 >   (VC timing probe generator, RSS watchdog make) live in the session scratchpad only.
