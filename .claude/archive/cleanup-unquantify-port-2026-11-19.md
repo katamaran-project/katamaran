@@ -1,3 +1,429 @@
+# PLAN-cleanup Phase 5 step 1: the unquantify port (c5437a16, 929d55c6), removed verbatim
+
+Source state: `749827e5` (branch issue/cleanup). A measurement-only throwaway port
+(PLAN-unquantify-gate.md Phase B), soundness Admitted throughout. Later commits had
+added in-section arms `uq_angelicv_pub`/`uq_demonicv_pub` (0b20ebd3, pub-binders)
+and `uq_dropk` (3cdaf029) to keep `to_uqSymProp` exhaustive; nothing outside the
+port used any of its names. Reverted hunks of Base.v, Messages.v (signature param
+`GOC`, imports), Formulas.v, OccursCheck.v are exactly `git show c5437a16` reversed.
+
+## theories/Syntax/TypeDecl.v L876-898
+
+```coq
+    (* Ported from main:theories/Syntax/TypeDecl.v (aaabac4a) — needed by the
+       unquantify port in Symbolic/Propositions.v (uq_angelicv/uq_demonicv
+       use it to decide whether dropping a binder for an uninhabited type
+       would be unsound). Semi-decides inhabitedness of a type. *)
+    Import option.notations.
+    Fixpoint inhabit (σ : Ty) : Datatypes.option (Val σ) :=
+      match σ with
+        int => Some 0%Z
+      | bool => Some true
+      | string => Some EmptyString
+      | list _ => Some nil
+      | prod τ1 τ2 => v1 <- inhabit τ1 ;;
+                      v2 <- inhabit τ2 ;;
+                      Some (v1 , v2)
+      | sum τ1 τ2 => base.union (inl <$> inhabit τ1) (inr <$> inhabit τ2)
+      | unit => Some tt
+      | enum E => None (* TODO *)
+      | bvec n => Some bv.zero
+      | tuple T => None (* TODO *)
+      | union U => None (* TODO *)
+      | record R => None (* TODO *)
+      end.
+
+```
+
+## theories/Syntax/Chunks.v L214-244
+
+```coq
+  (* THROWAWAY PORT (unquantify-gate branch, PLAN-unquantify-gate.md Phase B):
+     ported verbatim from main:theories/Syntax/Chunks.v — Chunk is identical
+     (4 constructors) on both branches, no divergence to patch. *)
+  #[export] Instance SubstSUChunk `{SubstUniv Sb} : SubstSU Sb Chunk :=
+    fix subSU_chunk {Σ1 Σ2} (c : Chunk Σ1) (ζ : Sb Σ1 Σ2) {struct c} : Chunk Σ2 :=
+      match c with
+      | chunk_user p ts => chunk_user p (substSU ts ζ)
+      | chunk_ptsreg r t => chunk_ptsreg r (substSU (T := fun Σ => Term Σ _) t ζ)
+      | chunk_conj c1 c2 =>
+        chunk_conj (subSU_chunk c1 ζ) (subSU_chunk c2 ζ)
+      | chunk_wand c1 c2 =>
+        chunk_wand (subSU_chunk c1 ζ) (subSU_chunk c2 ζ)
+      end.
+
+  #[export] Instance substsulaws_chunk `{SubstUnivLaws Sb} :
+    SubstSULaws Sb Chunk.
+  Proof.
+    intros Σ1 Σ2 Σ3 ζ1 ζ2 t.
+    induction t; cbn; f_equal; auto; now rewrite substSU_trans.
+  Qed.
+
+  #[export] Instance GenOccursCheckChunk : GenOccursCheck (Sb := WeakensTo) Chunk :=
+    fun Σ =>
+      fix gen_occurs_check_chunk (c : Chunk Σ) : Weakened WeakensTo Chunk Σ :=
+      match c with
+      | chunk_user p ts => liftUnOp (fun _ => chunk_user p) (fun _ _ _ _ => eq_refl) (gen_occurs_check ts)
+      | chunk_ptsreg r t => liftUnOp (fun _ => chunk_ptsreg r) (fun _ _ _ _ => eq_refl) (gen_occurs_check t)
+      | chunk_conj c1 c2 => liftBinOp (fun _ c1' c2' => chunk_conj c1' c2') (fun _ _ _ _ _ => eq_refl) (gen_occurs_check_chunk c1) (gen_occurs_check_chunk c2)
+      | chunk_wand c1 c2 => liftBinOp (fun _ c1' c2' => chunk_wand c1' c2') (fun _ _ _ _ _ => eq_refl) (gen_occurs_check_chunk c1) (gen_occurs_check_chunk c2)
+      end.
+
+```
+
+## theories/Symbolic/Propositions.v L1952-2138
+
+```coq
+  Section Unquantify.
+    (* THROWAWAY PORT (unquantify-gate branch, PLAN-unquantify-gate.md Phase
+       B.3): ported from main:theories/Symbolic/Propositions.v (final state,
+       commit aaabac4a + follow-ups b8cee590/6709bb58/ff772598/00c5d773), by
+       hand since this file has diverged ~951 lines from main. Measurement
+       only: soundness (SubstSULaws_SymProp, and everything unquantify_sound
+       would need) is Admitted throughout, never to be merged as-is.
+
+       Two deliberate adaptations from main:
+       - No `Import iris.bi.interface iris.proofmode.tactics.`: main's copy
+         only needs it inside SubstSULaws_SymProp's proof script (an `done`
+         call), which we Admit instead — keeping this file Iris-free matters,
+         see CLAUDE.md's light/heavy split (this file sits on the light
+         chain every CFGVer example pulls in).
+       - Every `amsg.boxMsg msg` becomes `amsg.empty`: main's AMessage box
+         carries an Erase instance that lets boxMsg erase a message to a
+         context-independent value; ours doesn't (see the Messages.v port
+         note), so we always substitute the same placeholder, matching our
+         genoccurscheck_amessage stub exactly (which already reports every
+         message as occurrence-free regardless of content).
+       - pattern_match/pattern_match_var arms dropped: those two SymProp
+         constructors are commented out on this branch (Propositions.v:157-
+         159), so weaken_symprop/to_uqSymProp simply have no case for them. *)
+
+    Import SymProp.
+
+    Fixpoint weaken_symprop {Σ1} (P : 𝕊 Σ1) {Σ2} (ζ : WeakensTo Σ1 Σ2) {struct P} : 𝕊 Σ2 :=
+      match P with
+      | angelic_binary P1 P2 =>
+          angelic_binary (weaken_symprop P1 ζ) (weaken_symprop P2 ζ)
+      | demonic_binary P1 P2 =>
+          demonic_binary (weaken_symprop P1 ζ) (weaken_symprop P2 ζ)
+      | error msg => error (substSU msg ζ)
+      | SymProp.block => SymProp.block
+      | assertk fml msg P => assertk (substSU fml ζ) (substSU msg ζ) (weaken_symprop P ζ)
+      | assumek fml P => assumek (substSU fml ζ) (weaken_symprop P ζ)
+      | angelicv b P => angelicv b (weaken_symprop P (upSU ζ))
+      | demonicv b P => demonicv b (weaken_symprop P (upSU ζ))
+      | @assert_vareq _ x σ xIn t msg P =>
+          let xIn' : ((x∷σ) ∈ Σ2)%katamaran := weakenIn ζ xIn in
+          let ζ' : WeakensTo (Σ1 - (x∷σ)) (Σ2 - (x∷σ)) := weakenRemovePres ζ xIn in
+          let t' : Term (Σ2 - (x∷σ)) σ := substSU (T := fun Σ => Term Σ σ) t ζ' in
+          assert_vareq x t' (substSU msg ζ') (weaken_symprop P ζ')
+      | @assume_vareq _ x σ xIn t P =>
+          let xIn' : ((x∷σ) ∈ Σ2)%katamaran := weakenIn ζ xIn in
+          let ζ' : WeakensTo (Σ1 - (x∷σ)%ctx) (Σ2 - (x::σ)%ctx) := weakenRemovePres ζ xIn in
+          assume_vareq x (substSU (T := fun Σ => Term Σ σ) t ζ') (weaken_symprop P ζ')
+      | @dropk _ x σ xIn P =>
+          let xIn' : ((x∷σ) ∈ Σ2)%katamaran := weakenIn ζ xIn in
+          let ζ' : WeakensTo (Σ1 - (x∷σ)%ctx) (Σ2 - (x::σ)%ctx) := weakenRemovePres ζ xIn in
+          dropk x (weaken_symprop P ζ')
+      | debug msg P => debug (substSU (T := AMessage) msg ζ) (weaken_symprop P ζ)
+      | angelicv_pub b P => angelicv_pub b (weaken_symprop P (upSU ζ))
+      | demonicv_pub b P => demonicv_pub b (weaken_symprop P (upSU ζ))
+      end.
+    #[export] Instance SubstSU_SymProp : SubstSU WeakensTo 𝕊 :=
+      (fun _ _ P σ => weaken_symprop P σ).
+
+    #[export] Instance SubstSULaws_SymProp : SubstSULaws WeakensTo 𝕊.
+    Admitted.
+
+    Definition UQSymProp Σ : Type := Weakened WeakensTo 𝕊 Σ.
+
+    Definition from_uqSymProp {Σ} : UQSymProp Σ -> 𝕊 Σ := unWeaken.
+
+    Definition uq_angelic_binary {Σ} : UQSymProp Σ -> UQSymProp Σ -> UQSymProp Σ :=
+      liftBinOp (fun _ P1' P2' => angelic_binary P1' P2') (fun _ _ _ _ _ => eq_refl).
+
+    Definition uq_demonic_binary {Σ} : UQSymProp Σ -> UQSymProp Σ -> UQSymProp Σ :=
+      liftBinOp (fun _ P1' P2' => demonic_binary P1' P2') (fun _ _ _ _ _ => eq_refl).
+
+    Definition uq_error {Σ} (msg : AMessage Σ) : UQSymProp Σ :=
+      weakenInit (error amsg.empty).
+
+    Definition uq_block {Σ} : UQSymProp Σ :=
+      weakenInit SymProp.block.
+
+    Program Definition uq_assertk {Σ} (fml : Formula Σ) (msg : AMessage Σ) :
+      UQSymProp Σ -> UQSymProp Σ :=
+      liftBinOp (fun _ fml' kP' => assertk fml' amsg.empty kP') _ (gen_occurs_check fml).
+    Admit Obligations.
+
+    Definition uq_assumek {Σ} (fml : Formula Σ) : UQSymProp Σ -> UQSymProp Σ :=
+      liftBinOp (fun _ fml' kP' => assumek fml' kP') (fun _ _ _ _ _ => eq_refl) (gen_occurs_check fml).
+
+    Program Definition uq_angelicv {Σ : LCtx} b
+      (kP : UQSymProp (Σ ▻ b)) : UQSymProp Σ
+        :=
+        elimWeakenedVarZero (T := 𝕊)
+        (fun Σ kP' =>
+           match ty.inhabit (type b) with
+             Some _ => kP'
+           | None =>
+               angelicv (Σ := Σ) b (substSU kP' (wkRemove ctx.in_zero))
+           end)
+        _
+        (fun _ => angelicv b)
+        kP.
+    Admit Obligations.
+
+    Program Definition uq_demonicv {Σ} b
+      (kP : UQSymProp (Σ ▻ b)) : UQSymProp Σ :=
+      elimWeakenedVarZero
+        (fun Σ kP' => match ty.inhabit (type b) with
+                        Some _ => kP'
+                      | None =>
+                          demonicv (Σ := Σ) b (substSU kP' (wkRemove ctx.in_zero))
+                      end)
+        _
+        (fun _ => demonicv b) kP.
+    Admit Obligations.
+
+    (* The public binders, copied from uq_angelicv / uq_demonicv. *)
+    Program Definition uq_angelicv_pub {Σ} b
+      (kP : UQSymProp (Σ ▻ b)) : UQSymProp Σ :=
+      elimWeakenedVarZero
+        (fun Σ kP' => match ty.inhabit (type b) with
+                        Some _ => kP'
+                      | None =>
+                          angelicv_pub (Σ := Σ) b (substSU kP' (wkRemove ctx.in_zero))
+                      end)
+        _
+        (fun _ => angelicv_pub b) kP.
+    Admit Obligations.
+
+    Program Definition uq_demonicv_pub {Σ} b
+      (kP : UQSymProp (Σ ▻ b)) : UQSymProp Σ :=
+      elimWeakenedVarZero
+        (fun Σ kP' => match ty.inhabit (type b) with
+                        Some _ => kP'
+                      | None =>
+                          demonicv_pub (Σ := Σ) b (substSU kP' (wkRemove ctx.in_zero))
+                      end)
+        _
+        (fun _ => demonicv_pub b) kP.
+    Admit Obligations.
+
+    Definition uq_assert_vareq x {σ Σ} {xIn : ((x::σ)%ctx ∈ Σ)%katamaran} (t : Term (Σ - (x::σ)%ctx) σ)
+      (msg : AMessage (Σ - (x::σ)%ctx)) (P : UQSymProp (Σ - (x::σ)%ctx)) : UQSymProp Σ :=
+      elimWeakenedVar (T1 := Pair (STerm σ) 𝕊)
+        (fun Σ xIn' '(t' , kP') => assert_vareq (xIn := xIn') x t' amsg.empty kP')
+        (liftBinOp (fun _ => pair) (fun _ _ _ _ _ => eq_refl) (gen_occurs_check t) P).
+    Arguments uq_assert_vareq x {σ Σ xIn} t msg P.
+
+    Definition uq_assume_vareq x {σ Σ} {xIn : ((x::σ)%ctx ∈ Σ)%katamaran} (t : Term (Σ - (x::σ)%ctx) σ)
+      (P : UQSymProp (Σ - (x::σ)%ctx)) : UQSymProp Σ :=
+      elimWeakenedVar (T1 := Pair (STerm σ) 𝕊)
+        (fun Σ xIn' '(t' , kP') => assume_vareq (xIn := xIn') x t' kP')
+        (liftBinOp (fun _ => pair) (fun _ _ _ _ _ => eq_refl) (gen_occurs_check t) P).
+    Arguments uq_assume_vareq x {σ Σ xIn} t P.
+
+    (* No `Pair (STerm σ) 𝕊` here: `dropk` carries no witness term, so there is
+       nothing to occurs-check alongside the continuation. *)
+    Definition uq_dropk x {σ Σ} {xIn : ((x::σ)%ctx ∈ Σ)%katamaran}
+      (P : UQSymProp (Σ - (x::σ)%ctx)) : UQSymProp Σ :=
+      elimWeakenedVar (T1 := 𝕊)
+        (fun Σ xIn' kP' => dropk (xIn := xIn') x kP')
+        P.
+    Arguments uq_dropk x {σ Σ xIn} P.
+
+    Program Definition uq_debug {Σ : LCtx} (msg : AMessage Σ) : UQSymProp Σ -> UQSymProp Σ :=
+      liftUnOp (fun _ P' => debug amsg.empty P') _.
+    Admit Obligations.
+
+    Fixpoint to_uqSymProp {Σ} (P : 𝕊 Σ) : UQSymProp Σ :=
+      match P with
+      | angelic_binary P1 P2 => uq_angelic_binary (to_uqSymProp P1) (to_uqSymProp P2)
+      | demonic_binary P1 P2 => uq_demonic_binary (to_uqSymProp P1) (to_uqSymProp P2)
+      | error msg => uq_error msg
+      | SymProp.block => uq_block
+      | assertk fml msg kP => uq_assertk fml msg (to_uqSymProp kP)
+      | assumek fml kP => uq_assumek fml (to_uqSymProp kP)
+      | angelicv b P => uq_angelicv (to_uqSymProp P)
+      | demonicv b P => uq_demonicv (to_uqSymProp P)
+      | assert_vareq x t msg P => uq_assert_vareq x t msg (to_uqSymProp P)
+      | assume_vareq x t P => uq_assume_vareq x t (to_uqSymProp P)
+      | dropk x P => uq_dropk x (to_uqSymProp P)
+      | debug msg P => uq_debug msg (to_uqSymProp P)
+      | angelicv_pub b P => uq_angelicv_pub (to_uqSymProp P)
+      | demonicv_pub b P => uq_demonicv_pub (to_uqSymProp P)
+      end.
+
+    Definition unquantify {Σ} (P : 𝕊 Σ) : 𝕊 Σ :=
+      from_uqSymProp (to_uqSymProp P).
+
+  End Unquantify.
+
+```
+
+## Reverse diff of the other hunks (git show c5437a16, files Base/Messages/Formulas/OccursCheck)
+
+```diff
+diff --git a/theories/Base.v b/theories/Base.v
+index 250c557e..e9a57361 100644
+--- a/theories/Base.v
++++ b/theories/Base.v
+@@ -56,6 +56,7 @@ From Katamaran Require Import
+      Syntax.Messages
+      Syntax.Patterns
+      Syntax.Terms
++     Symbolic.GenOccursCheck
+      Symbolic.Instantiation
+      Symbolic.OccursCheck
+      Symbolic.PartialEvaluation.
+@@ -64,7 +65,7 @@ Module Type BaseMixin (Import TY : Types).
+   Include
+     ExpressionsOn TY <+
+     TermsOn TY <+ PatternsOn TY <+
+-    OccursCheckOn TY <+ InstantiationOn TY <+
++    OccursCheckOn TY <+ GenOccursCheckOn TY <+ InstantiationOn TY <+
+     MessagesOn TY <+ PartialEvaluationOn TY.
+ 
+   Notation Ty := (@ty.Ty typedeclkit).
+diff --git a/theories/Symbolic/OccursCheck.v b/theories/Symbolic/OccursCheck.v
+index 2267d569..137c6fb8 100644
+--- a/theories/Symbolic/OccursCheck.v
++++ b/theories/Symbolic/OccursCheck.v
+@@ -56,6 +56,11 @@ Module Type OccursCheckOn
+   Class OccursCheck (T : LCtx -> Type) : Type :=
+     occurs_check : forall {Σ x} (xIn : x ∈ Σ) (t : T Σ), option (T (Σ - x)).
+ 
++  (* Ported from main:theories/Symbolic/OccursCheck.v (aaabac4a) — unrelated
++     to our GenOccursCheck patches, main added it in the same commit. *)
++  #[export] Instance OccursCheck_Const {A} : OccursCheck (Const A) :=
++    fun Σ x xIn v => Some v.
++
+   #[export] Instance occurs_check_env {I : Set} {T : LCtx -> I -> Set}
+          {OCT : forall i, OccursCheck (fun Σ => T Σ i)} :
+     forall {Γ : Ctx I}, OccursCheck (fun Σ => Env (T Σ) Γ) :=
+diff --git a/theories/Syntax/Formulas.v b/theories/Syntax/Formulas.v
+index 498e3950..8f1f3c32 100644
+--- a/theories/Syntax/Formulas.v
++++ b/theories/Syntax/Formulas.v
+@@ -301,6 +301,57 @@ Module Type FormulasOn
+   #[export] Instance occurs_check_laws_formula : OccursCheckLaws Formula.
+   Proof. occurs_check_derive. Qed.
+ 
++  (* THROWAWAY PORT (unquantify-gate branch, PLAN-unquantify-gate.md Phase B):
++     ported from main:theories/Syntax/Formulas.v, extended with arms for our
++     formula_propeq/formula_secLeak (main lacks them). formula_propeq is
++     shaped like formula_relop (binary over terms); formula_secLeak like
++     formula_bool (unary over a term). *)
++  #[export] Instance subSU_formula `{SubstUniv Sb} : SubstSU Sb Formula :=
++    fix subSU_formula {Σ1 Σ2} fml ζ {struct fml} :=
++      match fml with
++      | formula_user p ts      => formula_user p (substSU ts ζ)
++      | formula_bool t         => formula_bool (substSU t ζ)
++      | formula_prop ζ' P      => formula_prop (substSU ζ' ζ) P
++      | formula_relop op t1 t2 => formula_relop op (substSU t1 ζ) (substSU t2 ζ)
++      | formula_true           => formula_true
++      | formula_false          => formula_false
++      | formula_and F1 F2      => formula_and (subSU_formula F1 ζ) (subSU_formula F2 ζ)
++      | formula_or F1 F2       => formula_or (subSU_formula F1 ζ) (subSU_formula F2 ζ)
++      | formula_propeq t1 t2   => formula_propeq (substSU t1 ζ) (substSU t2 ζ)
++      | formula_secLeak t      => formula_secLeak (substSU t ζ)
++      end.
++
++  #[export] Instance substSULaws_formula `{SubstUnivLaws Sb} :
++    SubstSULaws Sb Formula.
++  Proof.
++    intros Σ1 Σ2 Σ3 ζ1 ζ2 fml.
++    now induction fml; cbn; f_equal;
++      try apply substSU_trans.
++  Qed.
++
++  #[export] Instance GenOccursCheckFormula `{SubstUniv Sb} {_ : SubstUnivVar Sb} {_ : SubstUnivMeet Sb} {_ : SubstUnivLaws Sb} :
++    GenOccursCheck (Sb := Sb) Formula :=
++    fix oc {Σ} fml {struct fml} :=
++      match fml with
++      | formula_user p ts      => liftUnOp (fun _ => formula_user p) (fun _ _ _ _ => eq_refl) (gen_occurs_check ts)
++      | formula_bool t         => liftUnOp (fun _ => formula_bool) (fun _ _ _ _ => eq_refl) (gen_occurs_check t)
++      | formula_prop ζ P       => liftUnOp (fun _ ζ => formula_prop ζ P) (fun _ _ _ _ => eq_refl) (gen_occurs_check ζ)
++      | formula_relop op t1 t2 => liftBinOp (fun _ => formula_relop op) (fun _ _ _ _ _ => eq_refl) (gen_occurs_check t1) (gen_occurs_check  t2)
++      | formula_true           => weakenInit formula_true
++      | formula_false          => weakenInit formula_false
++      | formula_and F1 F2      => liftBinOp (fun _ F1' F2' => formula_and F1' F2') (fun _ _ _ _ _ => eq_refl) (oc F1) (oc F2)
++      | formula_or F1 F2       => liftBinOp (fun _ F1' F2' => formula_or F1' F2') (fun _ _ _ _ _ => eq_refl) (oc F1) (oc F2)
++      | @formula_propeq _ σ0 t1 t2 => liftBinOp (fun _ => @formula_propeq _ σ0) (fun _ _ _ _ _ => eq_refl) (gen_occurs_check t1) (gen_occurs_check t2)
++      | @formula_secLeak _ σ0 t    => liftUnOp (fun _ => @formula_secLeak _ σ0) (fun _ _ _ _ => eq_refl) (gen_occurs_check t)
++      end.
++
++  (* Soundness Admitted — measurement-only port, see plan. Our extra
++     constructors shift main's bullet-script; not worth re-deriving. *)
++  #[export] Instance GenOccursCheckLawsFormula `{SubstUniv Sb} {_ : SubstUnivMeet Sb} {_ : SubstUnivVar Sb}
++    {_ : SubstUnivLaws Sb} {_ : SubstUnivVarLaws Sb} {_ : SubstUnivMeetLaws Sb} :
++      GenOccursCheckLaws (Sb := Sb) Formula (fun _ => eq).
++  Admitted.
++
+   Section PathCondition.
+     Import Entailment.
+ 
+diff --git a/theories/Syntax/Messages.v b/theories/Syntax/Messages.v
+index d6332f77..5b01dc46 100644
+--- a/theories/Syntax/Messages.v
++++ b/theories/Syntax/Messages.v
+@@ -29,6 +29,7 @@
+ From Katamaran Require Import
+      Context
+      Prelude
++     Symbolic.GenOccursCheck
+      Symbolic.Instantiation
+      Symbolic.OccursCheck
+      Syntax.Terms
+@@ -42,7 +43,8 @@ Module Type MessagesOn
+   (Import TY : Types)
+   (Import TM : TermsOn TY)
+   (Import IN : InstantiationOn TY TM)
+-  (Import OC : OccursCheckOn TY TM).
++  (Import OC : OccursCheckOn TY TM)
++  (Import GOC : GenOccursCheckOn TY TM).
+ 
+   #[local] Notation LCtx := (NCtx LVar Ty).
+ 
+@@ -112,6 +114,31 @@ Module Type MessagesOn
+         | mk msg    => mk <$> occurs_check xIn msg
+         end.
+ 
++    (* THROWAWAY PORT (unquantify-gate branch, PLAN-unquantify-gate.md Phase
++       B). main erases a message's payload via an `Erase`/`ETerm` typeclass
++       hierarchy (Symbolic/Instantiation.v) that does not exist at all on this
++       branch — porting it properly means auditing every AMessage.mk call
++       site across the ~10.8k diverged lines (Monads.v, SymbolicExecutor.v,
++       every case study's Debug records), well past a measurement-only spike.
++
++       Shortcut: main's genoccurscheck_amessage is
++       `fun _ m => weakenInit (boxMsg m)`, and weakenInit's support context is
++       ALWAYS [ctx] regardless of the value it wraps — so main already treats
++       every message as contributing zero occurrences, unconditionally, no
++       matter what Erase reconstructs. We get the identical answer for
++       node-counting by skipping erasure entirely and always reporting the
++       message as amsg.empty. This changes what a post-unquantify tree could
++       be *printed* as (real message content vs. a dummy) but not any
++       structural node count, which is all Phase B measures. *)
++    #[export] Instance substSU_amessage : SubstSU WeakensTo AMessage :=
++      fun _ _ _ _ => empty.
++
++    #[export] Instance substSULaws_amessage : SubstSULaws WeakensTo AMessage :=
++      fun _ _ _ _ _ _ => eq_refl.
++
++    #[export] Instance genoccurscheck_amessage : GenOccursCheck (Sb := WeakensTo) AMessage :=
++      fun _ _ => weakenInit empty.
++
+     #[export] Instance instprop_amessage : InstProp AMessage :=
+       fun _ _ _ => True.
+ 
+```
+
+## theories/Symbolic/GenOccursCheck.v (whole file, deleted)
+
+```coq
 (******************************************************************************)
 (* Copyright (c) 2019 Dominique Devriese, Georgy Lukyanov,                    *)
 (*   Sander Huyghebaert, Steven Keuchel                                       *)
@@ -1262,3 +1688,19 @@ Module Type GenOccursCheckOn
 
   End BackwardsCompat.
 End GenOccursCheckOn.
+```
+
+## theories/Symbolic/OccursCheck.v L241-249 (from dropk commit 3cdaf029; it built on the port's `OccursCheck_Const`, so it goes with step 1)
+
+```coq
+  (* `OccursCheck_Const` (:61) has existed without a laws instance.  Nothing
+     needed it until the dead-logical-variable drop had to occurs-check an
+     instruction table, whose payload column is a `Const AnnotInstr`; with this
+     instance the whole table shape resolves by `typeclasses eauto`
+     (PLAN-dropk.md §4bis).  `derive` does not apply — `occurs_check` on a
+     `Const` returns its argument unchanged rather than recursing — but both
+     obligations are immediate. *)
+  #[export] Instance occurs_check_laws_const {A} : OccursCheckLaws (Const A).
+  Proof. constructor; intros; now constructor. Qed.
+
+```

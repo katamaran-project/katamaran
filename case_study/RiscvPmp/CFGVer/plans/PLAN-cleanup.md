@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done (Phase 4: older generator family deleted, GenContract.v gone, skill bodies rewritten, phase check green). NEXT: Phase 5 (`theories/`).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (step 1 done). NEXT: Phase 5 step 2 (dropk + PExt/CExt/SExt).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -225,6 +225,23 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   rebuilds the chain also takes the DEFERRED comment-only GenContract.v
 >   mentions listed above (Spec, Contracts, Verifier, VerifierRel, SpecIris).
 >   "Open for Emiel" (descriptions, hooks) stays open; not a worker's job.
+> - PHASE 5 (2026-11-19, phase-worker). Compile rule from Emiel replaces "restored ONCE (ask Emiel first)":
+>   per-file builds while editing (make -j1 / rocq-mcp keep_vo), then ONE pre-approved phase check
+>   (-vos of everything downstream; -vok of changed theories files, users of removed names, the 5
+>   sentinels). Full closure restore stays at Phase 6's last step. Watchdog script: session scratchpad
+>   `wmake.sh LOG targets…` (make -j1 -f Makefile.coq under /usr/bin/time, kills the tree past 12 GB).
+>   - Step 1 DONE: unquantify port reverted. `theories/Symbolic/GenOccursCheck.v` (`git rm`, NOT
+>     Syntax/ as the plan said) + `_CoqProject` line; Makefile.coq regenerated. Base.v, Messages.v
+>     (the `GOC` functor param), Formulas.v, OccursCheck.v = `git show c5437a16` reversed (clean);
+>     TypeDecl.v `inhabit`, Chunks.v port block, Propositions.v `Section Unquantify` cut by hand
+>     (context drift only). In-section later additions went with the port: `uq_angelicv_pub`/
+>     `uq_demonicv_pub` (0b20ebd3), `uq_dropk` (3cdaf029). ONE later dependent: dropk's
+>     `occurs_check_laws_const` (OccursCheck.v, 3cdaf029) needed the port's `OccursCheck_Const`;
+>     both are Phase 5 targets, so it went in step 1 (no live user; build green without it).
+>     `occurs_check_laws_chunk` (Chunks.v, dropk-era) is KEPT (plan lists Chunks.v:210 as a
+>     comment site; generic instance). Archive: `.claude/archive/cleanup-unquantify-port-2026-11-19.md`.
+>     Built: `make theories/Symbolic/Propositions.vo theories/Base.vo` green (157 s user, 3.2 GB).
+>     Everything downstream of TypeDecl.v is now stale (expected; phase check at the end).
 > - Step 3 ZZ probes (untracked, gitignored, for Emiel to delete): Example/ZZVCJumps.v,
 >   ZZVCPre.v, ZZVCMod.v, ZZVCImc.v, ZZVCKs.v, ZZVCFull.v (+ .vo etc.). Helper scripts
 >   (VC timing probe generator, RSS watchdog make) live in the session scratchpad only.
