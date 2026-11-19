@@ -1,6 +1,6 @@
 (* ========================================================================= *)
-(* Example/Muladd/MuladdParamTail.v -- ZZMbTail.v with loops I, K, M on the n-only       *)
-(* template MuladdParamLoopN.v (2026-09-30).  Was: ZZMbTail.v -- muladd from       *)
+(* Example/Muladd/MuladdParamTail.v -- loops I, K, M on the n-only template            *)
+(* MuladdParamLoopN.v:  muladd from                                              *)
 (* the mblr merge (idx 123, .LBB3_15) to the end, as ONE block contract that  *)
 (* both mblr paths call.  Without the cut, symbolic execution carries this    *)
 (* whole tail (G, I, K, M) once per path, and the whole-function VC does not  *)

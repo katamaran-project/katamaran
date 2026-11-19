@@ -48,14 +48,10 @@ From Katamaran Require Import
        be a public register (secLeak).
 
        ONE EXIT, AT THE JOIN POINT (2026-09-25, plans/PLAN-exit-targets.md
-       §4a).  The program used to be the lone `[BEQ X1 X0 8]`, with TWO exits:
-       the fall-through at +4 and the branch target at +8 (extra_exit_offs =
-       [8]).  The trailing NOP makes both paths meet at +8, which is now the
-       fall-through too, so extra_exit_offs = [] and the single-exit design
-       applies.  It is the same discipline as cutting a real segment at the
-       point where its paths rejoin.  To REVERT: restore
-       `[BEQ X1 X0 true_offset] [8%N] … 3` here and the HexitOffs proof in
-       JumpsResult.v from the commit before this change. *)
+       §4a).  The trailing NOP makes both
+       paths meet at +8, which is the fall-through, so extra_exit_offs = []
+       and the single-exit design applies: the same discipline as cutting a
+       real segment at the point where its paths rejoin. *)
     (* ===== Phase 4.2: base-parametric jump_if_zero VC =====
        Supersedes the removed concrete-base pair jump_if_zero_cfg_contract /
        valid_jump_if_zero_cfg_contract (see MvSwap.v for the rationale). *)

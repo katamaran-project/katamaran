@@ -94,7 +94,7 @@ Definition d_post
      the post binds it by a solved-form equation, and a CALLER learns it by
      clem_arrv_empty_elim as `g = E`, again solved form (the solver does not
      solve `c + f = t` for f, so a post stated over `f - 4` could not be
-     located again -- Example/ZZArrDExit.v). *)
+     located again). *)
   ( asn.exist "g" ty_xlenbits
       ( asn_arr_angelic 4 (-4) "vx" (term_var "g") (term_val ty_xlenbits bv.zero) (term_var "E")
         ∗ S0 ↦ᵣ t_off (term_var "g") 4

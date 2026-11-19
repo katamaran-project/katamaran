@@ -1,13 +1,8 @@
-(* Example/Muladd/MuladdParamInstrs.v -- muladd's instructions only (promoted 2026-10-02 from the ZZ probes data),
-   split out of ZZMuladdBlk.v so the symbolic-mlen probes need not rebuild
-   that file's flat whole-program VC (347 s, 8.9 GB). *)
-(* ---- ZZMuladdFullN2.v's definitions (not Required: that file runs the
-   flat VC, the known out-of-memory case), with ONE difference: the program
-   below is the compiled br_i31_muladd_small itself.  ZZMuladdFullN2.v's copy
-   loads the limb-loop constant as `li A4, 3` / `li T4, 3` (its fixed N=2
-   test); here both are the real `li ..., 32`.  (Until 2026-10-09 this file
-   kept the N=2 copy and reverted the two entries with a set_nth patch --
-   PLAN-spec-layer group B.) ---- *)
+(* Example/Muladd/MuladdParamInstrs.v -- muladd's instructions only, split out of the
+   flat whole-program VC file so the symbolic-mlen examples need not rebuild it. *)
+(* ---- The program below is the compiled br_i31_muladd_small itself (limb-loop
+   constants `li A4, 32` / `li T4, 32`).  The fixed N=2 variant of the old flat
+   probe (ZZMuladdFullN2.v) is archived in .claude/archive/orphaned-probes-2026-11-18.md. ---- *)
 From Katamaran Require Export RiscvPmp.CFGVer.Example.Prelude.
 
 
@@ -299,7 +294,7 @@ Definition mb_instrs : list AST :=
 (* A0=&x[0], A1=z (SECRET scalar being folded in), A2=&m[0], X2=sp (initial,
    pre-decrement). A3-A7/T0-T6/S0-S3 are all write-before-read scratch on
    the live path (X1/ra is used ONLY inside the provably-dead early-return
-   block, so -- like ZZCheckScalarFullN2.v's own X1 -- it needs no entry
+   block, so it needs no entry
    here at all). *)
 Definition zzmuladdfulln2_reg_specs_rel : list reg_spec_rel :=
   [ (A0, Known (PVBaseOff 1128))

@@ -34,9 +34,8 @@
 (* address).  Framing rule (PLAN-arrv D13): x is only read, so its value xv *)
 (* is NAMED and comes back unchanged; d is overwritten with secret data, so *)
 (* its new values are existential; t1 keeps its named value xu across the   *)
-(* inner block.  Both loops are in the SUFFIX form (PLAN-arrv-auto P3,      *)
-(* 2026-11-12): non-tail self-calls with no ghosts anywhere.  Was: done     *)
-(* arrays, xv = rev xd ++ xr, and seeds / hand-backs around each block.     *)
+(* inner block.  Both loops are in the SUFFIX form (PLAN-arrv-auto P3):     *)
+(* non-tail self-calls with no ghosts anywhere.                              *)
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.

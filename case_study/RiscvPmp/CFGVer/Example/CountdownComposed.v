@@ -68,11 +68,9 @@ Definition dec {Σ} (t : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd t (term_val ty_xlenbits minus1).
 
 (* EXITS.  The cut exits back at the loop head (offset 0); the final trip at
-   the fall-through (offset 8).  Each is ONE exit term (PLAN-exit-targets.md);
-   the hand-written `head_exitCond` / `tail_exitCond` that used to restate
-   them concretely are gone.  Their comment argued for an EQUALITY test over
-   `pc >= end` because a block must resume at exactly one address -- which is
-   now how every contract works. *)
+   the fall-through (offset 8).  Each is ONE exit term (PLAN-exit-targets.md).
+   An EQUALITY test is used rather than `pc >= end`, because a block must
+   resume at exactly one address. *)
 
 (* ---- LOOP BODY: head -> head, one trip.  Requires k-1 <> 0 so the BNE
        is taken and the fall-through path is infeasible. ---- *)

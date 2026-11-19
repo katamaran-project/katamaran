@@ -105,8 +105,7 @@ From Katamaran Require Import
        straight-line program (no jumps/branches) and every LOAD/STORE is
        register-relative, not pc-relative, so the instruction stream itself
        (cmovznz4_instrs) needs no change at all -- only the register-init
-       values and data addresses (previously hardcoded right after the
-       instruction region at 0+116/132/148) shift by cmovznz4_start. *)
+       values and data addresses shift by cmovznz4_start. *)
     Definition cmovznz4_start : N := 256%N.
 
     (* ===== Phase 4.2: base-parametric cmovznz4 VC ========================

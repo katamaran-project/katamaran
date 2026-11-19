@@ -24,9 +24,9 @@
 (*                                                                           *)
 (* The arrays as the CALLER sees them, in br_i31_sub's spelling (t_limbs h  *)
 (* limbs from +4, end t_end p h); mmb's n = (h+31)>>5 / t_off spelling is   *)
-(* bridged by the closer (ZZMontymulFnEqs.v (A)/(B)).  Ghosts:              *)
+(* bridged by the closer (the Eqs probe's (A)/(B)).  Ghosts:              *)
 (*   28  to_bytes "dd": d's limbs as memset's bytes (count 4·n, closer to   *)
-(*       ((h+31)>>3)&-4, ZZMontymulFnEqs.v (C))                              *)
+(*       ((h+31)>>3)&-4)                                                  *)
 (*   29  of_bytes_al "dd" + add_first: d whole, header first (D); x's done  *)
 (*       array seeded: empty_at "xv" "xd" + flip (H1)                       *)
 (*   203 flip "xd" back + join onto "xv": x whole, value VX (H2)            *)
@@ -451,8 +451,7 @@ Definition fn_annot : list AnnotInstr := fn_annot_g fn_ghosts.
 (* solve_mb_vc 422 s, the file 10.5 min wall, 10.6 GB peak (2026-11-16).
    No `Fail` controls here: each costs a full run.  The one observed: without
    asn_in_range_at m in fn_pre the VC fails at exactly one leaf,
-   0 <= maxAddr - (4 + unsigned m), the load at index 15 (ZZMontymulFnDbg.v,
-   mb_search with a printing leaf arm).  The ghost steps have their own
-   controls in ZZMontymulFnEqs.v. *)
+   0 <= maxAddr - (4 + unsigned m), the load at index 15 (found with
+   mb_search and a printing leaf arm). *)
 Lemma valid_fn : cfg_vc_loop (selfBlk fnRec) fn_annot.
 Proof. Time solve_mb_vc. Qed.

@@ -153,7 +153,7 @@ Example sq_lint : (unbare_exists sq_pre, unbare_exists sq_post) = ([], []) := eq
    equations (the cons, regroup, memcpy's source = destination, the takes)
    with no variable side to substitute; rv_leaf's congruence arm sees the
    pairs whole.  Split every equation into its two projections, then
-   congruence (5b's debug arm `ms_chain`, ZZMontymulSqDbg.v). *)
+   congruence (5b's debug arm `ms_chain`). *)
 Ltac sq_chain :=
   cbn -[Erasure.inst_symprop] in *;
   repeat match goal with v : RelVal _ |- _ =>
