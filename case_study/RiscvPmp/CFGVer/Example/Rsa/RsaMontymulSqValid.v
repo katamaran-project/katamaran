@@ -37,6 +37,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaMontymulValid
      RiscvPmp.CFGVer.Example.Rsa.RsaMontymulSq.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* ---- 1. THE SQUARE OUTER BODY, mmq AT 16 AND mmt AT 122 ------------------- *)
 

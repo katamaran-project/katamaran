@@ -35,14 +35,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSub.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
-
-(* A block-free annotation as a typed list; erases back by conversion. *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
-
-Lemma map_snd_combine_seq {A} (l : list A) k :
-  List.map snd (List.combine (List.seq k (length l)) l) = l.
-Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* Steps 1-2 are GENERIC in the tags (ta, tb) of a's and b's limb arrays,
    given the two VCs at those tags: a caller (PLAN-rsa 3c, br_i31_montymul)

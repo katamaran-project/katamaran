@@ -41,21 +41,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaMontymulFn
      RiscvPmp.CFGVer.Example.Rsa.RsaMontymulCallees.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
-
-(* An annotation list typed: the instruction at index i gets the block f i
-   (with its validity); ghosts and instructions are l's own.  It erases back
-   to l by conversion when f i's block is l's block at i. *)
-Definition withBlksV (f : nat -> option (BlkAnnotV blkValid)) (l : list AnnotInstr)
-    : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ai) =>
-              MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) (f i))
-    (List.combine (List.seq 0 (length l)) l).
-
-Definition noBlk : nat -> option (BlkAnnotV blkValid) := fun _ => None.
-
-Definition blkAt (j : nat) (b : BlkAnnot) (Hb : blkValid b)
-    (g : nat -> option (BlkAnnotV blkValid)) (i : nat) : option (BlkAnnotV blkValid) :=
-  if Nat.eqb i j then Some (MkBlkAnnotV b Hb) else g i.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* ---- 1. THE INNER LOOPS --------------------------------------------------- *)
 

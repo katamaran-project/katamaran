@@ -32,13 +32,10 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.CheckScalar.CheckScalarParam
      RiscvPmp.CFGVer.GenProg.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 Import iris.algebra.excl.
 Import iris.algebra.gmap.
 From Katamaran Require RiscvPmp.CFGVer.Example.CheckScalar.CheckScalarParamVC.
-
-(* A block-free annotation (a loop body) as a typed list *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
 
 (* ---- 1. THE LOOP BLOCKS ARE VALID ---------------------------------------- *)
 
@@ -64,10 +61,6 @@ Definition cs_blockV (i : nat) : option (BlkAnnotV blkValid) :=
 Definition cs_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) => MkAnnotInstrV (cs_before i) ins (cs_after i) (cs_blockV i))
     (List.combine (List.seq 0 (length cs_instrs)) cs_instrs).
-
-Lemma map_snd_combine_seq {A} (l : list A) k :
-  List.map snd (List.combine (List.seq k (length l)) l) = l.
-Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
 
 Lemma cs_erase : List.map eraseV cs_annotV = cs_annot.
 Proof.

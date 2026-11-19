@@ -39,6 +39,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaMuladdValid
      RiscvPmp.CFGVer.Example.Rsa.RsaTmont.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* ---- 1. THE LOOP, muladd_small AT ITS INDEX 12 ---------------------------- *)
 

@@ -29,6 +29,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.GenProg
      RiscvPmp.CFGVer.Example.Muladd.MuladdParam.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 Import iris.algebra.excl.
 Import iris.algebra.gmap.
 From Katamaran Require
@@ -38,11 +39,6 @@ From Katamaran Require
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopM RiscvPmp.CFGVer.Example.Muladd.MuladdParamTail
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamTailVC RiscvPmp.CFGVer.Example.Muladd.MuladdParamVC
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
-
-(* A block-free annotation (a loop body) as a typed list; erases back to the
-   source list by conversion (see ZZMuladdBlkResult.liftV). *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
 
 (* ---- 1. THE LOOP BLOCKS ARE VALID ----------------------------------------
    Each from its own LOOP VC, through the loop rule (PLAN-loop-rule.md). *)
@@ -100,10 +96,6 @@ Definition tail_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) => MkAnnotInstrV (MuladdParamTail.tail_before i) ins
                                (MuladdParamTail.tail_after i) (tail_blockV i))
     (List.combine (List.seq 0 (length MuladdParamTail.tail_instrs)) MuladdParamTail.tail_instrs).
-
-Lemma map_snd_combine_seq {A} (l : list A) k :
-  List.map snd (List.combine (List.seq k (length l)) l) = l.
-Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
 
 Lemma tail_erase : List.map eraseV tail_annotV = MuladdParamTail.tail_annot.
 Proof.

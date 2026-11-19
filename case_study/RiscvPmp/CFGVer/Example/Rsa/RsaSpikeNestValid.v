@@ -32,10 +32,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeNest.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
-
-(* A block-free annotation as a typed list; erases back by conversion. *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* an annotation list with ONE block, at index j, carried with its validity *)
 Definition withBlkV (j : nat) (vb : BlkAnnotV blkValid) (l : list AnnotInstr)

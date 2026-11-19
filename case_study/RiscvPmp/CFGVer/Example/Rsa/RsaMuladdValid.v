@@ -42,6 +42,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaMuladdM
      RiscvPmp.CFGVer.Example.Rsa.RsaMuladdFn.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* ---- 1. br_divrem, ITS LOOP AT 8 ------------------------------------------ *)
 

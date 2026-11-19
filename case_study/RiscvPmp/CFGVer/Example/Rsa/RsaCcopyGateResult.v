@@ -34,10 +34,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaCcopy
      RiscvPmp.CFGVer.Example.Rsa.RsaCcopyGate.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
-
-Lemma map_snd_combine_seq {A} (l : list A) k :
-  List.map snd (List.combine (List.seq k (length l)) l) = l.
-Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* ---- 1. br_ccopy's LOOP IS A VALID BLOCK ---------------------------------
    A SPLIT block (PLAN-arrv-auto P3: fixed cclF, entry cclE) with no

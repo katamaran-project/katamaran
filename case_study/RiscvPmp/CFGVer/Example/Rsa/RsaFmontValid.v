@@ -34,6 +34,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaMontymulValid
      RiscvPmp.CFGVer.Example.Rsa.RsaFmont.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* ---- 1. THE INNER LOOP ---------------------------------------------------- *)
 
