@@ -322,62 +322,6 @@ Import iris.algebra.gmap.
     iModIntro. iExists regs1, regs2, memG. iFrame "Hmem Rmem Hregs Rregs".
       Qed.
 
-  (*   Lemma adequacy_gen_RiscVNStepsExitCond l exitCond {γ11 γ12 γ21 γ22} {μ11 μ12 μ21 μ22} *)
-  (*   (φ : Prop) : *)
-  (*   ⟨ γ11, μ11 ⟩ -l( exitCond , l )->* ⟨ γ12, μ12 ⟩ -> *)
-  (*   ⟨ γ21, μ21 ⟩ -l( exitCond , l )->* ⟨ γ22, μ22 ⟩ -> *)
-  (*   (forall `{sailGS2 Σ}, *)
-  (*       mem_res2 μ11 μ21 ∗ own_regstore2 γ11 γ21 ⊢ *)
-  (*         |={⊤}=> myWP2_loop *)
-  (*                   (∃ a, pc ↦ᵣ a ∗ *)
-  (*                      ⌜ exitCond (ty.projLeft a) ∨ exitCond (ty.projRight a) ⌝) *)
-  (*       ∗ (mem_inv2 _ μ12 μ22 ={⊤,∅}=∗ ⌜φ⌝) *)
-  (*   )%I -> φ. *)
-  (* Proof. *)
-  (*   intros Heval1 Heval2 Hwp. *)
-  (*   refine (uPred.pure_soundness _ *)
-  (*             (step_fupdN_soundness_gen (Σ := sailΣ2) _ HasLc (list_sum_plus_one l) (list_sum_plus_one l) _)). *)
-  (*   iIntros (Hinv) "Hcred'". *)
-  (*   iMod (create_resources Hinv γ11 γ21 μ11 μ21) as (regs1 regs2 memG) "(Hmem & Rmem & Hregs & Rregs)". *)
-  (*   pose (sG := @SailGS2 sailΣ2 Hinv (SailRegGS2 (SailRegGS (@reg_pre_inG2_left _ (@subG_sailGpreS _ _)) regs1) (SailRegGS (@reg_pre_inG2_right _ (@subG_sailGpreS _ _)) regs2)) memG). *)
-  (*   specialize (Hwp _ sG). *)
-  (*   iPoseProof (Hwp with "[$Rmem $Rregs]") as "Hwp2". *)
-  (*   clear Hwp. *)
-  (*   iStopProof. *)
-  (*   revert Heval1 Heval2. *)
-  (*   revert γ11 μ11 γ21 μ21. *)
-  (*   induction l; iIntros (γ11 μ11 γ21 μ21 Heval1 Heval2) "(Hcred & Hmem & Hregs & Hwp2)". *)
-  (*   - inversion Heval1. inversion Heval2. subst. *)
-  (*     iMod "Hwp2" as "[_ Hcont]". *)
-  (*     iMod ("Hcont" with "Hmem") as "%Hφ". *)
-  (*     cbn. done. *)
-  (*   - inversion Heval1 as [ | ? ? γ1 ? μ1 ? nEC1 Hstep1 Hevaln1]. clear Heval1. *)
-  (*     inversion Heval2 as [ | ? ? γ2 ? μ2 ? nEC2 Hstep2 Hevaln2]. clear Heval2. subst. *)
-  (*     specialize (IHl _ _ _ _ Hevaln1 Hevaln2). *)
-  (*     rewrite fixpoint_myWP2_loop_eq. *)
-  (*     unfold myWP2_loop_fix. *)
-  (*     iMod "Hwp2" as "([H | Hwp2] & Hφ)". *)
-  (*     + iDestruct "H" as (a') "(Hpc & %ECs)". *)
-  (*       unfold reg_pointsTo2. *)
-  (*       iPoseProof (reg_valid2 with "[$Hregs] [$Hpc]") as "(%eq1 & %eq2)". *)
-  (*       rewrite eq1 in nEC1. rewrite eq2 in nEC2. tauto. *)
-  (*     + iPoseProof (semWP2_preservation Hstep1 Hstep2 with "[$Hmem $Hregs]") as "Hwp". *)
-  (*       iSpecialize ("Hwp" with "Hwp2"). *)
-  (*       iMod "Hwp". *)
-  (*       change (list_sum_plus_one (a :: l)) with (a + 1 + list_sum_plus_one l). *)
-  (*       iAssert (|={∅}▷=>^a |={∅}=>  |={∅}▷=> |={∅}▷=>^(list_sum_plus_one l) ⌜φ⌝)%I with "[-]" as "H"; last first. *)
-  (*       { do 2 rewrite step_fupdN_add. destruct a. done. by iApply step_fupdN_S_fupd. } *)
-  (*       iApply (step_fupdN_wand with "Hwp"). *)
-  (*       iIntros ">(Hmem & Hregs & Hwp)". *)
-  (*       rewrite semWP2_val. *)
-  (*       iMod "Hwp" as "Hwp". *)
-  (*       rewrite (into_sep_lc_add (a + 1) (list_sum_plus_one l)). *)
-  (*       rewrite (into_sep_lc_add a 1). *)
-  (*       iDestruct "Hcred" as "[[Hcreda Hcred1] Hcredl]". *)
-  (*       iMod (lc_fupd_elim_later with "Hcred1 Hwp") as "Hwp". *)
-  (*       now iMod (IHl with "[$Hmem $Hcredl $Hregs $Hwp $Hφ]") as "IHl". *)
-  (* Qed. *)
-
   From Equations Require Import Equations.
 
   Lemma nsteps_to_lsteps {γ γ' : RegStore} {μ μ' : Memory} ExitCond n :
@@ -1029,12 +973,6 @@ Section AdequacyTools.
     change (ty.Val ty_word) with (bv word) in *. lia.
   Qed.
 
-  (* Definition pcOutOfInstrs_WP2_loop `{sailGS2 Σ} instrs := *)
-  (*   myWP2_loop *)
-  (*   (∃ γ0 γ3 : RegStore, own_regstore2 γ0 γ3 ∗ *)
-  (*                          ⌜pcOutOfInstrs (bv.of_N init_addr) instrs (read_register γ0 pc) *)
-  (*                        ∨ pcOutOfInstrs (bv.of_N init_addr) instrs (read_register γ3 pc)⌝)%I. *)
-
   Definition exitCond_WP2_loop `{sailGS2 Σ} (exitCond : bv xlenbits -> bool) : iProp Σ :=
     myWP2_loop (∃ v, pc ↦ᵣ SyncVal v ∗ ⌜exitCond v⌝)%I.
 
@@ -1675,9 +1613,7 @@ Section AdequacyTools.
            ⌜∃ v, an = SyncVal v ∧ exit_hit cexit v = true⌝ ∗
            pc ↦ᵣ an ∗ (∃ v, nextpc ↦ᵣ v) ∗
            ptsto_instrs_w words (ai_instr <$> instrs) ∗
-           (* RE-THREADED 2026-09-03; commit 2b6c7753 removed exactly this
-              conjunct ("keep post in hypothesis for maximal generality, remove
-              asn.interpret post from the continuation").  It is the exit
+           (* This conjunct is the exit
               assertion, and note WHEN it holds: at the moment the EXIT
               CONDITION holds, not when execution halts -- sexec_cfg_addr
               returns only via its exit branch (out-of-fuel is an emsg), and
@@ -1731,7 +1667,7 @@ Section AdequacyTools.
       iApply (sound_exec_cfg_addr_myWP2 _ true a npc ExitCondIprop _ _ Hexec
         with "[Hpc Hnpc Hinstrs Hh2]").
       { iFrame "Hbsw Hpc Hnpc Hinstrs Hh2". iExact "Hself". }
-      (* The fifth conjunct used to be DROPPED (`& _`).  It is
+      (* The fifth conjunct is
          `∃ h', interpret_scheap h' ∧ ⌜Φ an h'⌝`, and Φ here is
          cexec_triple_addr's `consume ens ι.["a"↦a].["an"↦na]` — so
          consume_sound turns it into the exit assertion.  Same three-line

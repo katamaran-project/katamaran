@@ -1621,26 +1621,6 @@ Section CFGVerificationDerived.
             (* A DECLARED EXIT STOPS -- except at the ENTRY step.  There is
                no angelic choice here at all any more.
 
-               This replaced `angelic_binary (if is_exit .. then pure apc else
-               emsg ..) (<execute>)` on 2026-09-07.  The replacement is smaller
-               in every direction:
-
-               - The old exit ARM WAS DEAD ON EVERY NON-EXIT STEP -- it was
-                 `emsg`, which the angelic could never usefully take -- so the
-                 old form emitted an `angelic_binary` plus a dead `error` per
-                 step of every program.  That is visible as `#abin = #error`
-                 exactly in the node census of both muladd arms (586/586 and
-                 388/388).  Its message ("exit branch chosen but pc matches no
-                 declared exit term") is deleted with it, being unreachable.
-               - The old form made cost depend on SLACK FUEL: at an exit-matching
-                 pc it built the execute side too, so when the table held an
-                 instruction at the exit address the executor ran on until fuel
-                 ran out.  Measured on the muladd cut segment (fuel 20, 15
-                 instructions executed): 74.2 M words, 8% of that arm's table
-                 cost, rising with every unit of fuel an author adds for safety
-                 -- while cfgver-new-example tells authors to fuel "with slack".
-                 See diagnostics/table-entry-cost.md 3.
-
                SOUNDNESS.  `cexec_cfg_addr` keeps its unconditional
                `angelic_binary`, deliberately breaking cfgver-refinement's
                "mirror the choice" rule.  That is the sound direction:

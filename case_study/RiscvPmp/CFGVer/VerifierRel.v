@@ -227,18 +227,6 @@ Section CFGVerificationDerived.
       | List.cons a gs' => _ <- cexec_ghost a ;; cexec_ghosts gs'
       end.
 
-    (* cexec_ghosts_pure USED TO LIVE HERE and is DELETED, on purpose.  It
-       said `cexec_ghosts gs = pure tt` — true only while every ghost was
-       concretely the identity, which the real call_lemma above ends.  Its one
-       user, sound_exec_cfg_addr_myWP2 (Adequacy.v), absorbed the two ghost
-       binds by rewriting with it; that is now done by sound_cexec_ghosts
-       there, an induction over the ghost list resting on call_lemma_sound
-       (MicroSail/ShallowSoundness.v) and lemSemCFGVerif (SpecIris.v).  This is
-       the Phase 4 soundness obligation PLAN-annotinstr.md said would land
-       here, and it lands there instead — the shallow layer has no access to
-       the Iris instance, so the obligation cannot be discharged in this
-       section at all. *)
-
     (* ===================================================================== *)
     (* THE CONCRETE MIRROR of the block hook (plans/PLAN-executor-composition) *)
     (*                                                                       *)
@@ -728,16 +716,7 @@ Section CFGVerificationDerived.
        the composed `acc_trans ω ω0`.  forgetting_trans splits that so
        iModIntro (forgetting is a Modality, UnifLogic.v:1121) strips the outer
        hop off goal and hypothesis together, leaving exactly
-       refine_inst_persist's shape.
-
-       TWO DEAD ENDS, both of which look right.  `rewrite <- forgetting_repₚ`
-       fires on NOTHING -- `ℛ⟦RInst⟧` is not syntactically `repₚ`, so it
-       silently no-ops and the goals come back byte-identical.  And
-       refine_inst_persist cannot be applied directly: its conclusion is a bare
-       ℛ, not a `forgetting` of one.
-
-       Developed in Example/ZZBlkProbe.v -- pet OOMs at 7.6 GB opening THIS
-       file at any position, so the goals are unreadable in place. *)
+       refine_inst_persist's shape. *)
     Lemma rexec_block_at (b : BlkAnnot) (fx : Valuation (blk_fixed b)) (v : bv xlenbits)
         {w : World} (sevs : SHeapSpec.EvList w) (sfx : Sub (blk_fixed b) w) (ta : STerm ty_xlenbits w) :
       ⊢ (ℛ⟦RNEnv LVar (blk_fixed b)⟧ fx sfx -∗
@@ -1727,22 +1706,12 @@ Section CFGVerificationDerived.
     Definition ptsto_instrs (instrs : gmap (bv xlenbits) AST) : iProp Σ :=
       (∃ words : bv xlenbits -> bv word, ptsto_instrs_w words instrs)%I.
 
-    (* Extending the word map at an address the instruction map does not
-       mention leaves ownership unchanged.  Needed by intro_ptsto_instrs, whose
-       induction peels one instruction off `instrs` while the word map grows by
-       one insert: the tail's entries must be unaffected by the head's key. *)
-    (* Two word functions that AGREE on the program's addresses give the same
-       ownership.  Needed by intro_ptsto_instrs, whose induction peels one
-       instruction off `instrs` while the word function gains one case: the
-       tail's addresses must be unaffected by the head's. *)
     (* SPLIT INSTRUCTION OWNERSHIP ALONG A SUBMAP, and rejoin -- it is a
        bi-entailment, so one lemma does both directions.
 
        This is what lets a BLOCK own only its own span while the enclosing run
        keeps the rest (PLAN-contract-ast §2c): the caller splits, hands the
-       span to the block, and rejoins from the block's postcondition.  §2c
-       listed this as "expected to be easy but unverified"; it is three
-       tactics, verified 2026-09-23. *)
+       span to the block, and rejoins from the block's postcondition. *)
     Lemma ptsto_instrs_w_split (words : bv xlenbits -> bv word)
         (m M : gmap (bv xlenbits) AST) :
       m ⊆ M ->
@@ -1753,6 +1722,10 @@ Section CFGVerificationDerived.
       apply big_sepM_union. by apply map_disjoint_difference_r.
     Qed.
 
+    (* Two word functions that AGREE on the program's addresses give the same
+       ownership.  Needed by intro_ptsto_instrs, whose induction peels one
+       instruction off `instrs` while the word function gains one case: the
+       tail's addresses must be unaffected by the head's. *)
     Lemma ptsto_instrs_w_agree (w1 w2 : bv xlenbits -> bv word)
         (instrs : gmap (bv xlenbits) AST) :
       (forall a i, instrs !! a = Some i -> w1 a = w2 a) ->

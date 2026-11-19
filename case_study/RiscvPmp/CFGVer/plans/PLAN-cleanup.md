@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-2 done, Phase 3 steps 1-5 done.**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done. NEXT: Phase 4.**
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -49,8 +49,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   and cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
 >   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma.
 >   Fold both into Phase 3 or let Emiel route them.
-> - Phase 3 IN PROGRESS (2026-11-19). Steps 1-5 DONE and
->   committed ("drop removed …"): the drop (`drop_*`, `find_dead`,
+> - Phase 3 DONE (2026-11-19). Steps 1-5 committed `9f35d3fa`: the drop (`drop_*`, `find_dead`,
 >   `var_dead`, `cext_*`, `gc_binds_heap`) out of Verifier.v; `cdrop_dead`,
 >   the Factors/WitnessBlind/dbundle/OmegaIndep cluster, `refine_gc_heap`,
 >   `rbind_at`, `guard_reduce`, `rprop_guard`, `refine_four5` out of
@@ -72,14 +71,29 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   separately, the file peaks at 7.9 GB, mostly load floor). No .v user of
 >   any removed name outside the two files (grep). Skill BODIES fixed:
 >   cfgver-executor, cfgver-refinement, core-monads, cfgver-scaling-diagnostics.
-> - Phase 3 step 6 DONE: `-vos` of the Results closure + all five sentinels
->   `-vok` green, times/RSS within noise of §0a (table under Phase 3).
-> - Phase 3 REMAINING: decision 1, the history comments (separate commit).
+> - Phase 3 step 6 DONE `72c83bb4`: `-vos` of the Results closure + all five
+>   sentinels `-vok` green, times/RSS within noise of §0a (table under Phase 3).
+> - Phase 3 decision 1 DONE (separate commit "history comments"): history
+>   blocks of Verifier.v, VerifierRel.v, SpecIris.v (~70 lines of
+>   commented-out code), Adequacy.v moved verbatim to
+>   `.claude/archive/cleanup-history-comments-2026-11-19.md` (ranges at
+>   `9f35d3fa`). Explanatory comments kept. Checked COMMENT-ONLY: the
+>   comment-stripped code of all four files is identical to `9f35d3fa` (no
+>   rebuild run). Consequence: those four sources are now newer than their
+>   `.vo`s, so the next `make` rebuilds Verifier → … → Adequacy (~300 s user,
+>   8.1 GB) and the `-vos` of everything downstream.
+> - ZZ probe of this phase, untracked and gitignored, kept for Emiel to
+>   delete: `Example/ZZRexecRsolveProbe.v` (+ .vo/.vos/.vok/.glob); it was
+>   where rexF0/rexFS/rexec_triple_addr were developed (pet OOMs on
+>   VerifierRel.v); everything in it is now in VerifierRel.v.
+> - Not done in Phase 3: `Muladd/MuladdParamInstrs.v`'s header still names
+>   ZZMuladdFullN2.v (file not edited this phase).
 > - Open for Emiel (skill DESCRIPTIONS, gated): cfgver-gen-contract and
 >   cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
 >   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma
 >   (`adequacy_gen_RiscVNStepsExitCond`, only `_strong` exists).
-> - NEXT after Phase 3: Phase 4.
+> - NEXT: Phase 4 (retire the older contract-generator family), from its
+>   section below. Nothing blocks it; the "Open for Emiel" items are his own.
 
 ## 0. The tool: `tools/reach.py`
 
