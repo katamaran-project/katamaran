@@ -72,9 +72,9 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   separately, the file peaks at 7.9 GB, mostly load floor). No .v user of
 >   any removed name outside the two files (grep). Skill BODIES fixed:
 >   cfgver-executor, cfgver-refinement, core-monads, cfgver-scaling-diagnostics.
-> - Phase 3 REMAINING: step 6 (sentinels via -vok against §0a, table under
->   Phase 3), then decision 1 (history comments, separate commit; list in
->   Phase 3 "Emiel's decisions").
+> - Phase 3 step 6 DONE: `-vos` of the Results closure + all five sentinels
+>   `-vok` green, times/RSS within noise of §0a (table under Phase 3).
+> - Phase 3 REMAINING: decision 1, the history comments (separate commit).
 > - Open for Emiel (skill DESCRIPTIONS, gated): cfgver-gen-contract and
 >   cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
 >   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma
@@ -376,6 +376,24 @@ Emiel's decisions for this phase (2026-11-18, relayed by the coordinator):
 3. Skill DESCRIPTIONS are not edited (gated, Emiel routes them); skill BODY
    text may be fixed. The stale descriptions are listed in the HANDOFF under
    "Open for Emiel". PLAN-cleanup-2 E1 is done together with step 4.
+
+Step 6 result (2026-11-19, commit `9f35d3fa`, §0a route: `-vos` of the
+`Results.vos` closure + the sentinels first, 75 files, 817 s user, 7.46 GB
+peak, green; then each sentinel's `.vok` alone; watchdog 12 GB never fired).
+No VC script changed (no example file was edited). All five green:
+
+| Sentinel | user s (§0a) | user s now | peak GB (§0a) | peak GB now |
+|---|---|---|---|---|
+| `CheckScalarParamLoop2` | 19.5 | 12.2 | 4.76 | 4.76 |
+| `Cmovznz4` | 15.0 | 15.0 | 4.82 | 4.82 |
+| `MuladdParamLoopI` | 38.1 | 38.3 | 5.39 | 5.38 |
+| `RsaCcopy` | 51.2 | 50.3 | 5.51 | 5.50 |
+| `RsaSpikeSubResult` | 18.6 | 18.8 | 7.46 | 7.46 |
+
+Within noise; CheckScalarParamLoop2 is lower only because §0a's figure
+included a `-vos` of Loop1, done in the prep run this time. The files
+outside `Results.vo`'s closure (phase-check "Files the gate never builds")
+were NOT `-vos`'d; the end-of-plan closure restore covers them.
 
 ### Phase 4 — retire the older contract-generator family
 
