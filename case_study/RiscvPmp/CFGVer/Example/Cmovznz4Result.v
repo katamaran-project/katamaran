@@ -46,6 +46,8 @@
 From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Prelude
      RiscvPmp.CFGVer.EndToEnd
+     RiscvPmp.CFGVer.GenSegment
+     RiscvPmp.CFGVer.GenProg
      RiscvPmp.CFGVer.Example.Cmovznz4.
 
 (* code: init_addr .. init_addr+115 (29 instructions); the data follows. *)
@@ -62,8 +64,8 @@ Definition cmovznz4_regs (ia : N) : list reg_spec :=
     (A4, Secret); (A5, Secret); (A6, Secret); (A7, Secret); (T0, Secret); (T1, Secret) ].
 
 (* cmovznz4 verified end-to-end for a UNIVERSAL load address, from the single
-   symbolic-base VC valid_cmovznz4_cfg_contract_param via the base-relative
-   bridge gen_contract_noninterferent_rel_classed_simple. *)
+   symbolic-base VC valid_cmovznz4_cfg_contract_param via the whole-program
+   bridge GenProg.gen_prog_noninterferent (since PLAN-cleanup Phase 4). *)
 Lemma cmovznz4_noninterferent_param (init_addr : N) :
   fits (init_addr + 4 * N.of_nat (length cmovznz4_instrs)) cmovznz4_data ->
   noninterferent_strong init_addr cmovznz4_instrs
@@ -71,20 +73,27 @@ Lemma cmovznz4_noninterferent_param (init_addr : N) :
     (cmovznz4_regs init_addr)
     (compile (init_addr + 4 * N.of_nat (length cmovznz4_instrs)) cmovznz4_data).
 Proof.
-  intros Hfit.
-  apply (ni_of_cells (regs' := map (concretize_reg init_addr) cmovznz4_reg_specs_rel)
-                     (cs := map (concretize_mem init_addr) cmovznz4_mem_specs_rel)).
+  intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) cmovznz4_regs_q)
+                     (cs := concretize_data ι (init_addr + 116) cmovznz4_data_q)).
   - apply compile_clear; lia.
-  - apply compile_in_range; [lia | assumption].
-  - reflexivity.
+  - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
+  - apply perm_of_eq. cbn. rewrite !bv.of_N_add. reflexivity.
   - apply perm_of_eq. cbn. simpl. solve_cells_eq.
-  - unfold fits, layout_size in Hfit. simpl in Hfit.
-    eapply (gen_contract_noninterferent_rel_classed_simple (bound := 164)).
-    + apply Prelude.nodup_fixed; reflexivity.
-    + intros [|[|[|[|[|[|[|[|[|[|[|[|i]]]]]]]]]]]] spec H; cbn in H;
-        try (inversion H; subst; cbn; lia); try discriminate.
-    + simpl. lia.
-    + simpl. lia.
+  - (* x, y, r: 12 contiguous DCells at init_addr + 116 *)
+    apply (gen_prog_noninterferent "p" _ cmovznz4_regs_q (asn.formula formula_true) 116
+             cmovznz4_data_q cmovznz4_instrs 35 (asn.formula formula_true) ι init_addr).
+    + reflexivity.
+    + repeat constructor.
+    + apply Prelude.nodup_fixed. reflexivity.
+    + intros Σ' H'. iPureIntro. split; exact I.
+    + cbn. repeat split; unfold maxAddr, minAddr; lia.
+    + apply Adequacy.contig_data_layout.
+      * cbn. lia.
+      * intros i s Hi.
+        exact (concretize_data_addrs ι cmovznz4_data_q I (init_addr + 116) i s Hi).
+    + cbn. lia.
     + solve_valid valid_cmovznz4_cfg_contract_param.
 Qed.
 
