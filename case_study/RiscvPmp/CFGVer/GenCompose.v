@@ -41,7 +41,6 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.SpecLists
      RiscvPmp.CFGVer.Tables
      RiscvPmp.CFGVer.Contracts
-     RiscvPmp.CFGVer.GenContract
      RiscvPmp.CFGVer.GenSegment
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.Validity.
@@ -54,10 +53,6 @@ From stdpp Require namespaces.
 From Equations Require Import Equations.
 
 Import RiscvPmpProgram.
-
-(* See GenSegment.v's note: GenContract.v's non-Local `Set Implicit Arguments`
-   persists into every consumer.  Off here, Local so it does not leak. *)
-Local Unset Implicit Arguments.
 
 Import ctx.resolution.
 Import ctx.notations.

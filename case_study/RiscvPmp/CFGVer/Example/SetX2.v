@@ -40,7 +40,8 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.GenSegment.
 
     (* ===== Phase 4.2 proof-of-concept — genuine symbolic placement term_var "p" =====
-       Unlike gen_contract (which hardwires cfg_placement := term_val (bv.of_N
+       Unlike the removed gen_contract (GenContract.v, PLAN-cleanup Phase 4;
+       it hardwired cfg_placement := term_val (bv.of_N
        init_addr) and Σ := [ctx]), this contract lives at Σ = ["p"∷ty_xlenbits]
        and uses the *term variable* term_var "p" as the base — the only base
        formulation the VC can discharge, because it keeps every bv.of_N applied

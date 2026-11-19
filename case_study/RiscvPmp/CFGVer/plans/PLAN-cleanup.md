@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-3 done (8 migrated, BearSSLCheckScalarLoop1 DELETED as a twin per Emiel). NEXT: Phase 4 step 4 (reach.py, delete the older family).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-4 done (older generator family deleted, GenContract.v gone). NEXT: Phase 4 step 5 (skill bodies), then the Phase 4 phase check (step 6), then Phase 5.**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -139,8 +139,56 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   It was the last `gen_contract_rel_bytes` user. No build run (pure deletion;
 >   Results.v only re-exports; the `-vos` of the closure in step 4's phase check
 >   covers it).
-> - NEXT: Phase 4 step 4 (reach.py lists, delete the older family), step 5
->   (skill bodies), phase check; then Phase 5.
+> - Phase 4 step 4 DONE (2026-11-19). reach.py over EndToEnd/GenContract/
+>   TablesRel/SpecLists/Adequacy (after step 3): EndToEnd 59 dead (1516 of 2508
+>   lines), GenContract 42 dead (723 of 838). Deleted: all of GenContract.v
+>   (`git rm`; `_CoqProject` line gone) and EndToEnd.v's older family (memory
+>   intro lemmas, `declare_init_mem_*`, `gen_implpre_mem*`,
+>   `cfg_instrs_endToEnd_with_memory`, `gen_pre_rel_concretize`…, the
+>   `gen_contract_noninterferent_u/_param/_param_simple/_rel_classed_simple/
+>   _rel_bytes_simple` bridges): EndToEnd.v 2508 → 1009 lines. Archive (whole
+>   GenContract.v at `a7c4701b` + the three EndToEnd ranges):
+>   `.claude/archive/cleanup-older-generator-family-2026-11-19.md`. KEPT in
+>   EndToEnd: `gen_implpre`, `cfg_instrs_endToEnd_gen`, `cfg_instrs_endToEnd`,
+>   `ni_cells`, `ni_of_cells`, `perm_of_eq`, `solve_cells_eq`,
+>   `words_at_repeat`, Section DataImplPre. The five still-live GenContract
+>   names moved to the top of GenSegment.v §1: `gen_reg_asn`, `gen_pre`
+>   (gen_implpre is stated over them), `param_val` (`PVConst`/`PVBaseOff`),
+>   `reg_spec_rel`, `mem_spec_rel` (users: `Muladd/MuladdParamInstrs.v`'s
+>   `zzmuladdfulln2_*_specs_rel`, a Phase 6 candidate). GenContract's
+>   `Set Implicit Arguments` did NOT leak (tested: `Test Implicit Arguments`
+>   is off after `Require Import GenContract`), so the `Local Unset Implicit
+>   Arguments` lines in GenSegment.v and GenCompose.v went too. 22 requirers
+>   fixed: line dropped where GenSegment was already required, else
+>   GenContract → GenSegment (Validity, Results, Example/Prelude [Export,
+>   LIGHT], Swap/Countdown/TwoLoopsComposedResult). CFGVer/CLAUDE.md
+>   (order, layering list, table rows), root CLAUDE.md layering line, and
+>   comment refs in GenCompose/SetX2/Precompute/MvSwap/JumpsResult fixed;
+>   skill BODIES fixed outside step 5's six: cfgver-contracts,
+>   cfgver-executor, cfgver-solve-vc, cfgver-soundness, cfgver hub row,
+>   cfgver/references/layering.md, rocq-compile-oom.
+>   Framework chain GenSegment → Prelude → Validity → EndToEnd → GenCompose →
+>   GenProg green (rocq-mcp full, keep_vo; EndToEnd's slowest sentence 4.8 s).
+>   reach.py rerun over the 14 framework files: no dead old-family code left.
+>   Remaining dead (NOT old family, left in place, candidates for Phase 5/6):
+>   TablesRel `persist_itableW_refl`/`persist_etable_refl` (orphaned by
+>   Phase 3; editing TablesRel forces the ~300 s chain), Contracts
+>   `is_head_table_of_list`/`DebugCFGVerifierContract`, Spec asm synonyms
+>   ADD/SUB/JALR/RET/MULH/MULHSU + `linted_cenv(ex)` +
+>   `ValidContractWithFuelDebug`/`valid_contract_with_fuel_debug`, Tables
+>   LW/SW/LBU, Verifier's kept TESTS block, VerifierRel `option_convoy`
+>   (token false-positive: used inside the file, check before deleting).
+>   DEFERRED TO PHASE 5 (it rebuilds the chain anyway): comment-only mentions
+>   of GenContract.v in Spec.v L42, Contracts.v L37/L797, Verifier.v
+>   L840/869/1061/1809-1813, VerifierRel.v L41, SpecIris.v L38. Historical
+>   mentions (`it was gen_contract_rel_classed`…) in BearSSLModpowFull,
+>   Cmovznz4, KeyScheduleLoop, MvSwap, JumpsResult stay. Hooks NOT edited
+>   (Emiel's): `skill-path-guard.sh` L164 (dead `GenContract.v` case), L165,
+>   L183 messages; `.claude/hooks/README.md` L83.
+> - NEXT: Phase 4 step 5 (skill bodies of cfgver-gen-contract(-internals),
+>   cfgver-endtoend(-internals), cfgver-memory, cfgver-new-example), then the
+>   phase check (step 6: `-vos` closure + `-vok` of changed files + sentinels);
+>   then Phase 5.
 > - Step 3 ZZ probes (untracked, gitignored, for Emiel to delete): Example/ZZVCJumps.v,
 >   ZZVCPre.v, ZZVCMod.v, ZZVCImc.v, ZZVCKs.v, ZZVCFull.v (+ .vo etc.). Helper scripts
 >   (VC timing probe generator, RSS watchdog make) live in the session scratchpad only.

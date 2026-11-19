@@ -83,8 +83,8 @@ Local Notation "'{{' P '}}' i '@cfg[' fl ']' 'with' logvars" :=
 
     (* Nonzero-start demonstrator for Step 2 (init_addr parameterization):
        a single MV loaded at address 256 (0x100, 4-byte aligned) instead of
-       the usual 0. Exercises gen_contract's init_addr parameter (building
-       asn_init_pc (bv.of_N 256)), and the executor's base<=pc load guard
+       the usual 0. Exercises a fixed nonzero load address (the contract
+       builds asn_init_pc (bv.of_N 256)), and the executor's base<=pc load guard
        at a genuinely nonzero base (first fetch index (256-256)/4 = 0).
        The exit is the fall-through, 256 + 4. *)
     Definition mv_nonzero_start_ex : CFGVerifierContract :=

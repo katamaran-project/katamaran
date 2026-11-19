@@ -67,7 +67,7 @@ The floor is not reducible: `vm_compute` needs the terms transparent, and a
 
 If `last_completed` is the same at 120 s and 580 s and process health is clean,
 it is genuine non-termination in the proof term. CFGVer instance: discharging
-`gen_contract_noninterferent_param`'s premises in natural order instead of
+(the since-removed) `gen_contract_noninterferent_param`'s premises in natural order instead of
 `valid_contract` FIRST hangs `Qed` under the full import set
 (**cfgver-gen-contract**).
 

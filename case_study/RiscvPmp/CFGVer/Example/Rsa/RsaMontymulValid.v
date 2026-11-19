@@ -28,7 +28,6 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.TablesRel
      RiscvPmp.CFGVer.Noninterference
      RiscvPmp.CFGVer.Contracts
-     RiscvPmp.CFGVer.GenContract
      RiscvPmp.CFGVer.GenSegment
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.GenCompose

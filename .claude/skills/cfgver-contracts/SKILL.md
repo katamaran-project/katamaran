@@ -17,8 +17,8 @@ description: >
 
 # CFGVer contracts in general
 
-What a contract *is*, independent of the `gen_contract` generator
-(**cfgver-gen-contract**). Definitions in `CFGVer/Contracts.v`. Related:
+What a contract *is*, independent of the generator (`gen_prog_contract` /
+`gen_seg_contract`, **cfgver-gen-contract**). Definitions in `CFGVer/Contracts.v`. Related:
 loop contracts and blocks **cfgver-loop-vc**; arrays (`arrv`) **cfgver-arrays**;
 annotations **cfgver-ghosts**. History:
 `.claude/archive/skill-history-cfgver-contracts-2026-11-10.md`.
@@ -131,7 +131,7 @@ instruction ownership back. Users: `SwapComposedResult`,
 
 ## Hand-writing a contract: the assertion vocabulary
 
-The same vocabulary the generator emits (`gen_reg_asn`/`gen_mem_asn`,
+The same vocabulary the generator emits (`gen_reg_asn_at`/`gen_regs_at`,
 **cfgver-gen-contract-internals**):
 
 | Assertion | Meaning |
@@ -159,8 +159,8 @@ term, precondition with the base bound plus register/memory assertions.
 
 Since PLAN-consume-scheduler (2026-11-15) the written order of `∗` no longer
 decides whether ANY consumed assertion goes through: `SepContract`s
-(`Spec.v`), lemma contracts, `gen_contract*` outputs and generated segment
-contracts alike. `consume` defers a pure atom that mentions an unpinned evar,
+(`Spec.v`), lemma contracts and generated program/segment contracts
+alike. `consume` defers a pure atom that mentions an unpinned evar,
 asserts the pins of each spine first, and retries the deferred atoms after
 every chunk, pin and pattern match (mechanism: **core-monads**, "Consume
 scheduler"). Chunks have been order-free since PLAN-order-free-consume T1.
@@ -212,8 +212,8 @@ count; `bv_lin` reads any ones-mask (`rw_land_ones`, `MuladdParamClose.v`).
 
 ## Consuming a contract
 
-Generator contracts: `gen_contract_noninterferent_param` / `_rel*`
-(**cfgver-gen-contract**). Hand-written: `cfg_instrs_endToEnd`
+Generator contracts: `ni_of_cells` + the whole-program bridge
+`gen_prog_noninterferent` (`GenProg.v`, **cfgver-gen-contract**). Hand-written: `cfg_instrs_endToEnd`
 (**cfgver-endtoend**).
 
 ## DON'Ts

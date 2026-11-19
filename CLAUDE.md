@@ -33,7 +33,7 @@ programs. Active development: `case_study/RiscvPmp/CFGVer/`. Commits tagged
 
 `_CoqProject` fixes the compilation order. Two layering invariants, each worth
 >1 GB or ~40 s: (1) the light files (`Spec`, `Verifier`, `Tables`, `Contracts`,
-`GenContract`, `Example/*`) stay free of Iris / `ShallowExecutor` /
+`GenSegment`, `Example/*`) stay free of Iris / `ShallowExecutor` /
 `MicroSail.Soundness`; (2) `Example/Prelude.v` stays free of `EndToEnd`. The
 TRUSTED statement surface is `Noninterference.v`, `Layout.v`,
 `Example/*Result.v` statements and the `*_instrs` lists. Details:

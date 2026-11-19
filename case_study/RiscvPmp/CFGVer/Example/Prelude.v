@@ -62,7 +62,7 @@ From Katamaran Require Export
      RiscvPmp.CFGVer.Noninterference
      RiscvPmp.CFGVer.Tables
      RiscvPmp.CFGVer.Contracts
-     RiscvPmp.CFGVer.GenContract.
+     RiscvPmp.CFGVer.GenSegment.
 From iris.proofmode Require Export string_ident tactics.
 
 Export RiscvPmpProgram.

@@ -86,8 +86,8 @@ From Katamaran Require Import
       [(A0, Secret); (A1, Secret); (A2, Secret)].
 
     (* Parametric-base headline (∀ init_addr), same shape as set_X2_to_42_param:
-       no memory in this program, so gen_contract_param (not _rel) suffices --
-       there is nothing base-relative to concretize.
+       no memory in this program, so there is nothing base-relative to
+       concretize.
        Supersedes the removed concrete-base pair precompute_cfg_contract /
        valid_precompute_cfg_contract (see MvSwap.v for the rationale). *)
     Definition precompute_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=

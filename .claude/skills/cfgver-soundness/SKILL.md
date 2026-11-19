@@ -25,9 +25,10 @@ Every example's end lemma is
 `<prog>_noninterferent : noninterferent_strong init_addr instrs exit_addr reg_specs mem_specs`,
 with `exit_addr : N` a literal (e.g. `(init_addr + 116)%N`); runs are quantified
 at `atPc exit_addr` (`Noninterference.v`: `fun v => bv.eqb v (bv.of_N exit_addr)`).
-Proved in one shot by `eapply gen_contract_noninterferent_param` (or the matching
-`_rel_classed` / `_rel_bytes` / `_u` variant, in practice its `_simple`
-form) plus its side premises
+Proved by `apply ni_of_cells` (`EndToEnd.v`) followed by the whole-program
+bridge `gen_prog_noninterferent` (`GenProg.v`; the older
+`gen_contract_noninterferent_*` bridges were removed in PLAN-cleanup Phase 4)
+plus its side premises
 (→ **cfgver-gen-contract** for the premise list). Underneath:
 
 ```

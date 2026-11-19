@@ -60,7 +60,8 @@ Definition jmp_fwd_instrs : list AST := [JAL X0 jmp_offset; NOP].
 
    Since 2026-09-25 the program is [BEQ; NOP] with ONE exit, at +8, which is
    also its fall-through (see Jumps.v / plans/PLAN-exit-targets.md §4a).  So it
-   goes through the `_simple` bridge like jmp_fwd, and the two-element
+   went through the `_simple` bridge like jmp_fwd (gen_prog_noninterferent
+   since PLAN-cleanup Phase 4), and the two-element
    HexitOffs proof (the fall-through +4 plus the branch target +8) it used to
    need is gone.  It was the last tracked user of a non-empty extra_exit_offs
    and of the general gen_contract_noninterferent_param bridge. *)

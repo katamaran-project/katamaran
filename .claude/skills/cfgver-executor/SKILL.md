@@ -141,4 +141,6 @@ Full record: the archive's "Backward-branch loops" section,
 `diagnostics/*.md`, **cfgver-scaling-diagnostics**.
 
 Why a term-keyed table at all (parametric base): the "PARAMETRIC-BASE SUPPORT —
-READING GUIDE" comments in `Verifier.v` / `GenContract.v`.
+READING GUIDE" comment in `Verifier.v` (its `GenContract.v` twin went with
+that file, PLAN-cleanup Phase 4; archive
+`.claude/archive/cleanup-older-generator-family-2026-11-19.md`).

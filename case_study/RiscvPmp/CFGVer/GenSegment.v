@@ -1,7 +1,10 @@
 (******************************************************************************)
 (*  GenSegment.v -- the contract generator for MID-PROGRAM SEGMENTS (cuts).   *)
 (*                                                                            *)
-(*  GenContract.v's `gen_contract_rel` family generates a contract for a       *)
+(*  The older `gen_contract_rel` family (GenContract.v; removed 2026-11-19,   *)
+(*  PLAN-cleanup Phase 4, archived in .claude/archive/cleanup-older-generator- *)
+(*  family-2026-11-19.md; whole programs now use `gen_prog_contract` below)    *)
+(*  generated a contract for a                                                 *)
 (*  WHOLE program: entry at offset 0, exit one past the last instruction, and  *)
 (*  `asn_no_post`.  A compositional proof needs something different in four    *)
 (*  ways, and before this file every cut open-coded all four:                  *)
@@ -18,7 +21,8 @@
 (*  of the register-assertion builder, 22 of its fold_right wrapper, and 31    *)
 (*  byte-identical `vm_compute; solve_vc; solve_symbase_fetch` proofs.         *)
 (*                                                                            *)
-(*  THE ONE STRUCTURAL FIX WORTH KNOWING.  `gen_reg_asn_rel` is fixed at       *)
+(*  THE ONE STRUCTURAL FIX WORTH KNOWING.  `gen_reg_asn_rel` (removed) was     *)
+(*  fixed at                                                                   *)
 (*  `["p"] > "a"`, so a cut copied it -- and then copied it AGAIN for the      *)
 (*  `> "an"` post-context, because an Assertion is indexed by its context and  *)
 (*  does not weaken.  Two copies with identical bodies are CONVERTIBLE BUT NOT *)
@@ -49,19 +53,11 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Noninterference
      RiscvPmp.CFGVer.SpecLists
      RiscvPmp.CFGVer.Tables
-     RiscvPmp.CFGVer.Contracts
-     RiscvPmp.CFGVer.GenContract.
+     RiscvPmp.CFGVer.Contracts.
 
 From iris.proofmode Require string_ident tactics.
 
 Import RiscvPmpProgram.
-
-(* GenContract.v does a non-Local `Set Implicit Arguments`, which persists into
-   every file that Requires it, and makes pre/seg/post-style arguments
-   positional-only and unnameable.  Turn it off HERE so this file's own signatures are predictable; `Local` keeps the
-   change from leaking on to consumers, and implicit-argument marks are baked in
-   at definition time, so consumers see the explicit signatures regardless. *)
-Local Unset Implicit Arguments.
 
 Import ctx.resolution.
 Import ctx.notations.
@@ -79,7 +75,37 @@ Import asn.notations.
 (* 1. Sigma-GENERIC ASSERTION BUILDERS                                         *)
 (* ========================================================================== *)
 
-(* gen_reg_asn_rel, with the base as a parameter and no fixed context. *)
+(* Moved here from GenContract.v (deleted 2026-11-19, PLAN-cleanup Phase 4):
+   the register builders over a concrete reg_spec (gen_implpre in EndToEnd.v
+   and GenProg.v use them) and the base-relative spec types.
+
+   reg_spec (Noninterference.v): (register, val_spec)
+     Known v → register holds concrete value v
+     Public  → register holds an existential, secLeak'd (SyncVal)
+     Secret  → register holds an existential *)
+Definition gen_reg_asn {Σ} (s : reg_spec) : Assertion Σ :=
+  let '(r, sp) := s in
+  match sp with
+  | Known v => r ↦ᵣ term_val ty_xlenbits v
+  | Public  => asn.exist "v" ty_xlenbits (r ↦ᵣ term_var "v" ∗ secLeakvar "v")
+  | Secret  => asn.exist "v" ty_xlenbits (r ↦ᵣ term_var "v")
+  end.
+
+Definition gen_pre {Σ} (specs : list reg_spec) : Assertion Σ :=
+  List.fold_right (fun s acc => gen_reg_asn s ∗ acc) ⊤ specs.
+
+(* The KNOWN value of a base-relative spec (PLAN-spec-layer D10): a val_spec
+   over param_val, so Secret/Public are the existential cases and Known
+   carries one of these. *)
+Inductive param_val : Type :=
+| PVConst (v : Val ty_xlenbits)    (* base-independent constant *)
+| PVBaseOff (k : N).               (* base p + k *)
+
+Definition reg_spec_rel : Type := gpr * val_spec param_val.
+Definition mem_spec_rel : Type := N * val_spec param_val.   (* address = p + k *)
+
+(* A register assertion over a base-relative spec, with the base as a
+   parameter and no fixed context. *)
 Definition gen_reg_asn_at {Σ : LCtx} (base : Term Σ ty_xlenbits)
     (s : reg_spec_rel) : Assertion Σ :=
   let '(r, sp) := s in
@@ -97,7 +123,7 @@ Definition gen_regs_at {Σ : LCtx} (base : Term Σ ty_xlenbits)
 
 (* NO memory-block builder here, deliberately.  Writing one Sigma-generically
    needs the base term WEAKENED under the `asn.exist "mv"` binder (the fixed-
-   context gen_mem_asn_rel dodges this by re-resolving `term_var "p"` inline),
+   context gen_mem_asn_rel (removed) dodged this by re-resolving `term_var "p"` inline),
    and the only weakening to hand is `subst _ sub_wk1`, which diagnostics
    record as a Theta(|Sigma|^2) cost driver and which would put a non-
    transparent wrapper around every address for iFrame to trip over.
