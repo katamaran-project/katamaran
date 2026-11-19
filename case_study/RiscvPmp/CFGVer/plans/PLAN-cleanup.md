@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (step 1 done). NEXT: Phase 5 step 2 (dropk + PExt/CExt/SExt).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (steps 1-2 done). NEXT: Phase 5 step 3 (PartialEvaluation.v).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -242,6 +242,23 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >     comment site; generic instance). Archive: `.claude/archive/cleanup-unquantify-port-2026-11-19.md`.
 >     Built: `make theories/Symbolic/Propositions.vo theories/Base.vo` green (157 s user, 3.2 GB).
 >     Everything downstream of TypeDecl.v is now stale (expected; phase check at the end).
+>   - Step 2 DONE: `SymProp.dropk` + plumbing, PExt (Symbolic/Monads.v), CExt (same), SExt
+>     (+ cext_*/sext_sexec, SymbolicExecutor.v), `wdrop`/`acc_forget`/`acc_drop` (Worlds.v), every
+>     dropk arm/bullet (Propositions/Shallow Monads/Refinement Monads/replay). Nothing outside them
+>     used any removed name (grep). psafe_safe: 14 -> 13 `_` in its SymProp_ind refine; goal
+>     selectors `12, 13:` unchanged (dropk's goal 11 had been closed in its own block). Chunks.v
+>     `occurs_check_laws_chunk` comment rewritten. Archive:
+>     `.claude/archive/cleanup-dropk-plumbing-2026-11-19.md` (39 ranges, anchored). Skills:
+>     pred-modalities §7 note; PLAN-dropk.md marked SUPERSEDED. ZZ probes ZZArrvSplit/ZZArrvTagged/
+>     CheckScalar/ZZArrvInteract: dropk arm deleted (untracked, not committed). Built:
+>     `make SymbolicExecutor.vo Refinement/Monads.vo` green (636 s user, 4.5 GB; Solver.v incl.).
+>     `grep -rnw "dropk|acc_drop|wdrop" theories case_study` empty.
+>   - Step-3 script ready: session scratchpad `s3.py ARCHIVE` (moves the 26 selftests into
+>     `Section SelfTests` before `End WithLCtx`; deletes L2043-2047 + L2049-2345 comments).
+>   - Step 4 notes: `Solver.v:4047` comment ("de Bruijn level … S2 below, SolverLin.v") looks
+>     accurate; what the plan calls stale there is unidentified -> left. Step 5: `lxor_app`,
+>     `lxor_ones_r`, `mulx_raw_sound_gen_landswap` unused (grep); `mulx_raw_sound_gen2` also
+>     unused but NOT in the plan's list -> left, reported.
 > - Step 3 ZZ probes (untracked, gitignored, for Emiel to delete): Example/ZZVCJumps.v,
 >   ZZVCPre.v, ZZVCMod.v, ZZVCImc.v, ZZVCKs.v, ZZVCFull.v (+ .vo etc.). Helper scripts
 >   (VC timing probe generator, RSS watchdog make) live in the session scratchpad only.

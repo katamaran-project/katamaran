@@ -168,7 +168,6 @@ Fixpoint zzcnt {Σ} (p : SymProp.SymProp Σ) : nat * nat * nat * nat :=
   | SymProp.demonicv _ k => add4 (1,0,0,0) (zzcnt k)
   | @SymProp.assert_vareq _ _ _ _ _ _ k => add4 (1,0,0,0) (zzcnt k)
   | @SymProp.assume_vareq _ _ _ _ _ k => add4 (1,0,0,0) (zzcnt k)
-  | @SymProp.dropk _ _ _ _ k => add4 (1,0,0,0) (zzcnt k)
   | SymProp.debug _ k => add4 (1,0,0,0) (zzcnt k)
   | _ => (1,0,0,0)
   end.

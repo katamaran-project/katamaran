@@ -202,12 +202,10 @@ Module Type ChunksOn
           Some (chunk_wand c1' c2')
       end.
 
-  (* `OccursCheckChunk` above has existed without a laws instance, so there was
-     no `OccursCheckLaws SHeap` either (`occurs_check_laws_list` needs one) and
-     `occurs_check_sound` could not be applied to a heap at all.  Nothing in the
-     framework had ever needed to occurs-check a heap; the dead-logical-variable
-     drop does, to transport the heap relation across the projection
-     (PLAN-dropk.md §3bis). *)
+  (* Laws for `OccursCheckChunk` above; with `occurs_check_laws_list` this also
+     gives `OccursCheckLaws SHeap`, so `occurs_check_sound` applies to a heap.
+     (Added for the dead-logical-variable drop, since removed; kept as the
+     generic instance.) *)
   #[export] Instance occurs_check_laws_chunk : OccursCheckLaws Chunk.
   Proof. occurs_check_derive. Qed.
 
