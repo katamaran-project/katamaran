@@ -34,7 +34,7 @@
 (* minimal_pre, the assertion vocabulary for hand-written contracts          *)
 (* (r ↦ᵣ v, a ↦ₘ t, asn_init_pc / asn_pc_eq), the Phase-0 symbolic-base      *)
 (* helper lemmas, and the solve_vc tactic that discharges example VCs.       *)
-(* The gen_contract generator machinery lives in GenContract.v.              *)
+(* The contract generators live in GenSegment.v and GenProg.v.               *)
 (* ========================================================================= *)
 
 From Coq Require Import
@@ -794,7 +794,7 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
           end ].
 
     (* THE PARAMETRIC-BASE DISCHARGE, once.  Every contract whose base is a
-       TERM rather than a literal -- which is every `gen_contract_param` and
+       TERM rather than a literal -- which is every `gen_prog_contract` and
        every mid-program segment, since a segment is by construction cut at a
        symbolic base -- is discharged by exactly these four steps.  It lived in
        GenSegment.v as `solve_param_vc` and was ALSO written out at 154 sites, so

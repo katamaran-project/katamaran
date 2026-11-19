@@ -38,7 +38,7 @@
 (*   Soundness  — ptsto_instrs + the pieces Adequacy.v's myWP2 chain reuses *)
 (*                (sound_exec_instruction, ptsto_instrs_lookup)             *)
 (*                                                                          *)
-(* Kept OUT of Verifier.v so Contracts.v / GenContract.v / Example/*.v pay  *)
+(* Kept OUT of Verifier.v so Contracts.v / GenSegment.v / Example/*.v pay   *)
 (* neither the ~0.98 GB Iris model nor the ~0.31 GB shallow/refine stack.   *)
 (* Required by TablesRel.v, Adequacy.v and EndToEnd.v.                      *)
 (* ======================================================================== *)

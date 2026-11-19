@@ -39,7 +39,7 @@
 (* DELIBERATELY Iris-free, and free of the shallow/refine/soundness stack.   *)
 (* The Iris wiring (RiscvPmpIrisInstanceWithContracts) and the shallow       *)
 (* executor live in SpecIris.v instead. That split is what lets Contracts.v, *)
-(* GenContract.v and every Example/*.v avoid loading the binary Iris model   *)
+(* GenSegment.v and every Example/*.v avoid loading the binary Iris model    *)
 (* (~0.98 GB) and the shallow/refine/soundness stack (~0.31 GB) — they need  *)
 (* only to vm_compute the symbolic executor. Only the soundness chain        *)
 (* (Adequacy.v, EndToEnd.v) needs SpecIris.v.                                *)

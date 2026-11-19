@@ -35,7 +35,7 @@
 (* RiscvPmpIrisInstanceWithContracts (ProgramLogicOn +                       *)
 (* IrisInstanceWithContracts2 + ShallowSoundness + RefineExecOn).            *)
 (*                                                                           *)
-(* Kept OUT of Spec.v so that Contracts.v, GenContract.v and the examples —  *)
+(* Kept OUT of Spec.v so that Contracts.v, GenSegment.v and the examples —   *)
 (* which only vm_compute the symbolic executor — do not pay ~1.3 GB of peak  *)
 (* RSS for machinery they never reduce. Required by the soundness chain      *)
 (* (VerifierRel.v, Adequacy.v, EndToEnd.v).                                  *)

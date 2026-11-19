@@ -836,9 +836,9 @@ Section CFGVerificationDerived.
     (*      valuation ι = [p ↦ of_N init_addr].                           *)
     (*   6. rcfg_verification_condition  — VC-level refinement,     *)
     (*      the entry point the soundness chain uses.                     *)
-    (* The Examples.v side (exit_of_off, itable_faith_of_list,            *)
-    (* etable_faith_exit_of_off, gen_contract_param/_rel, concretize_*,   *)
-    (* gen_contract_noninterferent_rel) discharges the guard and builds   *)
+    (* The generator side (exit_of_off, itable_faith_of_list,             *)
+    (* etable_faith_exit_of_off, GenSegment.v / GenProg.v and the         *)
+    (* gen_prog_noninterferent bridge) discharges the guard and builds    *)
     (* the base-relative specs; see the reading guide there.              *)
     (* ================================================================ *)
 
@@ -866,7 +866,7 @@ Section CFGVerificationDerived.
     (* SInstrTableW: the EXECUTOR's shape — SInstrTable with a raw instruction
        WORD term added as a middle column.  sexec_cfg_addr runs on this; nothing
        outside this file's Section Symbolic and VerifierRel.v's mirror of it ever
-       sees it, which is why table_of_list / Contracts.v / GenContract.v / the
+       sees it, which is why table_of_list / Contracts.v / GenSegment.v / the
        examples are all untouched by the word threading.
 
        WHY the word is a COLUMN rather than a parallel address→word table:
@@ -1058,7 +1058,7 @@ Section CFGVerificationDerived.
              intentional and bounded: the spike measures whether a havoc at a
              loop head resets br_divrem's 10.5x/trip term growth, and a dump
              needs no VC proof, no refinement and no adequacy — only the light
-             branch (Spec → Verifier → Tables → Contracts → GenContract →
+             branch (Spec → Verifier → Tables → Contracts → GenSegment →
              Example files).  Making the concrete side real without the soundness
              work is the mistake that produced the 2026-08-21 Adequacy blocker
              (a symbolic `error` refines anything; `pure tt` does not).  If
@@ -1806,11 +1806,11 @@ Section CFGVerificationDerived.
     (* NO LOSS OF GENERALITY: ∀ W : bv (word*n) and ∀ w_0..w_{n-1} : bv   *)
     (* word are in bijection under slicing.                               *)
     (*                                                                   *)
-    (* Shape copied from GenContract.v's mem_class_width /                *)
-    (* gen_mem_cells_class, which does exactly this for memory cells.     *)
+    (* Shape copied from the removed GenContract.v's mem_class_width /    *)
+    (* gen_mem_cells_class (PLAN-cleanup Phase 4), the memory-cell twin.  *)
     (* words_width (S n) must stay DEFINITIONALLY `word + words_width n`  *)
     (* or the slices do not typecheck against uop.bvtake/bvdrop's         *)
-    (* `bvec (m + k)` index — the same trap GenContract.v flags.          *)
+    (* `bvec (m + k)` index — the same trap that file flagged.            *)
     (*                                                                   *)
     (* n = 0 gives a width-0 binding rather than no binding.  Deliberate: *)
     (* it keeps words_ctx a single uniform shape, and an empty program    *)
