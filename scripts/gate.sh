@@ -74,7 +74,6 @@ AXIOM_CLEAN_THMS=(
   "key_schedule_loop2_noninterferent_param"
   "modpow_win_noninterferent_param"
   "modpow_win_full_noninterferent_param"
-  "check_scalar_loop1_noninterferent_param"
   # Not a noninterference end theorem: the two-contract COMPOSITION
   # demonstrator (Example/SwapComposedResult.v).  Listed here because it is
   # the only proof in the tree that goes through myWP2_loop_join and a real

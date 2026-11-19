@@ -70,7 +70,6 @@ From Katamaran Require Export
      RiscvPmp.CFGVer.Example.KeyScheduleLoopResult
      RiscvPmp.CFGVer.Example.BearSSLModpowResult
      RiscvPmp.CFGVer.Example.BearSSLModpowFullResult
-     RiscvPmp.CFGVer.Example.BearSSLCheckScalarLoop1Result
      RiscvPmp.CFGVer.Example.SwapComposedResult
      RiscvPmp.CFGVer.Example.CountdownComposedResult
      RiscvPmp.CFGVer.Example.TwoLoopsComposedResult

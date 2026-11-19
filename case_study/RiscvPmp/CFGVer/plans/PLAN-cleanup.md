@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-2 done. Phase 4 step 3: 8 of 9 programs DONE; BearSSLCheckScalarLoop1 WAITING on Emiel (twin question).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-3 done (8 migrated, BearSSLCheckScalarLoop1 DELETED as a twin per Emiel). NEXT: Phase 4 step 4 (reach.py, delete the older family).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -127,13 +127,20 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   against copies of the contracts), `ZZPilotVCTime.v`, `ZZPilotVCTime2.v`
 >   (old vs new cmovznz4 VC timed in one process; reusable for step 3's
 >   measurements), with their .vo/.vos/.vok/.glob.
-> - NEXT: BearSSLCheckScalarLoop1 (last of step 3), BLOCKED on Emiel: its loop
->   `lbu a3,0(a0); addi a0,a0,1; or a2,a2,a3; bne a0,a1,back` is the same source
->   loop as `CheckScalar/CheckScalarParamLoop1.l1_instrs` (`LOAD .. A5 A6 BYTE; ADDI
->   A5; OR A6 A2 A2; BNE A4 A5`) but with other registers (A0/A1/A2/A3 vs
->   A5/A4/A2/A6), so not a literal fragment; the plan reserves the twin question
->   for him. If he says migrate: recipe + `_rel_bytes` -> `DBytes pub count name`.
->   Then Phase 4 step 4 (reach.py lists, delete the older family).
+> - EMIEL'S DECISION (2026-11-19): BearSSLCheckScalarLoop1 IS a twin of
+>   `CheckScalar/CheckScalarParamLoop1` (same source loop, other registers):
+>   DELETED as in step 0. `BearSSLCheckScalarLoop1{,Result}.v` archived verbatim
+>   (as of `c839f185`) in `.claude/archive/cleanup-twin-checkscalarloop1-2026-11-19.md`
+>   and deleted (+ .vo/.vos/.vok/.glob/.aux); 2 `_CoqProject` lines, 1 `Results.v`
+>   export, gate.sh entry `check_scalar_loop1_noninterferent_param` removed;
+>   archive pointers in `diagnostics/byte-classed-block-payoff.md` and
+>   `check-scalar-combined-cost-drivers.md`; `.claude/TODO.md` list fixed. The
+>   comment in `gen_contract_rel_bytes` (GenContract.v) naming it goes with step 4.
+>   It was the last `gen_contract_rel_bytes` user. No build run (pure deletion;
+>   Results.v only re-exports; the `-vos` of the closure in step 4's phase check
+>   covers it).
+> - NEXT: Phase 4 step 4 (reach.py lists, delete the older family), step 5
+>   (skill bodies), phase check; then Phase 5.
 > - Step 3 ZZ probes (untracked, gitignored, for Emiel to delete): Example/ZZVCJumps.v,
 >   ZZVCPre.v, ZZVCMod.v, ZZVCImc.v, ZZVCKs.v, ZZVCFull.v (+ .vo etc.). Helper scripts
 >   (VC timing probe generator, RSS watchdog make) live in the session scratchpad only.
@@ -529,6 +536,10 @@ Steps:
    `BearSSLModpow`, `InvMixColumns`, `KeyScheduleLoop`,
    `BearSSLModpowFull`, `BearSSLCheckScalarLoop1`.
    STOP on a statement change, a VC over 1.5×, or two failed attempts.
+   DONE 2026-11-19: the first eight migrated (table below);
+   `BearSSLCheckScalarLoop1` DELETED instead: Emiel decided it is a twin of
+   `CheckScalar/CheckScalarParamLoop1` (same source loop, other registers),
+   archived in `.claude/archive/cleanup-twin-checkscalarloop1-2026-11-19.md`.
 4. [Sonnet lists, Opus deletes] Run
    `reach.py EndToEnd.v GenContract.v TablesRel.v SpecLists.v Adequacy.v`.
    The 2026-11-16 simulation says 62 declarations (1,619 lines) of
