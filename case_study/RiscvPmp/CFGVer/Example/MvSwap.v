@@ -35,7 +35,9 @@
 (* them by name.  The contracts and valid_* VC proofs are not.               *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
 (* Contract-literal sugar (kept Local: it turns {{ / }} into lexer
    keywords, so it must not leak beyond this file). *)
@@ -86,9 +88,15 @@ Local Notation "'{{' P '}}' i '@cfg[' fl ']' 'with' logvars" :=
        at a genuinely nonzero base (first fetch index (256-256)/4 = 0).
        The exit is the fall-through, 256 + 4. *)
     Definition mv_nonzero_start_ex : CFGVerifierContract :=
-      gen_contract (256%N) [(X1, Secret)] []
-        [MV X1 X0]
-        3.
+      (* Hand-written since PLAN-cleanup Phase 4 (it was `gen_contract 256
+         [(X1, Secret)] [] [MV X1 X0] 3`; the fixed-address generator has no
+         newer form and the parametric swap VC below supersedes it). *)
+      @MkCFGVerifierContract [ctx]
+        (term_val ty_xlenbits (bv.of_N 256%N))
+        (exit_of_off (term_val ty_xlenbits (bv.of_N 256%N))
+           (4 * N.of_nat (length [MV X1 X0])))
+        (asn_init_pc (bv.of_N 256%N) ∗ ∃ "v", X1 ↦ᵣ term_var "v")
+        [MV X1 X0] 3 asn_no_post.
 
     Example valid_mv_nonzero_start_ex : cfg_vc mv_nonzero_start_ex (cfg_instrs mv_nonzero_start_ex).
     Proof. vm_compute. solve_vc. Qed.
@@ -99,11 +107,14 @@ Local Notation "'{{' P '}}' i '@cfg[' fl ']' 'with' logvars" :=
        result swap_noninterferent is a corollary of the parametric theorem
        at init_addr = 0, so proving the concrete VC separately was dead
        compile time. Same for every other example. *)
-    Definition swap_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      gen_contract_param
-        [(X1, Secret); (X2, Secret); (X3, Secret)]
-        [MV X3 X2; MV X2 X1; MV X1 X3]
-        5.
+    Definition swap_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+      [(X1, Secret); (X2, Secret); (X3, Secret)].
+
+    (* Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (base
+       variable "p", no data, so doff is unused). *)
+    Definition swap_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+      gen_prog_contract "p" _ swap_regs_q (asn.formula formula_true) 12 []
+        [MV X3 X2; MV X2 X1; MV X1 X3] 5 (asn.formula formula_true).
 
     Lemma valid_swap_cfg_contract_param :
       cfg_vc swap_cfg_contract_param (cfg_instrs swap_cfg_contract_param).
