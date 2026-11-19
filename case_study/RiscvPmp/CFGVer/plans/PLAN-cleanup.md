@@ -4,7 +4,10 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-2 done. NEXT: Phase 4 step 3, WAITING on Emiel's pilot review (the cmovznz4 VC is 1.64x, over the 1.5x line).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-2 done. Phase 4 step 3 IN PROGRESS (per-program commits below).**
+> - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
+> - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
+> - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical.
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
 > - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
@@ -538,6 +541,8 @@ This is the costliest phase: 11 VCs at 4–10 GB each, plus the Result files.
 
 #### Pilot result (steps 1–2, 2026-11-19, commit `71adfff4`) — for Emiel's review
 
+**Decision (Emiel, 2026-11-19): "Just accept the slowdown for now."** The 1.64x is accepted (also for KeyScheduleLoop, BearSSLModpowFull). Grouping secret words (DArr, or a grouped entry in `gen_prog_contract`) is a possible later optimisation.
+
 Statements: the statement-only extract (`Lemma`/`Definition` heads,
 comments stripped) of `CountdownResult.v` and `Cmovznz4Result.v` is
 IDENTICAL to `9c45db7b` (empty `diff`); `countdown_mem_instrs` and
@@ -575,6 +580,14 @@ untested here, and possibly a different `solve_param_vc` story; (c) keep
 removes less of GenContract/EndToEnd). Recommendation: (a) with a
 measurement of `KeyScheduleLoop` (the cheaper of the two) before
 `BearSSLModpowFull`, falling back to (c) per program if one goes over.
+
+#### Step 3 table (2026-11-19, one row per program; VC = `Time`d `solve_param_vc`+`Qed` in one process, both orders, steady-state; files = TIMED `make -j1` user s / peak RSS)
+
+| program | VC old (tac+Qed) | VC new (tac+Qed) | `<x>.vo` | `<x>Result.vo` |
+|---|---|---|---|---|
+| Jumps (2 VCs) | ~0.04+0.04 s each, noise | ~0.04+0.04 s | 7.13 s / 4.71 GB | 12.47 s / 7.16 GB |
+| SetX2, MvSwap | below noise (not separately timed) | — | 7.2 s / 4.69 GB; 7.4 s / 4.71 GB | 12.5 s / 7.16 GB; 12.6 s / 7.16 GB |
+| Precompute | 0.5-1.0 + 0.8-1.8 s | 0.28 + 0.28 s (faster) | 8.06 s / 4.71 GB | 12.38 s / 7.16 GB |
 
 RECIPE for step 3 (from the pilot; green on the first build):
 

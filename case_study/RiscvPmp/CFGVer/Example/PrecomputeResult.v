@@ -46,6 +46,8 @@
 From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Prelude
      RiscvPmp.CFGVer.EndToEnd
+     RiscvPmp.CFGVer.GenSegment
+     RiscvPmp.CFGVer.GenProg
      RiscvPmp.CFGVer.Example.Precompute.
 
 (* Phase 4.2 headline #3: precompute (Botan's GHASH::key_schedule masking
@@ -58,17 +60,18 @@ Lemma precompute_noninterferent_param (init_addr : N) :
     precompute_reg_specs (compile (init_addr + 4 * N.of_nat (length precompute_instrs)) []).
 Proof.
   intros Hbound.
-  apply (ni_of_cells (regs' := precompute_reg_specs) (cs := []));
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) precompute_regs_q) (cs := []));
     [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  (* The `strip` restatement this proof used to open with is GONE: the
-     EndToEnd bridges now conclude over `instrs` itself, not `strip
-     instrs`, because cfg_instrs is a `list AST` (PLAN-contract-ast
-     Phase 3).  And since 2026-09-23 the annotated list does not enter HERE
-     at all: the hint list, the strip equation and the block obligations are
-     sealed inside ValidCFGVerifierContract, which `solve_valid` supplies from
-     this example's own VC.  No statement in this file names an annotation. *)
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
+  (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
+  apply (gen_prog_noninterferent "p" _ precompute_regs_q (asn.formula formula_true) 40 []
+           precompute_instrs 16 (asn.formula formula_true) ι init_addr).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - exact I.
+  - split; constructor.
   - exact (fits_nil Hbound).
   - solve_valid valid_precompute_cfg_contract_param.
 Qed.
