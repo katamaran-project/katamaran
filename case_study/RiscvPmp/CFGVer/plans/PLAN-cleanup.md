@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (steps 1-6 done, all unbuilt downstream). NEXT: the Phase 5 phase check (pre-approved: -vos downstream; -vok changed theories files, users of removed names, 5 sentinels).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 DONE (2026-11-19, phase check green; see "PHASE 5" bullets below). NEXT: Phase 6 (examples and small merges; its LAST step is the one full closure restore, pre-approved, -j1, watchdog).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -279,6 +279,20 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >     Print Assumptions pass) -- reported to Emiel. Tested standalone: PASS on 56 files;
 >     negative control (list + Iris/LaterBinaryWp.v) FAILS at its L1083 `Admitted.`.
 >     branch-workflow SKILL.md (body, not description) updated.
+>   - PHASE CHECK GREEN (on 037523f2 + this HANDOFF). (a) ONE `make -j1` of `-vos`: Results,
+>     GenCompose, the six Rsa*Valid, the 5 sentinels (155 files incl. 42 theories): 2478 s user,
+>     7.59 GB peak, exit 0 (no from-scratch baseline existed; Phase 4's 1124.6 s covered the CFGVer
+>     part only -- take 2478 s as the reference for a theories-wide -vos). (b) `.vok` each alone
+>     under the 12 GB watchdog (never fired), all exit 0: Base 8.0 s, Messages 0.9, Formulas 5.0,
+>     OccursCheck 1.5, Chunks 5.6, Propositions 17.6, Worlds 30.7, Symbolic/Monads 12.3,
+>     Shallow/Monads 11.6, Refinement/Monads 147.0 (3.4 GB), SymbolicExecutor 17.5; Bitvector,
+>     TypeDecl, PartialEvaluation full `.vo` from step 5's build. No removed name had a user outside
+>     theories/ (grep), so no further users. Sentinels (user s Phase 4 -> now, peak GB):
+>     CheckScalarParamLoop2 12.2 -> 12.1 (4.47), Cmovznz4 17.3 -> 16.8 (4.60), MuladdParamLoopI
+>     38.8 -> 38.3 (5.09), RsaCcopy 50.3 -> 50.6 (5.18), RsaSpikeSubResult 18.6 -> 18.1 (6.97).
+>     Comment-only CFGVer files (Spec/SpecIris/Verifier/VerifierRel/Contracts) compiled by (a).
+>     NOT built: theories/Symbolic/Solver.v `.vok` (unchanged source), files outside the -vos
+>     targets' closure (Phase 6's closure restore covers them), the tracked ZZ probes.
 >   - GenContract.v comment fold-in (deferred from Phase 4) DONE, comments only: Spec.v, SpecIris.v,
 >     VerifierRel.v, Verifier.v (light-layering mentions -> GenSegment.v; GenProg.v is HEAVY), Contracts.v
 >     L37/L797, Verifier.v L839-841 (removed `gen_contract_*` names -> `gen_prog_contract`/
