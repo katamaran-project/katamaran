@@ -34,32 +34,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSub
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSubResult
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSub2.
-From iris.base_logic Require Import lib.gen_heap lib.iprop invariants.
-From iris.bi Require interface big_op.
-From iris.algebra Require dfrac big_op.
-From iris.program_logic Require weakestpre adequacy.
-From iris.proofmode Require string_ident tactics.
-From stdpp Require namespaces.
-From Equations Require Import Equations.
-
-Import RiscvPmpProgram.
-
-Import ctx.resolution.
-Import ctx.notations.
-Import bv.notations.
-Import env.notations.
-Import ListNotations.
-
-Import RiscvPmpCFGVerifExecutor.
-Import Assembly.
-Import RiscvPmp.Sig.
-Import iris.proofmode.tactics.
-Import IrisInstanceBinary.
-Import RiscvPmpIrisInstance2.
-Import RiscvPmpSemantics.
-Import RiscvPmpIrisAdeqParams2.
-Import SmallStepNotations.
-Import IrisModelBinary.RiscvPmpIrisBase2.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
 
 (* ---- 1. rsa_spike_sub2 IS A VALID BLOCK --------------------------------- *)
 
