@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-3 done, Phase 4 steps 0-5 done (older generator family deleted, GenContract.v gone, skill bodies rewritten). NEXT: the Phase 4 phase check (step 6), then Phase 5.**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done (Phase 4: older generator family deleted, GenContract.v gone, skill bodies rewritten, phase check green). NEXT: Phase 5 (`theories/`).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -216,12 +216,15 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >   verbatim in `.claude/archive/cleanup-skills-generator-family-2026-11-19.md`.
 >   Remaining removed-name hits in the bodies are explicit "removed in
 >   PLAN-cleanup Phase 4" history notes.
-> - NEXT: Phase 4 step 6, the phase check: `-vos` closure (Results.vos + the
->   six Rsa*Valid, a background run was started before the step-4 commit, log
->   in the session scratchpad, may be lost; rerun if so), `-vok` of the
->   changed files (12 Result files, SetX2, Precompute, MvSwap, the 6
->   Rsa*Valid, Results), the sentinels as `-vok`; timings against §0a; then
->   Phase 5.
+> - Phase 4 step 6 DONE (2026-11-19): `-vos` closure (Results + six
+>   Rsa*Valid, 1124.6 s, 7.46 GB) and `-vok` of 26 files (changed files,
+>   users of removed names, all five sentinels) green; sentinels within noise
+>   of §0a except Cmovznz4 1.16x (the accepted step-3 VC slowdown). Table
+>   under "Step 6 result" at the end of the Phase 4 section.
+> - NEXT: Phase 5 (`theories/`), from its step list below. Its step that
+>   rebuilds the chain also takes the DEFERRED comment-only GenContract.v
+>   mentions listed above (Spec, Contracts, Verifier, VerifierRel, SpecIris).
+>   "Open for Emiel" (descriptions, hooks) stays open; not a worker's job.
 > - Step 3 ZZ probes (untracked, gitignored, for Emiel to delete): Example/ZZVCJumps.v,
 >   ZZVCPre.v, ZZVCMod.v, ZZVCImc.v, ZZVCKs.v, ZZVCFull.v (+ .vo etc.). Helper scripts
 >   (VC timing probe generator, RSS watchdog make) live in the session scratchpad only.
@@ -749,6 +752,39 @@ RECIPE for step 3 (from the pilot; green on the first build):
    watchdog, the statement-only diff of `<x>Result.v` against the
    pre-migration commit, and the VC's `Time`d cost against its old
    contract in ONE process, both orders (warm-up skews the first VC).
+
+Step 6 result (2026-11-19, phase check of steps 1-5, on `4f0b67fe`). Route:
+`-vos` of `Results.vos` + the six `Rsa*Valid.vos` (one `make -j1`, 1124.6 s
+user, 7.46 GB peak, exit 0; the framework files GenSegment, Prelude,
+Validity, EndToEnd, GenCompose, GenProg had been full-checked in step 4),
+then each file's `.vok` alone under the 12 GB watchdog (never fired). All 26
+green, 473.6 s user in total:
+
+- changed files / users of removed names: SetX2 6.9 s, Precompute 8.0,
+  MvSwap 7.2 (4.7 GB each); JumpsResult 12.4 (7.16 GB); CountdownRecResult
+  20.0, PaddedLoopResult 20.3, SwapComposedResult 20.1,
+  CountdownComposedResult 20.1, TwoLoopsComposedResult 23.1,
+  MuladdParamResult 21.2, CheckScalarParamResult 16.0,
+  CheckScalarPtrResult 17.2, RsaSpikeSub2Result 21.2, RsaCcopyGateResult
+  21.0, RsaFmontValid 12.5, RsaMontymulSqValid 17.6, RsaMontymulValid 17.8,
+  RsaTmontValid 12.6, RsaSpikeNestValid 12.1, RsaMuladdValid 17.8, Results
+  11.3 (all 7.46 GB, the Result-file load floor).
+- sentinels:
+
+| Sentinel | user s (§0a) | user s now | peak GB (§0a) | peak GB now |
+|---|---|---|---|---|
+| `CheckScalarParamLoop2` | 19.5 | 12.2 | 4.76 | 4.76 |
+| `Cmovznz4` | 15.0 | 17.3 | 4.82 | 4.90 |
+| `MuladdParamLoopI` | 38.1 | 38.8 | 5.39 | 5.38 |
+| `RsaCcopy` | 51.2 | 50.3 | 5.51 | 5.50 |
+| `RsaSpikeSubResult` | 18.6 | 18.6 | 7.46 | 7.46 |
+
+Cmovznz4 is 1.16x: its VC moved to `gen_prog_contract` in step 3 (the
+accepted 1.64x VC slowdown, Emiel 2026-11-19), so this is expected, not a
+regression of steps 4-5. CheckScalarParamLoop2 as in Phase 3 (§0a included a
+Loop1 `-vos`). Files outside `Results.vo`'s closure other than the six
+`Rsa*Valid` were not `-vos`'d (none uses a removed name); Phase 6's closure
+restore covers them.
 
 ### Phase 5 — `theories/`
 
