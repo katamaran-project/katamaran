@@ -4,7 +4,7 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (steps 1-2 done). NEXT: Phase 5 step 3 (PartialEvaluation.v).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-4 done; Phase 5 IN PROGRESS (steps 1-3 done). NEXT: Phase 5 step 4 (optional merges).**
 > - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
 > - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
 > - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
@@ -250,11 +250,15 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 >     `occurs_check_laws_chunk` comment rewritten. Archive:
 >     `.claude/archive/cleanup-dropk-plumbing-2026-11-19.md` (39 ranges, anchored). Skills:
 >     pred-modalities §7 note; PLAN-dropk.md marked SUPERSEDED. ZZ probes ZZArrvSplit/ZZArrvTagged/
->     CheckScalar/ZZArrvInteract: dropk arm deleted (untracked, not committed). Built:
+>     CheckScalar/ZZArrvInteract: dropk arm deleted (they are TRACKED; committed in step 2's fe1f6c0a). Built:
 >     `make SymbolicExecutor.vo Refinement/Monads.vo` green (636 s user, 4.5 GB; Solver.v incl.).
 >     `grep -rnw "dropk|acc_drop|wdrop" theories case_study` empty.
->   - Step-3 script ready: session scratchpad `s3.py ARCHIVE` (moves the 26 selftests into
->     `Section SelfTests` before `End WithLCtx`; deletes L2043-2047 + L2049-2345 comments).
+>   - Step 3 DONE: PartialEvaluation.v: the 26 `selftest_*` (with their header comments and
+>     `zz*` local notations) moved, in order, into `Section SelfTests` at the end of
+>     `Section WithLCtx` under a "tests, nothing uses them" comment; the commented-out lines in
+>     and after `peval_bvadd_sound` (302) deleted, archived in
+>     `.claude/archive/cleanup-peval-comments-2026-11-19.md`. `make PartialEvaluation.vo` green
+>     (42 s, 0.9 GB); downstream unbuilt.
 >   - Step 4 notes: `Solver.v:4047` comment ("de Bruijn level … S2 below, SolverLin.v") looks
 >     accurate; what the plan calls stale there is unidentified -> left. Step 5: `lxor_app`,
 >     `lxor_ones_r`, `mulx_raw_sound_gen_landswap` unused (grep); `mulx_raw_sound_gen2` also
