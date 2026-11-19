@@ -1636,27 +1636,22 @@ End CanonTerm.
       - depelim t2... apply peval_or_val_sound.
     Qed.
 
+    (* Shared closer of peval_plus_sound / peval_minus_sound: after funelim,
+       split the one RelVal operand left in the goal and close by lia. *)
+    #[local] Ltac int_binop_close :=
+      lsolve; intros ι; cbn;
+      match goal with
+      | |- context[bop.evalRel ?op ?a ?b] =>
+          (destruct a; cbn; (f_equal; lia)) || (destruct b; cbn; (f_equal; lia))
+      end.
+
     Lemma peval_plus_sound (t1 t2 : Term Σ ty.int) :
       peval_plus t1 t2 ≡ term_binop bop.plus t1 t2.
-    Proof. funelim (peval_plus t1 t2); lsolve; intros ι; cbn;
-           match goal with
-           | |- context[bop.evalRel ?op ?a ?b] =>
-               (destruct a; cbn; (f_equal; lia))
-                                 ||
-                                 (destruct b; cbn; (f_equal; lia))
-           end.
-    Qed.
+    Proof. funelim (peval_plus t1 t2); int_binop_close. Qed.
 
     Lemma peval_minus_sound (t1 t2 : Term Σ ty.int) :
       peval_minus t1 t2 ≡ term_binop bop.minus t1 t2.
-    Proof. funelim (peval_minus t1 t2); lsolve; intros ι; cbn;
-             match goal with
-             | |- context[bop.evalRel ?op ?a ?b] =>
-                 (destruct a; cbn; (f_equal; lia))
-                 ||
-                 (destruct b; cbn; (f_equal; lia))
-             end.
-    Qed.
+    Proof. funelim (peval_minus t1 t2); int_binop_close. Qed.
 
     (* Inversion for the mask recognizer.  NOTE the shape of this statement:
        it returns the EQUATION linking t to the recognized shape.  The removed
