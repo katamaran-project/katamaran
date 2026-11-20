@@ -1533,6 +1533,19 @@ Module Type GenericSolverOn
                end;
         cbn in *; subst; try discriminate; try reflexivity; try congruence.
 
+      (* The [plus] case of [simplify_eq_spec], once [Term_eqb_relval_spec] found
+         one operand pair equal and public: the other pair's IH closes it. *)
+      Local Ltac plus_secLeak_case IH :=
+        destruct a as (H1 & H2 & eq12); subst;
+        rewrite IH; rewrite formula_relop_term;
+        apply secLeakT_spec in H1;
+        destruct H1;
+        constructor; cbn; intros ι Hwco; cbn;
+        specialize (fromEntails0 ι Hwco I);
+        cbn in fromEntails0; unfold instpred_formula_secLeak in fromEntails0;
+        (destruct inst, inst, inst; cbn; split; intro H; rv_crush);
+        try contradiction.
+
       (* TODO: I changed eqₚ tl tr to instpred (formula_eq tl tr) mirroring simplify_eqb_spec 
       The simple reason is that with eqₚ it isn't true right now *)
       Lemma simplify_eq_spec [σ] (tl tr : Term w σ) :
@@ -1559,81 +1572,20 @@ Module Type GenericSolverOn
                 split; intro H; rv_crush.
             * by rewrite rep_eq_terms_com.
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl2. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl2. }
               destruct (Term_eqb_relval_spec tl2 tr2); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl1. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl1. }
               destruct (Term_eqb_relval_spec tl1 tr2); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl2. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl2. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
-              {
-                destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl1. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl1. }
               arw. constructor; intros ι _; cbn.
               destruct inst, inst, inst, inst; cbn;
                 split; intro H; rv_crush.
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl2. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl2. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl1. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl1. }
               arw. constructor; intros ι _; cbn.
               destruct inst, inst, inst, inst; cbn;
                 split; intro H; rv_crush.

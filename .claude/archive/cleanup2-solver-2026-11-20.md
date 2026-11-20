@@ -21,3 +21,85 @@
         repeat destruct Classes.eq_dec; cbn in H2; try discriminate; try congruence.
     Qed.
 ```
+
+## D2 — `simplify_eq_spec` plus case, six copies replaced by `plus_secLeak_case`
+
+Original text from the first block to the sixth (blocks in between included):
+
+```coq
+{ destruct a as (H1 & H2 & eq12). subst.
+                rewrite IHtl2. rewrite formula_relop_term.
+                apply secLeakT_spec in H1.
+                destruct H1.
+                constructor; cbn. intros ι Hwco; cbn.
+                specialize (fromEntails0 ι Hwco I).
+                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
+                destruct inst, inst, inst; cbn;
+                  split; intro H; rv_crush.
+                all: try contradiction.
+              }
+              destruct (Term_eqb_relval_spec tl2 tr2); subst.
+              { destruct a as (H1 & H2 & eq12). subst.
+                rewrite IHtl1. rewrite formula_relop_term.
+                apply secLeakT_spec in H1.
+                destruct H1.
+                constructor; cbn. intros ι Hwco; cbn.
+                specialize (fromEntails0 ι Hwco I).
+                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
+                destruct inst, inst, inst; cbn;
+                  split; intro H; rv_crush.
+                all: try contradiction.
+              }
+              destruct (Term_eqb_relval_spec tl1 tr2); subst.
+              { destruct a as (H1 & H2 & eq12). subst.
+                rewrite IHtl2. rewrite formula_relop_term.
+                apply secLeakT_spec in H1.
+                destruct H1.
+                constructor; cbn. intros ι Hwco; cbn.
+                specialize (fromEntails0 ι Hwco I).
+                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
+                destruct inst, inst, inst; cbn;
+                  split; intro H; rv_crush.
+                all: try contradiction.
+              }
+              destruct (Term_eqb_relval_spec tl2 tr1); subst.
+              {
+                destruct a as (H1 & H2 & eq12). subst.
+                rewrite IHtl1. rewrite formula_relop_term.
+                apply secLeakT_spec in H1.
+                destruct H1.
+                constructor; cbn. intros ι Hwco; cbn.
+                specialize (fromEntails0 ι Hwco I).
+                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
+                destruct inst, inst, inst; cbn;
+                  split; intro H; rv_crush.
+                all: try contradiction.
+              }
+              arw. constructor; intros ι _; cbn.
+              destruct inst, inst, inst, inst; cbn;
+                split; intro H; rv_crush.
+            * destruct (Term_eqb_relval_spec tl1 tr1); subst.
+              { destruct a as (H1 & H2 & eq12). subst.
+                rewrite IHtl2. rewrite formula_relop_term.
+                apply secLeakT_spec in H1.
+                destruct H1.
+                constructor; cbn. intros ι Hwco; cbn.
+                specialize (fromEntails0 ι Hwco I).
+                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
+                destruct inst, inst, inst; cbn;
+                  split; intro H; rv_crush.
+                all: try contradiction.
+              }
+              destruct (Term_eqb_relval_spec tl2 tr1); subst.
+              { destruct a as (H1 & H2 & eq12). subst.
+                rewrite IHtl1. rewrite formula_relop_term.
+                apply secLeakT_spec in H1.
+                destruct H1.
+                constructor; cbn. intros ι Hwco; cbn.
+                specialize (fromEntails0 ι Hwco I).
+                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
+                destruct inst, inst, inst; cbn;
+                  split; intro H; rv_crush.
+                all: try contradiction.
+              }
+```
