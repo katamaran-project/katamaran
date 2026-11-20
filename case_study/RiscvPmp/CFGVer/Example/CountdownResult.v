@@ -64,16 +64,15 @@ Lemma countdown_noninterferent_param (init_addr : N) :
 Proof.
   intros Hbound.
   set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
-  apply (ni_of_cells (regs' := map (concretize_reg_q ι) countdown_regs_q) (cs := []));
-    [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  (* Since PLAN-cleanup Phase 4: the whole-program bridge
+  (* The whole-program bridge, via gen_prog_ni:
      GenProg.gen_prog_noninterferent (the contract is a gen_prog_contract).
      Its program is the INLINE literal of countdown_cfg_contract_param,
      reflexivity-equal to countdown_instrs above.  The annotated list does
      not enter here: solve_valid supplies ValidCFGVerifierContract from this
      example's own VC. *)
-  apply (gen_prog_noninterferent "p" _ countdown_regs_q (asn.formula formula_true) 8 []
-           countdown_instrs 5 (asn.formula formula_true) ι init_addr).
+  apply (gen_prog_ni "p" _ countdown_regs_q (asn.formula formula_true) 8 []
+           countdown_instrs 5 (asn.formula formula_true) ι init_addr);
+    [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity | idtac ..].
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.
@@ -112,26 +111,24 @@ Lemma countdown_mem_noninterferent_param (init_addr : N) :
 Proof.
   intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
   set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
-  apply (ni_of_cells (regs' := map (concretize_reg_q ι) countdown_mem_regs_q)
-                     (cs := concretize_data ι (init_addr + 16) countdown_mem_data_q)).
+  apply (gen_prog_ni "p" _ countdown_mem_regs_q (asn.formula formula_true) 16
+           countdown_mem_data_q countdown_mem_instrs 10 (asn.formula formula_true) ι init_addr).
   - apply compile_clear; lia.
   - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
   - reflexivity.
   - apply perm_of_eq. cbn. simpl. solve_cells_eq.
-  - (* the counter word is one contiguous DCell at init_addr + 16 *)
-    apply (gen_prog_noninterferent "p" _ countdown_mem_regs_q (asn.formula formula_true) 16
-             countdown_mem_data_q countdown_mem_instrs 10 (asn.formula formula_true) ι init_addr).
-    + reflexivity.
-    + repeat constructor.
-    + apply Prelude.nodup_fixed. reflexivity.
-    + intros Σ' H'. iPureIntro. split; exact I.
-    + cbn. repeat split; try reflexivity. unfold maxAddr, minAddr. lia.
-    + apply Adequacy.contig_data_layout.
-      * cbn. lia.
-      * intros i s Hi.
-        exact (concretize_data_addrs ι countdown_mem_data_q I (init_addr + 16) i s Hi).
+  (* the counter word is one contiguous DCell at init_addr + 16 *)
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - cbn. repeat split; try reflexivity. unfold maxAddr, minAddr. lia.
+  - apply Adequacy.contig_data_layout.
     + cbn. lia.
-    + solve_valid valid_countdown_mem_cfg_contract_param.
+    + intros i s Hi.
+      exact (concretize_data_addrs ι countdown_mem_data_q I (init_addr + 16) i s Hi).
+  - cbn. lia.
+  - solve_valid valid_countdown_mem_cfg_contract_param.
 Qed.
 
 (* SANITY CHECK (PLAN-spec-layer D20): the universal theorem at the

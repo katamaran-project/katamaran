@@ -177,6 +177,34 @@ Proof.
     iSplit; [iPureIntro; cbn; repeat split; reflexivity|done].
 Qed.
 
+(* ---- gen_prog_ni: the bridge composed with ni_of_cells (PLAN-cleanup-2 C5)
+   Concludes the kernel statement noninterferent_strong directly.  After
+   `apply (gen_prog_ni pb _ regs facts doff data instrs fuel post ι init_addr)`
+   the goals come in this order: clear_of_code, in_range, the two ≡ₚ
+   (registers, cells), then gen_prog_noninterferent's eight premises. *)
+Lemma gen_prog_ni {R : LCtx} (pb : string) (pIn : (pb∷ty_xlenbits ∈ R)%katamaran)
+    regs facts doff data instrs fuel post (ι : Valuation R) (init_addr : N)
+    (rs : list reg_spec) (m : mem_layout)
+    (Hclear : clear_of_code init_addr instrs m)
+    (Hrange : in_range init_addr instrs m)
+    (Hregs : rs ≡ₚ map (concretize_reg_q ι) regs)
+    (Hcells : cells m ≡ₚ concretize_data ι (init_addr + doff) data)
+    (Hp : env.lookup ι pIn = SyncVal (bv.of_N init_addr))
+    (Hsync : Forall (reg_q_sync ι) regs)
+    (HND : NoDup (map reg_spec_idx (map (concretize_reg_q ι) regs)))
+    (Hfacts : forall `{sailGS2 Σ}, ⊢ asn.interpret facts ι.["a"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)])
+    (Hok : data_ok ι (init_addr + doff) data)
+    (HLayout : data_layout_ok init_addr (length instrs) (concretize_data ι (init_addr + doff) data))
+    (Hlen : (init_addr + 4 * N.of_nat (length instrs) < lenAddr)%N)
+    (valid : ValidCFGVerifierContract (gen_prog_contract pb pIn regs facts doff data instrs fuel post)) :
+  noninterferent_strong init_addr instrs (init_addr + 4 * N.of_nat (length instrs))%N rs m.
+Proof.
+  apply (ni_of_cells init_addr instrs _ rs (map (concretize_reg_q ι) regs) m
+           (concretize_data ι (init_addr + doff) data) Hclear Hrange Hregs Hcells).
+  exact (gen_prog_noninterferent pb pIn regs facts doff data instrs fuel post ι init_addr
+           Hp Hsync HND Hfacts Hok HLayout Hlen valid).
+Qed.
+
 (* ---- data_layout_ok from INTERVALS -------------------------------------- *)
 (* A concretized layout is a list of contiguous RUNS of statement words (one
    per DCell/DArr/DBytes stretch between pointers).  data_layout_runs turns
@@ -264,3 +292,58 @@ Proof.
     pose proof (data_run_in o2 m2 p2 b Hm2 Hb) as Ib.
     unfold data_cell_sep. change (ty.Val ty_word) with (bv word) in *. lia.
 Qed.
+
+(* ---- consing one cell onto a layout (PLAN-cleanup-2 C4) -------------------
+   One copy of the helpers RsaSpikeSubResult.v (data_layout_cell_cons) and
+   RsaCcopyGateResult.v (data_layout_cons + cell_sep_runs) each carried. *)
+Lemma data_layout_cons (start : N) (ncode : nat) (c : mem_cell) cs :
+  (bv.bin (cell_addr c) + 4 <= lenAddr)%N ->
+  (bv.bin (cell_addr c) + 4 <= start \/ start + 4 * N.of_nat ncode <= bv.bin (cell_addr c))%N ->
+  Forall (data_cell_sep c) cs ->
+  data_layout_ok start ncode cs -> data_layout_ok start ncode (c :: cs).
+Proof. intros H1 H2 H3 [Hf Hp]. split; [constructor; [split; assumption | exact Hf] | constructor; assumption]. Qed.
+
+(* a cell clear of every run is clear of every cell of the runs *)
+Lemma cell_sep_runs (a : N) s (rs : list (N * nat * bool)) :
+  (a + 4 <= lenAddr)%N ->
+  Forall (fun '(off, m, _) => (off + 4 * N.of_nat m <= lenAddr)%N /\
+            (a + 4 <= off \/ off + 4 * N.of_nat m <= a)%N) rs ->
+  Forall (data_cell_sep (a, s)) (data_runs rs).
+Proof.
+  intros Ha Hr.
+  pose proof lenAddr_small_word as HL. change word with xlenbits in HL. change xlenbits with 32%nat in HL.
+  assert (Hb : bv.bin (cell_addr (a, s)) = a).
+  { unfold cell_addr. cbn [fst]. apply bv.bin_of_N_small. change word with 32%nat. lia. }
+  apply List.Forall_forall. intros b Hin.
+  unfold data_runs in Hin. apply in_concat in Hin as [l [Hl Hin]].
+  apply in_map_iff in Hl as [[[o2 m2] p2] [<- Hin2]].
+  rewrite List.Forall_forall in Hr. destruct (Hr _ Hin2) as [Hm2 Hsep].
+  pose proof (data_run_in o2 m2 p2 b Hm2 Hin) as Ib.
+  unfold data_cell_sep. rewrite Hb. try change (ty.Val ty_word) with (bv word) in *. lia.
+Qed.
+
+(* a cell at a, then runs: the two lemmas above together *)
+Lemma data_layout_cell_cons (start : N) (ncode : nat) (a : N) s (rs : list (N * nat * bool)) :
+  (a + 4 <= lenAddr)%N ->
+  (a + 4 <= start \/ start + 4 * N.of_nat ncode <= a)%N ->
+  Forall (fun '(off, m, _) => (off + 4 * N.of_nat m <= lenAddr)%N /\
+            (a + 4 <= off \/ off + 4 * N.of_nat m <= a)%N) rs ->
+  data_layout_ok start ncode (data_runs rs) ->
+  data_layout_ok start ncode ((a, s) :: data_runs rs).
+Proof.
+  intros Ha Hc Hr Hl.
+  pose proof lenAddr_small_word as HL. change word with xlenbits in HL. change xlenbits with 32%nat in HL.
+  assert (Hb : bv.bin (cell_addr (a, s)) = a).
+  { unfold cell_addr. cbn [fst]. apply bv.bin_of_N_small. change word with 32%nat. lia. }
+  apply data_layout_cons;
+    [rewrite Hb; exact Ha | rewrite Hb; exact Hc | exact (cell_sep_runs a s rs Ha Hr) | exact Hl].
+Qed.
+
+(* ---- blocks_disjoint for a statement's literal block list (C4) ------------
+   Unfold the caller's block-list definition first; the premises in context
+   must give the pairwise separation as linear N facts. *)
+Ltac solve_blocks_disjoint :=
+  unfold blocks_disjoint, blk_end; cbn [blk_addr blk_words];
+  repeat (first [apply FOP_cons | apply FOP_nil | apply List.Forall_cons | apply List.Forall_nil]);
+  cbn [blk_addr blk_words length]; rewrite ?repeat_length;
+  cbn [N.of_nat Pos.of_succ_nat Pos.succ]; lia.
