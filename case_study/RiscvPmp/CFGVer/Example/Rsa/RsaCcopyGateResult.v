@@ -91,9 +91,7 @@ Lemma cc_disjoint (x y : N) (ml : nat) (h : bv xlenbits)
     (H : (x + 4 + 4 * N.of_nat ml <= y \/ y + 4 + 4 * N.of_nat ml <= x)%N) :
   blocks_disjoint (cc_blocks x y ml h).
 Proof.
-  unfold blocks_disjoint, cc_blocks, blk_end. cbn [blk_addr blk_words].
-  constructor; [constructor; [|constructor] | constructor; constructor].
-  cbn [blk_addr blk_words length]. rewrite !repeat_length. lia.
+  unfold cc_blocks. solve_blocks_disjoint.
 Qed.
 
 Definition cc_mem (x y : N) (ml : nat) (h : bv xlenbits)
@@ -140,32 +138,8 @@ Proof.
   change (bv.bin (@bv.of_N 32 536870912)) with 536870912%N. lia.
 Qed.
 
-(* one cell in front of a well-laid-out list *)
-Lemma data_layout_cons (start : N) (ncode : nat) (c : mem_cell) cs :
-  (bv.bin (cell_addr c) + 4 <= lenAddr)%N ->
-  (bv.bin (cell_addr c) + 4 <= start \/ start + 4 * N.of_nat ncode <= bv.bin (cell_addr c))%N ->
-  Forall (data_cell_sep c) cs ->
-  data_layout_ok start ncode cs -> data_layout_ok start ncode (c :: cs).
-Proof. intros H1 H2 H3 [Hf Hp]. split; [constructor; [split; assumption | exact Hf] | constructor; assumption]. Qed.
-
-(* a cell clear of every run is clear of every cell of the runs *)
-Lemma cell_sep_runs (a : N) s (rs : list (N * nat * bool)) :
-  (a + 4 <= lenAddr)%N ->
-  Forall (fun '(off, m, _) => (off + 4 * N.of_nat m <= lenAddr)%N /\
-            (a + 4 <= off \/ off + 4 * N.of_nat m <= a)%N) rs ->
-  Forall (data_cell_sep (a, s)) (data_runs rs).
-Proof.
-  intros Ha Hr.
-  pose proof lenAddr_small_word as HL. change word with xlenbits in HL. change xlenbits with 32%nat in HL.
-  assert (Hb : bv.bin (cell_addr (a, s)) = a).
-  { unfold cell_addr. cbn [fst]. apply bv.bin_of_N_small. change word with 32%nat. lia. }
-  apply List.Forall_forall. intros b Hin.
-  unfold data_runs in Hin. apply in_concat in Hin as [l [Hl Hin]].
-  apply in_map_iff in Hl as [[[o2 m2] p2] [<- Hin2]].
-  rewrite List.Forall_forall in Hr. destruct (Hr _ Hin2) as [Hm2 Hsep].
-  pose proof (data_run_in o2 m2 p2 b Hm2 Hin) as Ib.
-  unfold data_cell_sep. rewrite Hb. lia.
-Qed.
+(* one cell in front of a well-laid-out list: data_layout_cons and
+   cell_sep_runs, in GenProg.v (PLAN-cleanup-2 C4) *)
 
 (* ---- 6. THE END THEOREM, FOR EVERY HEADER h AND LIMB COUNT ml --------------
    x and y at ANY addresses whose words are clear of each other and of the

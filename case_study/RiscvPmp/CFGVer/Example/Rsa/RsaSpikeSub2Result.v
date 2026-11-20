@@ -83,9 +83,7 @@ Lemma sub2_call_disjoint (xa xb sp : N) (h : bv xlenbits)
     (Hsp : (16 <= sp)%N) :
   blocks_disjoint (sub2_call_blocks xa xb sp h).
 Proof.
-  unfold blocks_disjoint, sub2_call_blocks, blk_end. cbn [blk_addr blk_words].
-  repeat (first [apply FOP_cons | apply FOP_nil | apply List.Forall_cons | apply List.Forall_nil]).
-  all: cbn [blk_addr blk_words length]; rewrite ?repeat_length; lia.
+  unfold sub2_call_blocks. solve_blocks_disjoint.
 Qed.
 
 Definition sub2_call_mem (xa xb sp : N) (h : bv xlenbits)

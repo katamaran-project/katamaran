@@ -110,9 +110,7 @@ Lemma sub_call_disjoint (xa xb : N) (h : bv xlenbits)
     (H : (xa + 4 + 4 * N.of_nat (limbs h) <= xb + 4 \/ xb + 4 + 4 * N.of_nat (limbs h) <= xa)%N) :
   blocks_disjoint (sub_call_blocks xa xb h).
 Proof.
-  unfold blocks_disjoint, sub_call_blocks, blk_end. cbn [blk_addr blk_words].
-  constructor; [constructor; [|constructor] | constructor; constructor].
-  cbn [blk_addr blk_words length]. rewrite !repeat_length. lia.
+  unfold sub_call_blocks. solve_blocks_disjoint.
 Qed.
 
 Definition sub_call_mem (xa xb : N) (h : bv xlenbits)
@@ -156,30 +154,9 @@ Proof.
   apply Z.mod_small. split; [apply Z.div_pos; lia|]. apply Z.div_lt_upper_bound; cbn; lia.
 Qed.
 
-(* data_layout_runs with one cell in front: an i31 integer's HEADER word
-   before its limb run (the statement's a-block) *)
-Lemma data_layout_cell_cons (start : N) (ncode : nat) (a : N) s (rs : list (N * nat * bool)) :
-  (a + 4 <= lenAddr)%N ->
-  (a + 4 <= start \/ start + 4 * N.of_nat ncode <= a)%N ->
-  Forall (fun '(off, m, _) => (off + 4 * N.of_nat m <= lenAddr)%N /\
-            (a + 4 <= off \/ off + 4 * N.of_nat m <= a)%N) rs ->
-  data_layout_ok start ncode (data_runs rs) ->
-  data_layout_ok start ncode ((a, s) :: data_runs rs).
-Proof.
-  intros Ha Hc Hr [Hf Hp].
-  pose proof lenAddr_small_word as HL. change word with xlenbits in HL. change xlenbits with 32%nat in HL.
-  assert (Hb : bv.bin (cell_addr (a, s)) = a).
-  { unfold cell_addr. cbn [fst]. apply bv.bin_of_N_small. change word with 32%nat. lia. }
-  split.
-  - constructor; [rewrite Hb; lia | exact Hf].
-  - constructor; [|exact Hp].
-    apply List.Forall_forall. intros b Hin.
-    unfold data_runs in Hin. apply in_concat in Hin as [l [Hl Hin]].
-    apply in_map_iff in Hl as [[[o2 m2] p2] [<- Hin2]].
-    rewrite List.Forall_forall in Hr. destruct (Hr _ Hin2) as [Hm2 Hsep].
-    pose proof (data_run_in o2 m2 p2 b Hm2 Hin) as Ib.
-    unfold data_cell_sep. rewrite Hb. lia.
-Qed.
+(* data_layout_runs with one cell in front (an i31 integer's HEADER word
+   before its limb run, the statement's a-block): data_layout_cell_cons, in
+   GenProg.v (PLAN-cleanup-2 C4) *)
 
 (* ---- 6. THE END THEOREM, FOR EVERY HEADER h -------------------------------
    a and b at ANY addresses xa, xb whose words are clear of each other and of

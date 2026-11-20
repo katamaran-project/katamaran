@@ -61,9 +61,7 @@ Lemma check_scalar_ptr_disjoint (ia ka : N) (l : bv xlenbits)
     (H : (ka + 4 * N.of_nat (klen_words l) <= ia \/ ia + 176 <= ka)%N) :
   blocks_disjoint (check_scalar_ptr_blocks ia ka l).
 Proof.
-  unfold blocks_disjoint, check_scalar_ptr_blocks, blk_end. cbn [blk_addr blk_words].
-  constructor; [constructor; [|constructor] | constructor; constructor].
-  cbn [blk_addr blk_words]. rewrite !repeat_length. cbn [N.of_nat Pos.of_succ_nat Pos.succ]. lia.
+  unfold check_scalar_ptr_blocks. solve_blocks_disjoint.
 Qed.
 
 Definition check_scalar_ptr_mem (ia ka : N) (l : bv xlenbits)
