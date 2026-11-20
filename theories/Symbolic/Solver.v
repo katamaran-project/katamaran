@@ -1535,28 +1535,28 @@ Module Type GenericSolverOn
 
       (* The [plus] case of [simplify_eq_spec], once [Term_eqb_relval_spec] found
          one operand pair equal and public: the other pair's IH closes it. *)
-      Local Ltac plus_secLeak_case IH :=
+      Local Ltac plus_secLeak_case IH a fE :=
         destruct a as (H1 & H2 & eq12); subst;
         rewrite IH; rewrite formula_relop_term;
         apply secLeakT_spec in H1;
         destruct H1;
         constructor; cbn; intros ι Hwco; cbn;
-        specialize (fromEntails0 ι Hwco I);
-        cbn in fromEntails0; unfold instpred_formula_secLeak in fromEntails0;
+        specialize (fE ι Hwco I);
+        cbn in fE; unfold instpred_formula_secLeak in fE;
         (destruct inst, inst, inst; cbn; split; intro H; rv_crush);
         try contradiction.
 
       (* The [and]/[or] cases of [simplify_eq_spec], once both operand pairs are
          equal and public: leaves the pointwise [↔] with both secLeak facts. *)
-      Local Ltac andor_secLeak_case :=
+      Local Ltac andor_secLeak_case a a0 fE0 fE1 :=
         destruct a as (Hl1 & Hr1 & eql1r1);
         destruct a0 as (Hl2 & Hr2 & eql2r2);
         subst;
         apply secLeakT_spec in Hl1; apply secLeakT_spec in Hl2;
         destruct Hl1, Hl2;
         constructor; cbn; intros ι Hwco; cbn;
-        specialize (fromEntails0 ι Hwco I); specialize (fromEntails1 ι Hwco I);
-        cbn in *; unfold instpred_formula_secLeak in fromEntails0, fromEntails1.
+        specialize (fE0 ι Hwco I); specialize (fE1 ι Hwco I);
+        cbn in *; unfold instpred_formula_secLeak in fE0, fE1.
 
       (* TODO: I changed eqₚ tl tr to instpred (formula_eq tl tr) mirroring simplify_eqb_spec 
       The simple reason is that with eqₚ it isn't true right now *)
@@ -1584,20 +1584,20 @@ Module Type GenericSolverOn
                 split; intro H; rv_crush.
             * by rewrite rep_eq_terms_com.
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
-              { plus_secLeak_case IHtl2. }
+              { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr2); subst.
-              { plus_secLeak_case IHtl1. }
+              { plus_secLeak_case IHtl1 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl1 tr2); subst.
-              { plus_secLeak_case IHtl2. }
+              { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
-              { plus_secLeak_case IHtl1. }
+              { plus_secLeak_case IHtl1 a fromEntails0. }
               arw. constructor; intros ι _; cbn.
               destruct inst, inst, inst, inst; cbn;
                 split; intro H; rv_crush.
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
-              { plus_secLeak_case IHtl2. }
+              { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
-              { plus_secLeak_case IHtl1. }
+              { plus_secLeak_case IHtl1 a fromEntails0. }
               arw. constructor; intros ι _; cbn.
               destruct inst, inst, inst, inst; cbn;
                 split; intro H; rv_crush.
@@ -1622,7 +1622,7 @@ Module Type GenericSolverOn
               by rewrite rep_eq_val_true.
             * destruct (Term_eqb_relval_spec tl1 tr1); cbn; subst; arw.
               destruct (Term_eqb_relval_spec tl2 tr2); subst; arw.
-              andor_secLeak_case.
+              andor_secLeak_case a a0 fromEntails0 fromEntails1.
               split; intros _.
               -- repeat destruct inst; cbn; rv_crush.
               -- easy.
@@ -1633,7 +1633,7 @@ Module Type GenericSolverOn
               by rewrite rep_eq_val_true.
             * destruct (Term_eqb_relval_spec tl1 tr1); cbn; subst; arw.
               destruct (Term_eqb_relval_spec tl2 tr2); subst; arw.
-              andor_secLeak_case.
+              andor_secLeak_case a a0 fromEntails0 fromEntails1.
               split; intros H.
               -- repeat destruct inst; cbn; rv_crush.
               -- easy.

@@ -2144,7 +2144,7 @@ Module Type RefinementMonadsOn
                 (fun u h1 => ctx_and cag /\ cΦ u h1) with "[] [Hag HΦ] Hh");
       [ apply CHeapSpec.consume_chunk_and_l
       | iApply HeapSpec.refine_consume_chunk_angelic; rsolve
-      | iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1"; destruct u;
+      | iIntros (w1 θ1) "!>"; iIntros ([]) "%su _ %h1 %sh1 Hh1";
         iPoseProof (refine_four with "HΦ") as "HΦ";
         iApply (@refine_rescan _ _ _ _ (cΦ tt) with "[Hag] HΦ Hh1");
         now iApply agrel_persist ].
@@ -2153,8 +2153,8 @@ Module Type RefinementMonadsOn
     #[local] Ltac consume_or_arm a IH ι ζ cΦ :=
       iApply (refine_pins_first a ι ζ _ _ _ _ (fun h => CHeapSpec.consume a ι cΦ h)
                 with "Hι Hag [HΦ] Hh");
-      iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1";
-      destruct r as [evs1 ag1]; cbn [RSat RAgOut snd];
+      iIntros (w1 θ1) "!>"; iIntros (cag1 [evs1 ag1]) "Hag1 %h1 %sh1 Hh1";
+      cbn [RSat RAgOut snd];
       iPoseProof (refine_four with "HΦ") as "HΦ'";
       iApply (IH with "[] Hag1 HΦ' Hh1"); rsolve.
 
