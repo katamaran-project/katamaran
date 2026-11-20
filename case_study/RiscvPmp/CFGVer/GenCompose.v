@@ -157,21 +157,18 @@ Section SegCompose.
            (table_of_list (cfg_placement c) 0 annot) ι
       /\ (forall words, ⊢ blocksSound words M).
   Proof.
-    apply ValidCFGVerifierContract_elim in Hc as (annot & Hv & Hstrip & Hval).
+    destruct (contract_unseal c Hc ι pbase Hplace Hfit) as (annot & Hv & E1 & Hval & Hif).
     exists annot, (instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P)).
-    split; [destruct c; exact Hv|].
+    split; [exact Hv|].
     split; [|split].
     - rewrite map_fmap_union.
-      assert (E1 : ai_instr <$> instrs_of_list pbase annot = instrs_of_list pbase (cfg_instrs c)).
-      { rewrite <- Hstrip. unfold strip. now rewrite fmap_instrs_of_list. }
       rewrite E1. rewrite <- map_fmap_compose.
       assert (E2 : (ai_instr ∘ AST_AnnotInstr) <$> P = P)
         by (apply map_eq; intros k; rewrite lookup_fmap; destruct (P !! k); reflexivity).
       rewrite E2. now apply map_subseteq_union.
     - apply (itable_faith_weaken (m := instrs_of_list pbase annot)).
       + apply map_union_subseteq_l.
-      + apply itable_faith_of_list; [exact Hplace|].
-        rewrite <- (strip_length annot). rewrite Hstrip. exact Hfit.
+      + exact Hif.
     - intros words. apply blocksSound_of_map.
       intros v ai Hlk. apply lookup_union_Some_raw in Hlk as [Hl|[_ Hr]].
       + apply instrs_of_list_elem_of in Hl.

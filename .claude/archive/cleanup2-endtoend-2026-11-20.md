@@ -41,3 +41,34 @@ Statement identical to `cfg_instrs_verified_with_mem`; its one user
     iApply cfg_instrs_verified_with_mem; eauto.
   Qed.
 ```
+
+## F7: unsealing preambles replaced by `Validity.contract_unseal`
+
+Removed lines, in order: `EndToEnd.cfg_instrs_verified_with_mem` (lines 1-17;
+`subst instrs.` kept), then `GenCompose.contract_setup` (lines 18-23).
+
+```coq
+    apply ValidCFGVerifierContract_elim in valid_contract.
+    destruct valid_contract as (instrs' & valid_contract & Hstrip & Hval).
+    rewrite <- Hstrip in Hleninstrs. rewrite strip_length in Hleninstrs.
+    assert (Hbridge : instrs_of_list (bv.of_N init_addr) (cfg_instrs contract)
+                    = ai_instr <$> instrs_of_list (bv.of_N init_addr) instrs')
+      by (rewrite <- Hstrip; unfold strip; now rewrite fmap_instrs_of_list).
+    rewrite Hbridge. clear Hbridge Hstrip.
+    destruct contract.
+    cbn in valid_contract, contractPlacement,
+      HexitFaith, ImplPre.
+    unfold cfg_vc, Valid_CFG_VC, CFG_VC_triple in valid_contract.
+    assert (Hif : itable_rel (w := wlctx R)
+                    (instrs_of_list (bv.of_N init_addr) instrs')
+                    (table_of_list cfg_placement 0 instrs') ι).
+    { apply itable_faith_of_list; [exact contractPlacement|].
+      apply table_bound_of_lenAddr, Hleninstrs. }
+              valid_contract _ Hif HexitFaith
+    apply ValidCFGVerifierContract_elim in Hc as (annot & Hv & Hstrip & Hval).
+    split; [destruct c; exact Hv|].
+      assert (E1 : ai_instr <$> instrs_of_list pbase annot = instrs_of_list pbase (cfg_instrs c)).
+      { rewrite <- Hstrip. unfold strip. now rewrite fmap_instrs_of_list. }
+      + apply itable_faith_of_list; [exact Hplace|].
+        rewrite <- (strip_length annot). rewrite Hstrip. exact Hfit.
+```

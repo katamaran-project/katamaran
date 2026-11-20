@@ -139,14 +139,13 @@ Import IrisModel.RiscvPmpIrisBase.
        instrs'`; the executor-level lemmas want the projection of the map over
        instrs' (fmap_instrs_of_list; `unfold strip` because strip is not
        syntactically `map`). *)
-    apply ValidCFGVerifierContract_elim in valid_contract.
-    destruct valid_contract as (instrs' & valid_contract & Hstrip & Hval).
     subst instrs.
-    rewrite <- Hstrip in Hleninstrs. rewrite strip_length in Hleninstrs.
-    assert (Hbridge : instrs_of_list (bv.of_N init_addr) (cfg_instrs contract)
-                    = ai_instr <$> instrs_of_list (bv.of_N init_addr) instrs')
-      by (rewrite <- Hstrip; unfold strip; now rewrite fmap_instrs_of_list).
-    rewrite Hbridge. clear Hbridge Hstrip.
+    (* The shared unsealing (Validity.contract_unseal, PLAN-cleanup-2 F7):
+       VC, projection bridge, block validity, table faithfulness. *)
+    destruct (contract_unseal contract valid_contract ι (bv.of_N init_addr)
+                contractPlacement (table_bound_of_lenAddr _ _ Hleninstrs))
+      as (instrs' & valid_contract' & Hbridge & Hval & Hif).
+    rewrite <- Hbridge. clear Hbridge.
     assert (Hbs : forall wds : bv xlenbits -> bv word,
                    ⊢ blocksSound wds (instrs_of_list (bv.of_N init_addr) instrs'))
       by (intros wds; apply blocksSound_of_annotsValid, Hval).
@@ -158,19 +157,13 @@ Import IrisModel.RiscvPmpIrisBase.
     rewrite γ1curpriv γ1pc γ2curpriv γ2pc.
     rewrite !regPstsTo_sync_is_nonsync.
     unfold exitCond_WP2_loop.
-    destruct contract.
-    cbn in valid_contract, contractPlacement,
-      HexitFaith, ImplPre.
-    unfold cfg_vc, Valid_CFG_VC, CFG_VC_triple in valid_contract.
-    assert (Hif : itable_rel (w := wlctx R)
-                    (instrs_of_list (bv.of_N init_addr) instrs')
-                    (table_of_list cfg_placement 0 instrs') ι).
-    { apply itable_faith_of_list; [exact contractPlacement|].
-      apply table_bound_of_lenAddr, Hleninstrs. }
+    (* No `destruct contract` any more: valid_contract' is already in the
+       form sound_scfg_verification_condition_myWP2 takes (as in
+       GenCompose.contract_run). *)
     (* Hbs discharges the block premise vacuously, so this end-to-end theorem
        is exactly as strong as before the hook existed. *)
     iApply (sound_scfg_verification_condition_myWP2
-              valid_contract _ Hif HexitFaith
+              valid_contract' _ Hif HexitFaith
               Hbs
               $! (SyncVal (bv.of_N init_addr))
               with "[Hpc Hnpc Hstatus Htvec Hcause Hepc Hpriv Hregs Hinstrs Hmem]").
