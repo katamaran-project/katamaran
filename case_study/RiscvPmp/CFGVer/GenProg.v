@@ -199,10 +199,9 @@ Lemma gen_prog_ni {R : LCtx} (pb : string) (pIn : (pb∷ty_xlenbits ∈ R)%katam
     (valid : ValidCFGVerifierContract (gen_prog_contract pb pIn regs facts doff data instrs fuel post)) :
   noninterferent_strong init_addr instrs (init_addr + 4 * N.of_nat (length instrs))%N rs m.
 Proof.
-  apply (ni_of_cells init_addr instrs _ rs (map (concretize_reg_q ι) regs) m
-           (concretize_data ι (init_addr + doff) data) Hclear Hrange Hregs Hcells).
-  exact (gen_prog_noninterferent pb pIn regs facts doff data instrs fuel post ι init_addr
-           Hp Hsync HND Hfacts Hok HLayout Hlen valid).
+  apply (ni_of_cells Hclear Hrange Hregs Hcells).
+  apply (gen_prog_noninterferent pb pIn regs facts doff data instrs fuel post ι init_addr);
+    assumption.
 Qed.
 
 (* ---- data_layout_ok from INTERVALS -------------------------------------- *)
