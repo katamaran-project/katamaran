@@ -1563,28 +1563,23 @@ End CanonTerm.
       all: apply f_equal2; rewrite orb_comm; auto.
     Qed.
 
+    (* Shared proof of peval_and_sound / peval_or_sound: every arm of
+       depelim t1 but the second reduces to the _val lemma; the second
+       commutes first (the and proof needed a cbn there, the or proof not). *)
+    #[local] Ltac bool_binop_sound t1 t2 comm val_sound :=
+      depelim t1;
+      [ depelim t2; lsolve; apply val_sound
+      | first [ cbn; rewrite comm; apply val_sound
+              | rewrite comm; apply val_sound ]
+      | depelim t2; lsolve; apply val_sound .. ].
+
     Lemma peval_and_sound (t1 t2 : Term Σ ty.bool) :
       peval_and t1 t2 ≡ term_binop bop.and t1 t2.
-    Proof with lsolve.
-      depelim t1.
-      - depelim t2... apply peval_and_val_sound.
-      - cbn. rewrite term_and_comm. apply peval_and_val_sound.
-      - depelim t2... apply peval_and_val_sound.
-      - depelim t2... apply peval_and_val_sound.
-      - depelim t2... apply peval_and_val_sound.
-    Qed.
+    Proof. bool_binop_sound t1 t2 term_and_comm peval_and_val_sound. Qed.
 
     Lemma peval_or_sound (t1 t2 : Term Σ ty.bool) :
       peval_or t1 t2 ≡ term_binop bop.or t1 t2.
-    Proof with lsolve.
-      depelim t1.
-      - depelim t2...
-        apply peval_or_val_sound.
-      - rewrite term_or_comm. apply peval_or_val_sound.
-      - depelim t2... apply peval_or_val_sound.
-      - depelim t2... apply peval_or_val_sound.
-      - depelim t2... apply peval_or_val_sound.
-    Qed.
+    Proof. bool_binop_sound t1 t2 term_or_comm peval_or_val_sound. Qed.
 
     (* Shared closer of peval_plus_sound / peval_minus_sound: after funelim,
        split the one RelVal operand left in the goal and close by lia. *)
