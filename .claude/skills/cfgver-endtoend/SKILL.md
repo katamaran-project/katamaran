@@ -1,16 +1,15 @@
 ---
 name: cfgver-endtoend
 description: >
-  Katamaran CFGVer end-to-end wiring (register path) — using cfg_instrs_endToEnd to
-  connect a verified contract to the concrete leakage-equivalence theorem for a
-  register-only program: its premises (pc/privilege register reads, mem_has_instrs,
-  length bound), the eapply call pattern with its implicit-argument traps, and the
-  ImplPre proof obligation with its gen_contract patterns (including empty specs).
-  Programs built with gen_contract_param / gen_contract_rel* normally use the
-  matching gen_contract_noninterferent_param / _rel* bridge instead
-  (cfgver-gen-contract); reach for this when wiring a hand-written contract or debugging
-  the ImplPre goal. For programs that read/write DATA MEMORY see cfgver-memory
-  (the _with_mem / _with_memory variants).
+  Katamaran CFGVer end-to-end wiring (register path) — which end-to-end lemma
+  to use, and using cfg_instrs_endToEnd to connect a contract that is NOT a
+  gen_prog_contract (hand-written, or GenCompose's) to the concrete
+  leakage-equivalence theorem for a register-only program: its premises
+  (pc/privilege register reads, mem_has_instrs, length bound), the eapply call
+  pattern with its implicit-argument traps, and the ImplPre proof obligation
+  (including empty specs). Programs built with gen_prog_contract use the
+  gen_prog_noninterferent bridge instead (cfgver-gen-contract). For programs that
+  read/write DATA MEMORY, and the core cfg_instrs_endToEnd_gen, see cfgver-memory.
 ---
 
 # CFGVer end-to-end wiring (register path)

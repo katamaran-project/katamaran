@@ -4,8 +4,9 @@ description: >
   Katamaran CFGVer soundness chain — the theorem-level bridge from a verified VC to
   concrete leakage-equivalence. Use when tracing, explaining, or extending the chain
   valid_<prog>_cfg_contract → (refinement to the concrete executor) →
-  sound_scfg_verification_condition_myWP2 → myWP2_loop → cfg_instrs_verified/safe →
-  gen_contract_noninterferent_param → adequacy_gen_RiscVNStepsExitCond → leakage_trace
+  sound_scfg_verification_condition_myWP2 → myWP2_loop →
+  cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem → cfg_instrs_endToEnd_gen
+  (adequacy_gen_RiscVNStepsExitCond_strong) → gen_prog_noninterferent → leakage_trace
   equality, or the WP2_loop vs myWP2_loop design distinction. NOT for the step-level
   mechanics of semWP2 proofs (semWP2_unfold, stm_to_val, env.drop_cat — use
   cfgver-wp2) and NOT for wiring one specific program's end lemma (use
@@ -41,7 +42,7 @@ cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem  →  exitCond_WP2_loop
 cfg_instrs_endToEnd_gen  (THE core; _with_memory and the register-only
         ↓                 cfg_instrs_endToEnd are corollaries)
         ↓  adequacy_gen_RiscVNStepsExitCond_strong + memory (instrsAndDataMemory_at)
-gen_contract_noninterferent_{param,rel,…} / GenProg.gen_prog_noninterferent
+GenProg.gen_prog_noninterferent
         → concrete leakage equivalence
 ```
 

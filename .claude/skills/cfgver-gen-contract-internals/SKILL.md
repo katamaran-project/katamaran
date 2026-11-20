@@ -4,11 +4,11 @@ description: >
   Internal machinery of the Katamaran CFGVer contract generator — library skill,
   normally reached from cfgver-gen-contract. Consult when MODIFYING or extending the
   generator itself, not when merely specifying a program: the gen_reg_asn / gen_pre /
-  gen_mem_asn / gen_mem_pre assertion builders, gen_public_regs and reg_convert, the
-  once-and-for-all gen_implpre lemma (Iris register ownership entails the interpreted
-  gen_pre), declare_public_registers, and the declare_pub_head_true /
-  declare_pub_tail helpers with their implicit-argument and Forall_nil pitfalls.
-  For USING gen_contract see cfgver-gen-contract.
+  gen_regs_q / gen_data_at assertion builders, gen_public_regs, the once-and-for-all
+  gen_implpre lemma (Iris register ownership entails the interpreted gen_pre), the
+  segment generator (one generator, the exit a term), declare_public_registers and
+  the declare_pub_* helpers with their implicit-argument and Forall_nil pitfalls.
+  For USING gen_prog_contract see cfgver-gen-contract.
 ---
 
 # Contract-generator internals

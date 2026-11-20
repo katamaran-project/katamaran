@@ -11,8 +11,8 @@ description: >
   or hand-writing a contract without the generator (as for
   cmovznz4_cfg_contract_param) — including the assertion vocabulary: ↦ᵣ / ↦ₘ
   points-to, asn.exist, secLeakvar (leak permission for public values),
-  asn_init_pc, and base-bound formulas. NOT for the gen_contract generator's spec
-  lists (cfgver-gen-contract) and NOT for discharging VC residuals (cfgver-solve-vc).
+  asn_init_pc, and base-bound formulas. NOT for the gen_prog_contract generator's
+  register and data specs (cfgver-gen-contract) and NOT for discharging VC residuals (cfgver-solve-vc).
 ---
 
 # CFGVer contracts in general
