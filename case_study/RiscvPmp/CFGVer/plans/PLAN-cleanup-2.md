@@ -20,7 +20,40 @@ helpers that live in the wrong file, and comments that record history.
 - Start condition (met): PLAN-cleanup is merged. Line numbers below are those of
   2026-11-17 on `issue/rsa-muladd` at 436ac946; PLAN-cleanup moves most of
   them. Find every site again by the NAME given, not by the line.
-- First step: Phase A, step A1.
+- Phase A (2026-11-20, worker run, WRAPPED UP early at Emiel's request; the
+  rest of the plan runs as three parallel workers split by file, with ONE full
+  compile at the end). Status per step:
+  - DONE: A1 (all listed ranges plus one extra commented lemma attempt in the
+    union case of Solver.v), A2 (7 `Search` sites), A3 (the four unused
+    definitions; `tools/reach.py` does not exist), A5 (PartialEvaluation.v,
+    12 commented-out ranges found by content), A6 (Propositions.v: TODO and the
+    two commented-out blocks archived, Emiel Q1), A10 (Contracts.v
+    `with_regidx` block; `unfold_asn_regidx_pts` no longer there).
+  - PARTLY DONE (conservative trims of dated history / measurements / stale
+    statements only): A4 (Solver.v: S2 CHOICE paragraph, resimp COST
+    paragraph), A7 (Verifier.v: AnnotLemmaInvocation spike comment, deleted
+    entry-points history, BlkAnnot header, exec_instruction_prologue np
+    rationale), A8 (Adequacy.v: duplicate ALIASES comment, retraction sentence,
+    annotsValid history; Validity.v history parenthetical).
+  - NOT STARTED: A9 addition (ZZ citations in non-probe files).
+  - KEPT as ambiguous (live design rationale; plan line numbers no longer
+    match): Verifier.v `first` block in sexec_cfg_addr (~60 lines),
+    SInstrTableW comment, BlkContract header (IT DOES HAVE A CODE FIELD),
+    exec_instruction_prologue remainder, Solver.v `per-address access bounds`
+    and `PLAN-bv-arith-solver REVISION` blocks, PartialEvaluation rationale
+    runs, Adequacy.v CHUNK GC / WHAT A BLOCK PROMISES / THE LOOP RULE /
+    PLACEMENT PREMISE comments, Propositions.v other commented-out
+    pattern_match blocks (outside A6), Solver.v commented defs near
+    peval_formula_relop_neg. The A7 "REWRITE" rows (stale reading guide) were
+    not found in the current Verifier.v.
+  - Verified: Solver.vo built green after A1-A4 only (make -j1, before the
+    A5-A10 edits). A5-A10 and the later A4/A7/A8 trims are NOT compiled: the
+    chain build was killed by the coordinator; the single final compile of the
+    plan checks them. All Phase A edits are comments, commented-out code, four
+    unused Solver.v definitions (rv_crush2, eq_term_relval_eq,
+    simplify_eq_{binop,unop}_default_spec') and stray Search commands.
+  - Removed text verbatim: `.claude/archive/cleanup2-phaseA-2026-11-20.md`.
+- Next step: Phase B step B1 (per the coordinator's parallel split).
 
 ## 1. What the survey found, in one page
 

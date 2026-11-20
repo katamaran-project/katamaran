@@ -1227,9 +1227,7 @@ Section AdequacyTools.
        iFrame.  The caller's continuation is an ordinary wand, so it CLOSES
        OVER the remainder from the caller's own spatial context -- the
        remainder never travels through myWP2_loop and there is nothing to frame
-       across it.  §2c nominated a myWP2_loop frame rule as the design's
-       load-bearing risk; it is not needed here, and that claim is retracted in
-       the plan. *)
+       across it. *)
     Lemma blockSound_span_to_whole (words : bv xlenbits -> bv word)
         (instrs : gmap (bv xlenbits) AnnotInstr)
         (v : bv xlenbits) (b : BlkAnnot)
@@ -1950,11 +1948,8 @@ Section AdequacyTools.
     Qed.
 
     Lemma sound_scfg_verification_condition_myWP2 {Γ pre post instrs cexit fuel}
-        (* the ALIASES, never a spelled-out tuple.  This is now the SIXTH
-           signature caught with a literal `list (Term _ ty_xlenbits * AST)` in
-           it (five in VerifierRel.v), and every one of them silently failed to
-           track BOTH table columns added since — the word column and then
-           AnnotInstr.  The type error always surfaces far from the cause. *)
+        (* the ALIASES SInstrTable / SExitTable, never a spelled-out tuple: see
+           sound_cexec_triple_addr_myWP2_w. *)
         {tbl : SInstrTable (wlctx Γ)}
         {exits : SExitTable (wlctx Γ)}
         (Hverif : safeE (Contracts.cfg_postprocess (
@@ -2025,9 +2020,7 @@ Definition blkValid (b : BlkAnnot) : Prop :=
 (* ---- A PROGRAM'S ANNOTATIONS ARE VALID ------------------------------------
    (PLAN-valid-blk-annot.md Phase 4.)  The condition sealed inside
    EndToEnd.ValidCFGVerifierContract: every ai_block carries a valid block.
-   (Until PLAN-loop-rule.md it also banned top-level re-entry blocks; a loop
-   is now a contract of its own, proved by the loop rule, so there is nothing
-   left to ban.)  A pure Prop, so it says nothing about Σ, words or the load
+   A pure Prop, so it says nothing about Σ, words or the load
    address; blocksSound_of_annotsValid turns it into the executor's premise
    at any base. *)
 Definition annotsValid (l : list AnnotInstr) : Prop :=

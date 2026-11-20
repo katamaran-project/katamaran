@@ -810,13 +810,6 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
     Ltac solve_param_vc :=
       intros; vm_compute; solve_vc; solve_symbase_fetch.
 
-    (* Definition with_regidx {Σ} (r : RegIdx) (P : Reg ty_xlenbits -> Assertion Σ) : Assertion Σ := *)
-    (*   match reg_convert r with *)
-    (*   | None     => ⊤ *)
-    (*   | Some reg => P reg *)
-    (*   end. *)
-
-    (* Notation "r '↦ᵣ' v" := (with_regidx r (fun reg => asn.chunk (chunk_ptsreg reg v))) (at level 70) : asn_scope. *)
     Definition asn_regidx_pts {Σ} (r : RegIdx) (v : Term Σ ty_xlenbits) : Assertion Σ :=
       match reg_convert r with
       | None     => ⊤

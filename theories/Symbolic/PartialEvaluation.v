@@ -684,13 +684,6 @@ End CanonTerm.
          | _ => base.equiv
          end.
 
-    (* Definition CanonTermRep {σ : Ty} : CanonTerm σ -> Term Σ σ -> Prop := *)
-    (*   match σ with *)
-    (*   | ty.bvec n => fun ct t => RQuoteValid t ct *)
-    (*   | ty.int => fun ct t => RQuoteValid t ct *)
-    (*   | _ => fun ct t => ct ≡ t *)
-    (*   end. *)
-
     #[export] Instance proper_tl_equiv `{base.Equiv A} :
       Proper (base.equiv ==> base.equiv) (@tl A).
     Proof. intros l1 l2 Hl. destruct Hl; cbn; [constructor|easy]. Qed.
@@ -758,37 +751,6 @@ End CanonTerm.
       - apply proper_pow_N; try easy.
         apply proper_term_binop.
     Qed.
-
-    (* Instance proper_CanonTermRep `{TermRing σ} : Proper (base.equiv ==> base.equiv ==> iff) (@CanonTermRep σ). *)
-    (* Proof. *)
-    (*   intros x1 x2 Hx y1 y2 Hy. *)
-    (*   destruct σ; cbn; try now rewrite Hx, Hy; *)
-    (*     cbn. *)
-    (*   - split; intros Hrqv lo o; specialize (Hrqv lo o); specialize (Hx lo _ eq_refl o _ eq_refl); *)
-    (*     destruct (x1 lo o), (x2 lo o), Hx; cbn in *; subst. *)
-    (*     + intros -> la. *)
-    (*       rewrite <-Hy, <-H1. *)
-    (*       now apply Hrqv. *)
-    (*     + intros -> la. *)
-    (*       rewrite Hy, H1. *)
-    (*       now apply Hrqv. *)
-    (*   - split; intros Hrqv lo o; specialize (Hrqv lo o); specialize (Hx lo _ eq_refl o _ eq_refl); *)
-    (*     destruct (x1 lo o), (x2 lo o), Hx; cbn in *; subst. *)
-    (*     + intros -> la. *)
-    (*       rewrite <-Hy, <-H1. *)
-    (*       now apply Hrqv. *)
-    (*     + intros -> la. *)
-    (*       rewrite Hy, H1. *)
-    (*       now apply Hrqv. *)
-    (* Qed. *)
-
-    (* Equations(noeqns) peval_append {σ} (t1 t2 : Term Σ (ty.list σ)) : Term Σ (ty.list σ) := *)
-    (* | term_val _ v1                 | term_val _ v2 := term_val (ty.list σ) (app v1 v2); *)
-    (* (* TODO: recurse over the value instead *) *)
-    (* | term_val _ nil                | t2 := t2; *)
-    (* | term_val _ (cons v vs)        | t2 := term_binop bop.cons (term_val σ v) (term_binop bop.append (term_val (ty.list σ) vs) t2); *)
-    (* | term_binop bop.cons t11 t12 | t2 := term_binop bop.cons t11 (term_binop bop.append t12 t2); *)
-    (* | t1                            | t2 := term_binop bop.append t1 t2. *)
 
     Definition peval_and_val (t : Term Σ ty.bool) (v : Val ty.bool) :
       Term Σ ty.bool := if v then t else term_and t (term_val ty.bool false).
@@ -1578,20 +1540,8 @@ End CanonTerm.
       | bop.bvxor  => peval_bvxor_mask
       | bop.shiftl => peval_shiftl
       | bop.bvsub  => peval_bvsub
-      (* | bop.bvand  => peval_bvand *)
-      (* | bop.bvor   => peval_bvor *)
-      (* | bop.bvapp  => peval_bvapp *)
-      (* | bop.update_vector_subrange s l => peval_update_vector_subrange s l *)
       | op         => peval_binop' op
       end.
-
-    (* Lemma peval_append_sound {σ} (t1 t2 : Term Σ (ty.list σ)) : *)
-    (*   peval_append t1 t2 ≡ term_binop bop.append t1 t2. *)
-    (* Proof. *)
-    (*   destruct t1 using Term_list_case; try constructor. *)
-    (*   destruct t2 using Term_list_case; *)
-    (*     first [constructor | destruct v; constructor]. *)
-    (* Qed. *)
 
     Lemma term_and_comm (t1 t2 : Term Σ ty.bool) :
       term_and t1 t2 ≡ term_and t2 t1.
@@ -2307,65 +2257,18 @@ End CanonTerm.
       | uop.bvnot                     => peval_bvnot
       | @uop.sext _ m n p             => @peval_sext m n p
       | uop.negate                    => fun t => canon_term (term_unop uop.negate t)
-      (* | uop.unsigned                  => peval_unsigned *)
-      (* | uop.vector_subrange start len => peval_vector_subrange start len *)
-      (* | uop.bvdrop m                  => peval_bvdrop m *)
       | uop.bvtake m                  => peval_bvtake_zext m
       | uop.rev                       => peval_rev
       | op                            => peval_unop' op
       end.
 
-    (* Definition CanonTerm_to_Term {σ} : CanonTerm σ -> Term Σ σ := *)
-    (*   match σ return CanonTerm σ -> Term Σ σ with *)
-    (*   | ty.bvec n => fun ct => *)
-    (*                    match ct nil 1%positive with *)
-    (*                    | (pexpr , env) => *)
-    (*                        evalPolTm (H := TermRing_bv) env (norm_aux 0%Z 1%Z Z.add Z.mul Z.sub Z.opp Zbool.Zeq_bool pexpr) *)
-    (*                    end *)
-    (*   | ty.int => fun ct => *)
-    (*                 match ct nil 1%positive with *)
-    (*                 | (pexpr , env) => *)
-    (*                     evalPolTm env (norm_aux 0%Z 1%Z Z.add Z.mul Z.sub Z.opp Zbool.Zeq_bool pexpr) *)
-    (*                 end *)
-    (*   | _σ => fun t => t *)
-    (*   end. *)
-
     Lemma peval_not_sound (t : Term Σ ty.bool) :
       peval_not t ≡ term_unop uop.not t.
     Proof. funelim (peval_not t); lsolve; now apply proper_term_binop. Qed.
 
-    (* Lemma peval_unsigned_bvapp_sound [m1 m2] (t1 : Term Σ (ty.bvec m1)) *)
-    (*   (t2 : Term Σ (ty.bvec m2)) : *)
-    (*   peval_unsigned_bvapp t1 t2 ≡ term_unsigned (term_bvapp t1 t2). *)
-    (* Proof. intros ι; cbn. now rewrite bv.unsigned_app. Qed. *)
-    (* #[local] Hint Resolve peval_unsigned_bvapp_sound : core. *)
-
-    (* Lemma peval_unsigned_sound {m} (t : Term Σ (ty.bvec m)) : *)
-    (*   peval_unsigned t ≡ term_unop uop.unsigned t. *)
-    (* Proof. funelim (peval_unsigned t); lsolve. Qed. *)
-
     Lemma peval_unop'_sound {σ1 σ2} (op : UnOp σ1 σ2) (t : Term Σ σ1) :
       peval_unop' op t ≡ term_unop op t.
     Proof. unfold peval_unop'; destruct (term_get_val_spec t); subst; easy. Qed.
-
-    (* Lemma peval_vector_subrange_sound' {n} start len {p : IsTrue (start + len <=? n)} *)
-    (*   (t : Term Σ (ty.bvec n)) : *)
-    (*   peval_vector_subrange start len t ≡ *)
-    (*   term_vector_subrange start len t. *)
-    (* Proof. *)
-    (*   unfold peval_vector_subrange, term_vector_subrange. destruct bv.leview. *)
-    (*   now rewrite peval_bvdrop_sound, peval_bvtake_sound. *)
-    (* Qed. *)
-
-    (* Lemma peval_vector_subrange_sound {n} start len {p : IsTrue (start + len <=? n)} *)
-    (*   (t : Term Σ (ty.bvec n)) : *)
-    (*   peval_vector_subrange start len t ≡ *)
-    (*   term_unop (uop.vector_subrange start len) t. *)
-    (* Proof. *)
-    (*   rewrite peval_vector_subrange_sound'. intros ι; cbn. *)
-    (*   unfold term_vector_subrange, bv.vector_subrange. *)
-    (*   now destruct bv.leview. *)
-    (* Qed. *)
 
     Lemma peval_bvnot_sound {n} (t : Term Σ (ty.bvec n)) :
       peval_bvnot t ≡ term_unop uop.bvnot t.
@@ -2704,21 +2607,6 @@ End CanonTerm.
       - eapply CanonTermRep_adeq; eapply peval2_sound.
     Qed.
     #[global] Arguments peval [σ] t : simpl never.
-
-    (* Lemma peval_sound [σ] (t : Term Σ σ) : *)
-    (*   peval t ≡ t. *)
-    (* Proof. *)
-    (*   induction t; try reflexivity. *)
-    (*   - destruct op; try (eapply CanonTermRep_adeq; eapply peval2_sound); *)
-    (*     cbn. *)
-    (*     all: auto. *)
-    (*     now rewrite peval_binop'_sound, IHt1, IHt2. *)
-    (*   (* - eapply CanonTermRep_adeq; eapply peval2_sound. *) *)
-    (* (*   - eapply CanonTermRep_adeq; eapply peval2_sound. *) *)
-    (* (*   - eapply CanonTermRep_adeq; eapply peval2_sound. *) *)
-    (* (*   - eapply CanonTermRep_adeq; eapply peval2_sound. *) *)
-    (* Qed. *)
-    (* #[global] Arguments peval [σ] t : simpl never. *)
 
     Definition pevals [Δ] : Env (Term Σ) Δ -> Env (Term Σ) Δ :=
       env.map (fun σ  t => peval t).

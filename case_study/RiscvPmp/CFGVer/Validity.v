@@ -122,14 +122,11 @@ Import IrisModel.RiscvPmpIrisBase.
      and nothing annotation-level: annotations appear only where a contract
      is proved valid.
 
-     THE LIST IS TYPED (2026-09-29).  The witness is an
+     THE LIST IS TYPED.  The witness is an
      `AnnotInstrV blkValid` list, so every block annotation CARRIES its
      validity proof (vb_ok) and no validity predicate is ever proved about a
-     list: the VC runs over its erasure `map eraseV LV`.  (Until 2026-09-29
-     the witness was an erased `list AnnotInstr` plus a hand-proved
-     `annotsValid`; that predicate now only appears on the way OUT, as
-     annotsValid_of_V.  Until PLAN-loop-rule.md a third conjunct banned
-     top-level re-entry annotations, which no longer exist.) *)
+     list: the VC runs over its erasure `map eraseV LV`.  `annotsValid` only
+     appears on the way OUT, as annotsValid_of_V. *)
   Definition ValidCFGVerifierContract {R : LCtx} (c : @CFGVerifierContract R) : Prop :=
     exists LV : list (AnnotInstrV blkValid),
       cfg_vc c (List.map eraseV LV)
