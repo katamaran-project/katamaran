@@ -170,6 +170,37 @@ Import IrisModel.RiscvPmpIrisBase.
 
   Global Opaque ValidCFGVerifierContract.
 
+  (* THE SHARED UNSEALING (PLAN-cleanup-2 F7).  Both bridges --
+     EndToEnd.cfg_instrs_verified_with_mem and GenCompose.contract_run --
+     open the seal the same way: the annotated list, its VC in the form
+     sound_scfg_verification_condition_myWP2 takes, the projection of its map
+     onto the plain code, its block validity, and table faithfulness at the
+     placement.  Pure: the Iris premise (blocksSound) stays each caller's,
+     from annotsValid via Adequacy.blocksSound_of_annotsValid. *)
+  Lemma contract_unseal {R : LCtx} (c : @CFGVerifierContract R)
+      (Hc : ValidCFGVerifierContract c)
+      (ι : Valuation R) (pbase : bv xlenbits)
+      (Hplace : inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement c) ι = SyncVal pbase)
+      (Hfit : (bv.bin pbase + 4 * N.of_nat (length (cfg_instrs c)) < bv.exp2 xlenbits)%N) :
+    exists annot : list AnnotInstr,
+      safeE (cfg_postprocess (scfg_verification_condition
+        (extend_to_minimal_pre (cfg_precondition c))
+        (table_of_list (cfg_placement c) 0 annot)
+        (cfg_exit c) (cfg_fuel c) (cfg_postcondition c) wnil))
+      /\ ai_instr <$> instrs_of_list pbase annot = instrs_of_list pbase (cfg_instrs c)
+      /\ annotsValid annot
+      /\ itable_rel (w := wlctx R) (instrs_of_list pbase annot)
+           (table_of_list (cfg_placement c) 0 annot) ι.
+  Proof.
+    apply ValidCFGVerifierContract_elim in Hc as (annot & Hv & Hstrip & Hval).
+    exists annot.
+    split; [destruct c; exact Hv|].
+    split; [rewrite <- Hstrip; unfold strip; now rewrite fmap_instrs_of_list|].
+    split; [exact Hval|].
+    apply itable_faith_of_list; [exact Hplace|].
+    rewrite <- (strip_length annot). rewrite Hstrip. exact Hfit.
+  Qed.
+
   (* A plain program as a typed list: no ghosts, no blocks. *)
   Lemma map_aiv_instr_AST (l : list AST) :
     List.map aiv_instr (List.map (@AST_AnnotInstrV blkValid) l) = l.

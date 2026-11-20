@@ -139,14 +139,13 @@ Import IrisModel.RiscvPmpIrisBase.
        instrs'`; the executor-level lemmas want the projection of the map over
        instrs' (fmap_instrs_of_list; `unfold strip` because strip is not
        syntactically `map`). *)
-    apply ValidCFGVerifierContract_elim in valid_contract.
-    destruct valid_contract as (instrs' & valid_contract & Hstrip & Hval).
     subst instrs.
-    rewrite <- Hstrip in Hleninstrs. rewrite strip_length in Hleninstrs.
-    assert (Hbridge : instrs_of_list (bv.of_N init_addr) (cfg_instrs contract)
-                    = ai_instr <$> instrs_of_list (bv.of_N init_addr) instrs')
-      by (rewrite <- Hstrip; unfold strip; now rewrite fmap_instrs_of_list).
-    rewrite Hbridge. clear Hbridge Hstrip.
+    (* The shared unsealing (Validity.contract_unseal, PLAN-cleanup-2 F7):
+       VC, projection bridge, block validity, table faithfulness. *)
+    destruct (contract_unseal contract valid_contract ι (bv.of_N init_addr)
+                contractPlacement (table_bound_of_lenAddr _ _ Hleninstrs))
+      as (instrs' & valid_contract' & Hbridge & Hval & Hif).
+    rewrite <- Hbridge. clear Hbridge.
     assert (Hbs : forall wds : bv xlenbits -> bv word,
                    ⊢ blocksSound wds (instrs_of_list (bv.of_N init_addr) instrs'))
       by (intros wds; apply blocksSound_of_annotsValid, Hval).
@@ -158,19 +157,13 @@ Import IrisModel.RiscvPmpIrisBase.
     rewrite γ1curpriv γ1pc γ2curpriv γ2pc.
     rewrite !regPstsTo_sync_is_nonsync.
     unfold exitCond_WP2_loop.
-    destruct contract.
-    cbn in valid_contract, contractPlacement,
-      HexitFaith, ImplPre.
-    unfold cfg_vc, Valid_CFG_VC, CFG_VC_triple in valid_contract.
-    assert (Hif : itable_rel (w := wlctx R)
-                    (instrs_of_list (bv.of_N init_addr) instrs')
-                    (table_of_list cfg_placement 0 instrs') ι).
-    { apply itable_faith_of_list; [exact contractPlacement|].
-      apply table_bound_of_lenAddr, Hleninstrs. }
+    (* No `destruct contract` any more: valid_contract' is already in the
+       form sound_scfg_verification_condition_myWP2 takes (as in
+       GenCompose.contract_run). *)
     (* Hbs discharges the block premise vacuously, so this end-to-end theorem
        is exactly as strong as before the hook existed. *)
     iApply (sound_scfg_verification_condition_myWP2
-              valid_contract _ Hif HexitFaith
+              valid_contract' _ Hif HexitFaith
               Hbs
               $! (SyncVal (bv.of_N init_addr))
               with "[Hpc Hnpc Hstatus Htvec Hcause Hepc Hpriv Hregs Hinstrs Hmem]").
@@ -189,41 +182,6 @@ Import IrisModel.RiscvPmpIrisBase.
       (* exit_hit on a pair tests both sides: keep the left test *)
       cbn in Hexit. apply andb_prop in Hexit as [Hexit _].
       iExists v. iFrame "Hpc". iPureIntro. unfold atPc. rewrite Hexit. exact I.
-  Qed.
-
-  Lemma cfg_instrs_safe_with_mem `{sailGS2 Σ} {instrs} exit_addr γ1 γ2
-    {R} {ι : Valuation R}
-    (data_specs : list mem_cell) (μ1 μ2 : Memory)
-    (contract : @CFGVerifierContract R)
-    (* THE CONTRACT, VALID -- sealed (PLAN-valid-blk-annot.md Phase 4): no
-       annotated list, no raw VC, no block premise at this level. *)
-    (valid_contract : ValidCFGVerifierContract contract)
-    (contractInstrs : cfg_instrs contract = instrs)
-    (init_addr : N)
-    (contractPlacement : inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement contract) ι
-                      = ty.SyncVal (@bv.of_N xlenbits init_addr))
-    (Hleninstrs : (init_addr + 4 * N.of_nat (length instrs) < lenAddr)%N)
-    (HexitFaith : etable_rel (w := wlctx R)
-                     (ty.SyncVal (bv.of_N exit_addr)) (cfg_exit contract) ι)
-    (ImplPre : interp_gprs_with_registers γ1 γ2 ∗
-               interp_mem_with_public_memory μ1 μ2 data_specs ∗
-               cur_privilege ↦ᵣ ty.SyncVal Machine ∗
-               interp_inv_constant_time -∗
-               asn.interpret (extend_to_minimal_pre (cfg_precondition contract))
-                 ι.["a"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)]) :
-    RiscvPmpProgram.read_register γ1 cur_privilege = Machine ->
-    RiscvPmpProgram.read_register γ2 cur_privilege = Machine ->
-    RiscvPmpProgram.read_register γ1 pc = (bv.of_N init_addr) ->
-    RiscvPmpProgram.read_register γ2 pc = (bv.of_N init_addr) ->
-    ⊢ own_regstore2 γ1 γ2 ∗
-      ptsto_instrs
-        (instrs_of_list (bv.of_N init_addr) instrs) ∗
-      interp_mem_with_public_memory μ1 μ2 data_specs ∗
-      interp_inv_constant_time
-    -∗ exitCond_WP2_loop (atPc exit_addr).
-  Proof.
-    iIntros (γ1curpriv γ2curpriv γ1pc γ2pc) "H".
-    iApply cfg_instrs_verified_with_mem; eauto.
   Qed.
 
     (* The Iris layer (IrisInstanceBinary.v) takes its public registers as a
@@ -472,7 +430,7 @@ Import IrisModel.RiscvPmpIrisBase.
       (* Convert all-NonSyncVal to public form *)
       rewrite (something_memory data_specs HpubMem).
       iSplitR "".
-      - iApply (cfg_instrs_safe_with_mem γ1 γ2 data_specs μ1 μ2 valid_contract).
+      - iApply (cfg_instrs_verified_with_mem γ1 γ2 data_specs μ1 μ2 valid_contract).
         all: eauto.
         iIntros "(Hregs & Hmem & Hpriv & #Hinv')".
         iApply ImplPre.
