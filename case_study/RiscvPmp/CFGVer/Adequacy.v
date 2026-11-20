@@ -490,6 +490,14 @@ Section AdequacyTools.
 
   Context {Σ} {GS : sailGS2 Σ}.
 
+  (* One byte of the left / right run's memory, at the instance `G` given
+     explicitly: the lemmas below bind their own `{sailGS2 Σ}` (H), which must
+     win over the section's GS. *)
+  Local Notation ptsto2_l G :=
+    (@pointsto _ _ _ _ _ (@mc_ghGS _ (@memGS2_memGS_left _ (@sailGS2_memGS _ G)))).
+  Local Notation ptsto2_r G :=
+    (@pointsto _ _ _ _ _ (@mc_ghGS _ (@memGS2_memGS_right _ (@sailGS2_memGS _ G)))).
+
   (* RVToOption is an agreement test on the pair: Some v means both sides
      are v (relval-pair). *)
   Lemma RVToOption_some (rv : RelVal ty_xlenbits) (v : bv xlenbits) :
@@ -513,21 +521,21 @@ Section AdequacyTools.
 
   Lemma intro_ptstomem_word_nonsync `{sailGS2 Σ}
       v0l v1l v2l v3l v0r v1r v2r v3r (a : Val ty_word) :
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (0 + bv.unsigned a)) (DfracOwn 1) v0l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (1 + bv.unsigned a)) (DfracOwn 1) v1l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (2 + bv.unsigned a)) (DfracOwn 1) v2l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (3 + bv.unsigned a)) (DfracOwn 1) v3l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (0 + bv.unsigned a)) (DfracOwn 1) v0r ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (1 + bv.unsigned a)) (DfracOwn 1) v1r ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (2 + bv.unsigned a)) (DfracOwn 1) v2r ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (3 + bv.unsigned a)) (DfracOwn 1) v3r ⊢
     interp_ptstomem (width := 4) (SyncVal a)
       (NonSyncVal (bv.app v0l (bv.app v1l (bv.app v2l (bv.app v3l bv.nil))))
@@ -559,10 +567,10 @@ Section AdequacyTools.
     mem_has_word μ1 a w1 →
     mem_has_word μ2 a w2 →
     ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_l H a'
         (DfracOwn 1) (memory_ram μ1 a')) ∗
     ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_r H a'
         (DfracOwn 1) (memory_ram μ2 a'))
     ⊢ interp_ptstomem (width := 4) (SyncVal a) (NonSyncVal w1 w2).
   Proof.
@@ -584,9 +592,9 @@ Section AdequacyTools.
     mem_has_word μ1 a v ->
     mem_has_word μ2 a v ->
     ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ1 a')) ∗
+      ptsto2_l H a' (DfracOwn 1) (memory_ram μ1 a')) ∗
       ([∗ list] a' ∈ bv.seqBv a 4,
-        @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ2 a'))
+        ptsto2_r H a' (DfracOwn 1) (memory_ram μ2 a'))
       ⊢ interp_ptstomem (SyncVal a) (SyncVal v).
   Proof.
     intros Hmhw1 Hmhw2. rewrite <- ptstomem_sync_is_nonsync.
@@ -597,9 +605,9 @@ Section AdequacyTools.
     mem_has_instr μ1 a w instr ->
     mem_has_instr μ2 a w instr ->   
     ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ1 a')) ∗
+      ptsto2_l H a' (DfracOwn 1) (memory_ram μ1 a')) ∗
       ([∗ list] a' ∈ bv.seqBv a 4,
-        @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ2 a'))
+        ptsto2_r H a' (DfracOwn 1) (memory_ram μ2 a'))
       ⊢ interp_ptsto_instr (SyncVal a) (SyncVal w) (SyncVal instr).
   Proof.
     iIntros ((Hmhw1 & Heq1) (Hmhw2 & Heq2)) "[Hmem1 Hmem2]".
@@ -616,9 +624,9 @@ Section AdequacyTools.
       mem_has_instrs μ1 a ws instrs ->
       mem_has_instrs μ2 a ws instrs ->
       ([∗ list] a' ∈ bv.seqBv a (4 * N.of_nat (length instrs)),
-        @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ1 a')) ∗
+        ptsto2_l H a' (DfracOwn 1) (memory_ram μ1 a')) ∗
         ([∗ list] a' ∈ bv.seqBv a (4 * N.of_nat (length instrs)),
-          @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ2 a'))
+          ptsto2_r H a' (DfracOwn 1) (memory_ram μ2 a'))
         ⊢ ptsto_instrs_w
             (words_of_list a ws) (instrs_of_list a instrs).
   Proof.
@@ -818,12 +826,10 @@ Section AdequacyTools.
   (* intro_mem_with_memory without the contiguity: the bytes of each cell *)
   Lemma intro_mem_with_memory_at `{sailGS2 Σ} {μ1 μ2 : Memory} (specs : list mem_cell) :
     ([∗ list] a' ∈ data_bytes specs,
-      @pointsto _ _ _ _ _
-        (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_l H a'
         (DfracOwn 1) (memory_ram μ1 a')) ∗
     ([∗ list] a' ∈ data_bytes specs,
-      @pointsto _ _ _ _ _
-        (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_r H a'
         (DfracOwn 1) (memory_ram μ2 a'))
     ⊢ interp_mem_with_memory μ1 μ2 specs.
   Proof.
