@@ -4,9 +4,9 @@ description: >
   Internal proof structure of Katamaran CFGVer's wiring lemmas — library skill,
   normally reached from cfgver-endtoend or cfgver-memory. Consult when MODIFYING or
   extending cfg_instrs_endToEnd_gen / cfg_instrs_endToEnd themselves, or the
-  cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem lemmas they build on:
-  the proof body of cfg_instrs_endToEnd_gen, why the _with_mem variants exist
-  (empty spatial context in ImplPre), the implicit-argument asymmetry, what the
+  the cfg_instrs_verified_with_mem lemma they build on: the proof body of
+  cfg_instrs_endToEnd_gen, why ImplPre receives the memory (empty spatial
+  context in ImplPre), its positional call shape, what the
   wiring proofs carry and materialize, and the section-implicit traps. For USING
   the wiring see cfgver-endtoend.
 ---
@@ -37,7 +37,7 @@ iMod (@instrsAndDataMemory_at _ _ μ1 μ2 init_addr ws_instrs data_specs instrs
         Hlen μinit1 μinit2 HLayout with "Hmem") as "[H Hmemdata]".
 rewrite (something_memory data_specs HpubMem).   (* all-NonSyncVal → public form *)
 iSplitR "".
-- iApply (cfg_instrs_safe_with_mem γ1 γ2 data_specs μ1 μ2 valid_contract).
+- iApply (cfg_instrs_verified_with_mem γ1 γ2 data_specs μ1 μ2 valid_contract).
   all: eauto.
   iIntros "(Hregs & Hmem & Hpriv & #Hinv')".
   iApply ImplPre.          (* NOT iApply (ImplPre Σ'): Σ is inferred *)
@@ -62,21 +62,21 @@ iSplitR "".
   `interp_gprs_with_public_registers`, so the rewrite goes right-to-left (the lemma's
   LHS is the non-public form).
 
-## Why the `_with_mem` variants exist
+## Why `ImplPre` receives the memory
 
 The (long-deleted) memory-free `cfg_instrs_safe`'s `ImplPre` started with an **empty Iris spatial context** — outer
 hypotheses are invisible inside it, so memory ownership held outside cannot be
-framed in (`iFrame "Hmemdata …"` fails with "not found"). `cfg_instrs_safe_with_mem`
+framed in (`iFrame "Hmemdata …"` fails with "not found"). `cfg_instrs_verified_with_mem`
 threads `interp_mem_with_public_memory μ1 μ2 data_specs` through as a conjunct in
-`ImplPre`'s domain instead.
+`ImplPre`'s domain instead. (Its former twin `cfg_instrs_safe_with_mem` was
+merged into it, PLAN-cleanup-2 B4.)
 
-## Implicit-argument asymmetry
+## Call shape
 
-`Set Implicit Arguments` makes `data_specs, μ1, μ2` implicit in
-`cfg_instrs_verified_with_mem` (they appear in `ImplPre`'s type; first explicit
-argument is `γ1 : RegStore`) but **explicit** in `cfg_instrs_safe_with_mem`
-(explicit: `γ1, γ2, data_specs, μ1, μ2, contract`). Passing `data_specs` where a
-`RegStore` is expected is the tell.
+`cfg_instrs_endToEnd_gen` calls it as `cfg_instrs_verified_with_mem γ1 γ2
+data_specs μ1 μ2 valid_contract` (`instrs`, `exit_addr` and `contract` are
+inferred). Passing `data_specs` where a `RegStore` is expected is the tell of
+a shifted call.
 
 > **Unification will not solve `map f ?l ≡ []`.** `eapply` on a `map S ?l =
 > map S ?l` lemma against `[] = []` fails with *"Unable to unify `map S ?M =

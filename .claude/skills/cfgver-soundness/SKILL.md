@@ -5,7 +5,7 @@ description: >
   concrete leakage-equivalence. Use when tracing, explaining, or extending the chain
   valid_<prog>_cfg_contract → (refinement to the concrete executor) →
   sound_scfg_verification_condition_myWP2 → myWP2_loop →
-  cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem → cfg_instrs_endToEnd_gen
+  cfg_instrs_verified_with_mem → cfg_instrs_endToEnd_gen
   (adequacy_gen_RiscVNStepsExitCond_strong) → gen_prog_noninterferent → leakage_trace
   equality, or the WP2_loop vs myWP2_loop design distinction. NOT for the step-level
   mechanics of semWP2 proofs (semWP2_unfold, stm_to_val, env.drop_cat — use
@@ -38,7 +38,7 @@ valid_<prog>_cfg_contract   (vm_compute. solve_vc.)   — the symbolic VC over t
              (extend_to_minimal_pre P) tbl exit …))      (tbl/exit, not the gmap)
 sound_scfg_verification_condition_myWP2  — bridges via itable_faith/etable_faith
         ↓  → myWP2_loop ExitCondIprop
-cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem  →  exitCond_WP2_loop
+cfg_instrs_verified_with_mem  →  exitCond_WP2_loop
 cfg_instrs_endToEnd_gen  (THE core; _with_memory and the register-only
         ↓                 cfg_instrs_endToEnd are corollaries)
         ↓  adequacy_gen_RiscVNStepsExitCond_strong + memory (instrsAndDataMemory_at)
