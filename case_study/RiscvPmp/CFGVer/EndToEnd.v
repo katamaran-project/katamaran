@@ -142,7 +142,7 @@ Import IrisModel.RiscvPmpIrisBase.
     subst instrs.
     (* The shared unsealing (Validity.contract_unseal, PLAN-cleanup-2 F7):
        VC, projection bridge, block validity, table faithfulness. *)
-    destruct (contract_unseal contract valid_contract ι (bv.of_N init_addr)
+    destruct (contract_unseal valid_contract ι
                 contractPlacement (table_bound_of_lenAddr _ _ Hleninstrs))
       as (instrs' & valid_contract' & Hbridge & Hval & Hif).
     rewrite <- Hbridge. clear Hbridge.

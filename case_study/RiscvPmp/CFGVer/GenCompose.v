@@ -161,7 +161,7 @@ Section SegCompose.
            ExitCond) -∗
         myWP2_loop ExitCond.
   Proof.
-    destruct (contract_unseal c Hc ι pbase Hplace Hfit) as (annot & Hv & E1 & Hval & Hif).
+    destruct (contract_unseal Hc ι Hplace Hfit) as (annot & Hv & E1 & Hval & Hif).
     (* M := instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P) *)
     assert (HM : ai_instr <$> (instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P)) = P).
     { rewrite map_fmap_union.
