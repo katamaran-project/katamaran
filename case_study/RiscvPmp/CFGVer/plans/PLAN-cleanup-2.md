@@ -16,7 +16,8 @@ helpers that live in the wrong file, and comments that record history.
   KatamaranRel 1ba8c689. PLAN-cleanup is merged there (2caf492f), and the
   `.vo` files in the main tree are fresh. The four §6 questions are answered
   (see §6). Phases B-F ran as parallel workers plus one build, GREEN at
-  f2c7bd8d (details below). The next step waits on Emiel.
+  f2c7bd8d (details below). Emiel chose "open steps first"; they are done
+  through 309c5bf4 (see "Open steps" below). The MERGE waits on Emiel.
 - Start condition (met): PLAN-cleanup is merged. Line numbers below are those of
   2026-11-17 on `issue/rsa-muladd` at 436ac946; PLAN-cleanup moves most of
   them. Find every site again by the NAME given, not by the line.
@@ -84,9 +85,34 @@ helpers that live in the wrong file, and comments that record history.
   - Not cleaned up yet (ask Emiel): worker worktrees under
     `.claude/worktrees/*`, agent-af2f23b0400d974df, branch
     worktree-agent-a02eb8bedfcfbfb6f, the W1-W8 worker branches.
-- Next step: Emiel decides between (a) the open steps above interactively,
-  F5 first, then the skill fixes, or (b) stopping here and merging into
-  KatamaranRel (`--no-ff`, gate, comprehension check first). Not pushed.
+- Open steps (2026-11-20, one at a time, each checked interactively, Emiel's
+  "open steps first"; scope "F1 + inline F8 only"):
+  - DONE: F5 Htrip half 338c0148 (`htrip_of_vc`; the rewrite-chain half goes
+    to PLAN-triple-shape); F6 586760be (`in_range_at_of_N`,
+    `inst_snoc_inv`); D1+D3 81d0fd38 (Solver.v `simplify_eq_val_spec_gen`,
+    `rv_close`); F1 33ed8d95 (`sound_exec_cfg_addr_myWP2` arm by arm:
+    `exec_stop/self/block/instr_sound` + `exec_sound_all`, statement
+    unchanged); F8 2ff2f998 (`blocksSound_of_map` inlined into
+    `contract_run`); skills 7a6bc07e (`cfg_instrs_safe_with_mem` gone from 4
+    skills); shim 309c5bf4 (MuladdParamClose's qualified Notations removed,
+    13 sites unqualified).
+  - SKIPPED by Emiel's decision: D4's bind lemma, C4's Hfit lemma, E4's
+    `words_rel_of_faith_forget`; `blockFaithful_of_seg_at` KEPT. Also not
+    done: C6, E3, B6, A9, the A4/A7/A8 KEPT ranges.
+  - Built GREEN after Solver.v: the chain through Adequacy.vo (904.9 s,
+    7.58 GB), GenSegment/Validity/GenCompose/EndToEnd, and the sentinels
+    under the watchdog (user s): LoopI 39.1, CSL2 12.1, Cmovznz4 16.8,
+    RsaCcopy 50.6, CountdownRecResult 19.3, Countdown 7.5, LoopN 7.7,
+    RsaMemcpy 16.1 — all at their last recorded baselines (LoopI 40.5,
+    RsaCcopy 51.8 with Fail controls). NOT rebuilt: the remaining
+    Results.vo closure (incl. MuladdParamResult, RsaSpikeSub{,2}Result,
+    touched by the shim commit, Locate-checked only) and the 9
+    out-of-closure RSA files: the merge gate builds the closure; the RSA
+    files need an explicit build (phase-check list).
+- Next step: the MERGE into KatamaranRel (`--no-ff`, the gate builds
+  Results.vo's closure, ~35-40 min; comprehension check with Emiel first),
+  plus an explicit build of the 9 out-of-closure RSA files. Waits on Emiel.
+  Not pushed.
 
 ## 1. What the survey found, in one page
 
