@@ -490,6 +490,14 @@ Section AdequacyTools.
 
   Context {Σ} {GS : sailGS2 Σ}.
 
+  (* One byte of the left / right run's memory, at the instance `G` given
+     explicitly: the lemmas below bind their own `{sailGS2 Σ}` (H), which must
+     win over the section's GS. *)
+  Local Notation ptsto2_l G :=
+    (@pointsto _ _ _ _ _ (@mc_ghGS _ (@memGS2_memGS_left _ (@sailGS2_memGS _ G)))).
+  Local Notation ptsto2_r G :=
+    (@pointsto _ _ _ _ _ (@mc_ghGS _ (@memGS2_memGS_right _ (@sailGS2_memGS _ G)))).
+
   (* RVToOption is an agreement test on the pair: Some v means both sides
      are v (relval-pair). *)
   Lemma RVToOption_some (rv : RelVal ty_xlenbits) (v : bv xlenbits) :
@@ -511,51 +519,23 @@ Section AdequacyTools.
     interp_ptstomem (width := 4) (SyncVal a) (SyncVal w).
   Proof. unfold interp_ptstomem. auto. Qed.
 
-  Lemma intro_ptstomem_word `{sailGS2 Σ} v0 v1 v2 v3 (a : Val ty_word) :
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) (bv.of_Z (0 + bv.unsigned a)) (DfracOwn 1) v0 ∗
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) (bv.of_Z (1 + bv.unsigned a)) (DfracOwn 1) v1 ∗
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) (bv.of_Z (2 + bv.unsigned a)) (DfracOwn 1) v2 ∗
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) (bv.of_Z (3 + bv.unsigned a)) (DfracOwn 1) v3 ∗
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) (bv.of_Z (0 + bv.unsigned a)) (DfracOwn 1) v0 ∗
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) (bv.of_Z (1 + bv.unsigned a)) (DfracOwn 1) v1 ∗
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) (bv.of_Z (2 + bv.unsigned a)) (DfracOwn 1) v2 ∗
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) (bv.of_Z (3 + bv.unsigned a)) (DfracOwn 1) v3⊢
-      interp_ptstomem (width := 4) (SyncVal a) (SyncVal (bv.app v0 (bv.app v1 (bv.app v2 (bv.app v3 bv.nil))))).
-  Proof.
-    iIntros "(Hmem1a & Hmem1a1 & Hmem1a2 & Hmem1a3 & Hmem2a & Hmem2a1 & Hmem2a2 & Hmem2a3)".
-    unfold interp_ptstomem. unfold IrisInstance.RiscvPmpIrisInstance.interp_ptstomem.
-    rewrite ?bv.appView_app.
-    replace (@bv.of_Z xlenbits (0 + bv.unsigned a)%Z) with a by now rewrite bv.of_Z_unsigned.
-    replace (@bv.of_Z xlenbits (1 + bv.unsigned a)%Z) with (bv.add bv.one a) by now rewrite <-bv.of_Z_add, bv.of_Z_unsigned.
-    replace (@bv.of_Z xlenbits (2 + bv.unsigned a)%Z) with (bv.add bv.one (bv.add bv.one a)).
-    replace (@bv.of_Z xlenbits (3 + bv.unsigned a)%Z) with (bv.add bv.one (bv.add bv.one (bv.add bv.one a))).
-    cbn.
-    unfold IrisInstance.RiscvPmpIrisInstance.interp_ptsto.
-    iFrame.
-    rewrite ?bv.add_assoc.
-    change (bv.add _ bv.one) with (@bv.of_Z xlenbits 3).
-    now rewrite <-bv.of_Z_add, bv.of_Z_unsigned.
-    rewrite ?bv.add_assoc.
-    now rewrite <-bv.of_Z_add, bv.of_Z_unsigned.
-  Qed.
-
   Lemma intro_ptstomem_word_nonsync `{sailGS2 Σ}
       v0l v1l v2l v3l v0r v1r v2r v3r (a : Val ty_word) :
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (0 + bv.unsigned a)) (DfracOwn 1) v0l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (1 + bv.unsigned a)) (DfracOwn 1) v1l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (2 + bv.unsigned a)) (DfracOwn 1) v2l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H)))
+    ptsto2_l H
         (bv.of_Z (3 + bv.unsigned a)) (DfracOwn 1) v3l ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (0 + bv.unsigned a)) (DfracOwn 1) v0r ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (1 + bv.unsigned a)) (DfracOwn 1) v1r ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (2 + bv.unsigned a)) (DfracOwn 1) v2r ∗
-    @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H)))
+    ptsto2_r H
         (bv.of_Z (3 + bv.unsigned a)) (DfracOwn 1) v3r ⊢
     interp_ptstomem (width := 4) (SyncVal a)
       (NonSyncVal (bv.app v0l (bv.app v1l (bv.app v2l (bv.app v3l bv.nil))))
@@ -582,39 +562,15 @@ Section AdequacyTools.
     now rewrite <-bv.of_Z_add, bv.of_Z_unsigned.
   Qed.
 
-  Lemma intro_ptstomem_word2 `{sailGS2 Σ} {μ1 μ2 : Memory} {a : Val ty_word} {v : Val ty_word} :
-    mem_has_word μ1 a v ->
-    mem_has_word μ2 a v ->
-    ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ1 a')) ∗
-      ([∗ list] a' ∈ bv.seqBv a 4,
-        @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ2 a'))
-      ⊢ interp_ptstomem (SyncVal a) (SyncVal v).
-  Proof.
-    iIntros (Hmhw1 Hmhw2) "[Hmem1 Hmem2]".
-    destruct Hmhw1 as (v01 & v11 & v21 & v31 & Heqμ1 & Heqv1).
-    destruct Hmhw2 as (v02 & v12 & v22 & v32 & Heqμ2 & Heqv2).
-    unfold bv.seqBv, seqZ. change (seq 0 ?x) with [0;1;2;3].
-    cbn -[bv.add interp_ptstomem word].
-    iDestruct "Hmem1" as "(Hmem1a & Hmem1a1 & Hmem1a2 & Hmem1a3 & _)".
-    iDestruct "Hmem2" as "(Hmem2a & Hmem2a1 & Hmem2a2 & Hmem2a3 & _)".
-    rewrite <- Heqv1 in Heqv2.
-    do 4 (apply bv.app_inj in Heqv2; destruct Heqv2 as [? Heqv2]). subst.
-    rewrite <- Heqμ1 in Heqμ2.
-    inversion Heqμ1; inversion Heqμ2.
-    rewrite H5 H6 H7 H8.
-    now iApply (intro_ptstomem_word with "[$Hmem1a $Hmem1a1 $Hmem1a2 $Hmem1a3 $Hmem2a $Hmem2a1 $Hmem2a2 $Hmem2a3]").
-  Qed.
-
   Lemma intro_ptstomem_word2_nonsync `{sailGS2 Σ} {μ1 μ2 : Memory}
       {a : Val ty_word} {w1 w2 : Val ty_word} :
     mem_has_word μ1 a w1 →
     mem_has_word μ2 a w2 →
     ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_l H a'
         (DfracOwn 1) (memory_ram μ1 a')) ∗
     ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_r H a'
         (DfracOwn 1) (memory_ram μ2 a'))
     ⊢ interp_ptstomem (width := 4) (SyncVal a) (NonSyncVal w1 w2).
   Proof.
@@ -632,13 +588,26 @@ Section AdequacyTools.
       "[$Hmem1a $Hmem1a1 $Hmem1a2 $Hmem1a3 $Hmem2a $Hmem2a1 $Hmem2a2 $Hmem2a3]").
   Qed.
 
+  Lemma intro_ptstomem_word2 `{sailGS2 Σ} {μ1 μ2 : Memory} {a : Val ty_word} {v : Val ty_word} :
+    mem_has_word μ1 a v ->
+    mem_has_word μ2 a v ->
+    ([∗ list] a' ∈ bv.seqBv a 4,
+      ptsto2_l H a' (DfracOwn 1) (memory_ram μ1 a')) ∗
+      ([∗ list] a' ∈ bv.seqBv a 4,
+        ptsto2_r H a' (DfracOwn 1) (memory_ram μ2 a'))
+      ⊢ interp_ptstomem (SyncVal a) (SyncVal v).
+  Proof.
+    intros Hmhw1 Hmhw2. rewrite <- ptstomem_sync_is_nonsync.
+    apply (intro_ptstomem_word2_nonsync Hmhw1 Hmhw2).
+  Qed.
+
   Lemma intro_ptsto_instr `{sailGS2 Σ} {μ1 μ2 : Memory} {a : Val ty_word} w {instr : AST} :
     mem_has_instr μ1 a w instr ->
     mem_has_instr μ2 a w instr ->   
     ([∗ list] a' ∈ bv.seqBv a 4,
-      @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ1 a')) ∗
+      ptsto2_l H a' (DfracOwn 1) (memory_ram μ1 a')) ∗
       ([∗ list] a' ∈ bv.seqBv a 4,
-        @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ2 a'))
+        ptsto2_r H a' (DfracOwn 1) (memory_ram μ2 a'))
       ⊢ interp_ptsto_instr (SyncVal a) (SyncVal w) (SyncVal instr).
   Proof.
     iIntros ((Hmhw1 & Heq1) (Hmhw2 & Heq2)) "[Hmem1 Hmem2]".
@@ -655,9 +624,9 @@ Section AdequacyTools.
       mem_has_instrs μ1 a ws instrs ->
       mem_has_instrs μ2 a ws instrs ->
       ([∗ list] a' ∈ bv.seqBv a (4 * N.of_nat (length instrs)),
-        @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ1 a')) ∗
+        ptsto2_l H a' (DfracOwn 1) (memory_ram μ1 a')) ∗
         ([∗ list] a' ∈ bv.seqBv a (4 * N.of_nat (length instrs)),
-          @pointsto _ _ _ _ _ (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a' (DfracOwn 1) (memory_ram μ2 a'))
+          ptsto2_r H a' (DfracOwn 1) (memory_ram μ2 a'))
         ⊢ ptsto_instrs_w
             (words_of_list a ws) (instrs_of_list a instrs).
   Proof.
@@ -857,12 +826,10 @@ Section AdequacyTools.
   (* intro_mem_with_memory without the contiguity: the bytes of each cell *)
   Lemma intro_mem_with_memory_at `{sailGS2 Σ} {μ1 μ2 : Memory} (specs : list mem_cell) :
     ([∗ list] a' ∈ data_bytes specs,
-      @pointsto _ _ _ _ _
-        (@mc_ghGS Σ (@memGS2_memGS_left Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_l H a'
         (DfracOwn 1) (memory_ram μ1 a')) ∗
     ([∗ list] a' ∈ data_bytes specs,
-      @pointsto _ _ _ _ _
-        (@mc_ghGS Σ (@memGS2_memGS_right Σ (@sailGS2_memGS Σ H))) a'
+      ptsto2_r H a'
         (DfracOwn 1) (memory_ram μ2 a'))
     ⊢ interp_mem_with_memory μ1 μ2 specs.
   Proof.
@@ -1826,24 +1793,10 @@ Section AdequacyTools.
           /\ etable_rel (w := wlctx (blk_ctx b))
                (blk_exit b ι) (cfg_exit (blk_contract b)) ι⌝)%I.
 
-    (* A block's span, and the same memory as its own run sees it. *)
-    Lemma span_to_run (words : bv xlenbits -> bv word) (v : bv xlenbits)
-        (b : BlkAnnot) (ab : list AnnotInstr)
+    (* A block's span is the same memory as its own run sees it. *)
+    Lemma blk_span_eq (v : bv xlenbits) (b : BlkAnnot) (ab : list AnnotInstr)
         (Hstrip : strip ab = cfg_instrs (blk_contract b)) :
-      ptsto_instrs_w words (blk_span v b) ⊢
-      ptsto_instrs_w words
-        (ai_instr <$> instrs_of_list v ab).
-    Proof.
-      unfold blk_span. rewrite <- Hstrip. unfold strip.
-      now rewrite <- fmap_instrs_of_list.
-    Qed.
-
-    Lemma run_to_span (words : bv xlenbits -> bv word) (v : bv xlenbits)
-        (b : BlkAnnot) (ab : list AnnotInstr)
-        (Hstrip : strip ab = cfg_instrs (blk_contract b)) :
-      ptsto_instrs_w words
-        (ai_instr <$> instrs_of_list v ab) ⊢
-      ptsto_instrs_w words (blk_span v b).
+      blk_span v b = ai_instr <$> instrs_of_list v ab.
     Proof.
       unfold blk_span. rewrite <- Hstrip. unfold strip.
       now rewrite <- fmap_instrs_of_list.
@@ -1915,7 +1868,7 @@ Section AdequacyTools.
       destruct Hfi as [Hif Hef].
       (* 3. One run of the body, by the loop VC, stopping in loop_stopped.
          Its self-call is paid by the IH (later) and the pin (Hpl + Hfix). *)
-      iDestruct (span_to_run words v b ab Hstrip with "Hinstrs") as "Hinstrs".
+      iEval (rewrite (blk_span_eq v b ab Hstrip)) in "Hinstrs".
       iPoseProof (sound_scfg_loop_vc_myWP2_w words Hv (loop_stopped words v ab b ι)
                     Hif Hef with "[] []") as "Hrun".
       { iApply (Hbs v). }
@@ -1928,8 +1881,7 @@ Section AdequacyTools.
         rewrite (Hfix _ ent (env.take (blk_entry b) ι)) in Hp'.
         rewrite env.drop_take in Hp'. rewrite Hp in Hp'.
         injection Hp' as Hvv. subst v'.
-        unfold blk_span. rewrite <- Hstrip. unfold strip.
-        rewrite <- fmap_instrs_of_list. reflexivity. }
+        rewrite (blk_span_eq v b ab Hstrip). reflexivity. }
       (* 4. The run takes at least one step, so what follows its stop sits
          under a later. *)
       (* `⌜secLeak (SyncVal v)⌝` is `v = v` now, not `True`: iFrame no longer
@@ -1941,7 +1893,7 @@ Section AdequacyTools.
       destruct Hsync as (y & ->).
       (* 5. The one stop is the exit: the loop post's pc equation. *)
       rewrite Contracts.loop_post_interpret.
-      iDestruct (run_to_span words v b ab Hstrip with "Hinstrs") as "Hinstrs".
+      iEval (rewrite -(blk_span_eq v b ab Hstrip)) in "Hinstrs".
       iDestruct "Hpost" as "[[%Hex _] HQ]".
       iApply exitCondImpliesMyWP2_loop.
       iApply "Hk". unfold blk_exit. rewrite <- Hex. iFrame.
