@@ -126,7 +126,7 @@ Section SegCompose.
 
      Why this is sound although the executor needs an ANNOTATED map: the
      concrete run only ever reads the map at addresses the contract's own
-     table matched (itable_rel).  So contract_setup builds, inside the proof,
+     table matched (itable_rel).  So contract_run builds, inside the proof,
      M := (the contract's annotated code at pbase) ∪ (the rest, plain), whose
      projection is the program, which is faithful to the contract's table,
      and whose blocks are all the contract's own (sound by annotsValid).
@@ -139,43 +139,6 @@ Section SegCompose.
   Proof.
     intros HM. iIntros "!>" (v ai b) "%Hlk %Hb".
     iApply (HM v ai Hlk b Hb Σ GS words v).
-  Qed.
-
-  Lemma contract_setup {R : LCtx} (c : @CFGVerifierContract R)
-      (Hc : ValidCFGVerifierContract c)
-      (ι : Valuation R) (pbase : bv xlenbits) (P : gmap (bv xlenbits) AST)
-      (Hplace : inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement c) ι = SyncVal pbase)
-      (Hfit : (bv.bin pbase + 4 * N.of_nat (length (cfg_instrs c)) < bv.exp2 xlenbits)%N)
-      (Hin : instrs_of_list pbase (cfg_instrs c) ⊆ P) :
-    exists (annot : list AnnotInstr) (M : gmap (bv xlenbits) AnnotInstr),
-      safeE (cfg_postprocess (scfg_verification_condition
-        (extend_to_minimal_pre (cfg_precondition c))
-        (table_of_list (cfg_placement c) 0 annot)
-        (cfg_exit c) (cfg_fuel c) (cfg_postcondition c) wnil))
-      /\ ai_instr <$> M = P
-      /\ itable_rel (w := wlctx R) M
-           (table_of_list (cfg_placement c) 0 annot) ι
-      /\ (forall words, ⊢ blocksSound words M).
-  Proof.
-    destruct (contract_unseal c Hc ι pbase Hplace Hfit) as (annot & Hv & E1 & Hval & Hif).
-    exists annot, (instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P)).
-    split; [exact Hv|].
-    split; [|split].
-    - rewrite map_fmap_union.
-      rewrite E1. rewrite <- map_fmap_compose.
-      assert (E2 : (ai_instr ∘ AST_AnnotInstr) <$> P = P)
-        by (apply map_eq; intros k; rewrite lookup_fmap; destruct (P !! k); reflexivity).
-      rewrite E2. now apply map_subseteq_union.
-    - apply (itable_faith_weaken (m := instrs_of_list pbase annot)).
-      + apply map_union_subseteq_l.
-      + exact Hif.
-    - intros words. apply blocksSound_of_map.
-      intros v ai Hlk. apply lookup_union_Some_raw in Hlk as [Hl|[_ Hr]].
-      + apply instrs_of_list_elem_of in Hl.
-        unfold annotsValid in Hval. rewrite List.Forall_forall in Hval.
-        exact (Hval _ Hl).
-      + rewrite lookup_fmap in Hr. destruct (P !! v); cbn in Hr; [|discriminate].
-        injection Hr as <-. discriminate.
   Qed.
 
   Lemma contract_run {R : LCtx} (c : @CFGVerifierContract R)
@@ -198,9 +161,31 @@ Section SegCompose.
            ExitCond) -∗
         myWP2_loop ExitCond.
   Proof.
-    destruct (contract_setup c Hc ι pbase P Hplace Hfit Hin) as (annot & M & Hv & HM & Hif & Hbs).
-    subst P.
-    exact (sound_scfg_verification_condition_myWP2 Hv ExitCond Hif Hef Hbs).
+    destruct (contract_unseal c Hc ι pbase Hplace Hfit) as (annot & Hv & E1 & Hval & Hif).
+    (* M := instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P) *)
+    assert (HM : ai_instr <$> (instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P)) = P).
+    { rewrite map_fmap_union.
+      rewrite E1. rewrite <- map_fmap_compose.
+      assert (E2 : (ai_instr ∘ AST_AnnotInstr) <$> P = P)
+        by (apply map_eq; intros k; rewrite lookup_fmap; destruct (P !! k); reflexivity).
+      rewrite E2. now apply map_subseteq_union. }
+    assert (HifM : itable_rel (w := wlctx R)
+                     (instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P))
+                     (table_of_list (cfg_placement c) 0 annot) ι).
+    { apply (itable_faith_weaken (m := instrs_of_list pbase annot)).
+      + apply map_union_subseteq_l.
+      + exact Hif. }
+    assert (Hbs : forall words,
+               ⊢ blocksSound words (instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P))).
+    { intros words. apply blocksSound_of_map.
+      intros v ai Hlk. apply lookup_union_Some_raw in Hlk as [Hl|[_ Hr]].
+      + apply instrs_of_list_elem_of in Hl.
+        unfold annotsValid in Hval. rewrite List.Forall_forall in Hval.
+        exact (Hval _ Hl).
+      + rewrite lookup_fmap in Hr. destruct (P !! v); cbn in Hr; [|discriminate].
+        injection Hr as <-. discriminate. }
+    rewrite <- HM.
+    exact (sound_scfg_verification_condition_myWP2 Hv ExitCond HifM Hef Hbs).
   Qed.
 
   (* ---- THE PLACEMENT FACT, READ OFF THE PRECONDITION ----------------------

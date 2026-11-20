@@ -171,7 +171,7 @@ Import IrisModel.RiscvPmpIrisBase.
   Global Opaque ValidCFGVerifierContract.
 
   (* THE SHARED UNSEALING (PLAN-cleanup-2 F7).  Both bridges --
-     EndToEnd.cfg_instrs_verified_with_mem and GenCompose.contract_setup --
+     EndToEnd.cfg_instrs_verified_with_mem and GenCompose.contract_run --
      open the seal the same way: the annotated list, its VC in the form
      sound_scfg_verification_condition_myWP2 takes, the projection of its map
      onto the plain code, its block validity, and table faithfulness at the
