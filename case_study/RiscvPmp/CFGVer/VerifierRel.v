@@ -1082,6 +1082,24 @@ Section CFGVerificationDerived.
       exact (H HP cΦ sΦ HΦ ch sh Hh Hs).
     Qed.
 
+    (* The shared core of the *_rel_of_faith_forget family below: under the
+       forgotten valuation refinement, the persisted substitution instantiates
+       to the contract-level valuation ιΣ. *)
+    Lemma forgetting_rnenv_inst {Σ' : LCtx} {wa wb : World} (θ : Acc wa wb) (ζ : Sub Σ' wa)
+        (ιΣ : NamedEnv RelVal Σ') (Q : Pred wb) :
+      (forall ι, inst (persist ζ θ) ι = ιΣ -> Q ι) ->
+      (forgetting θ (ℛ⟦RNEnv LVar Σ'⟧ ιΣ ζ) ⊢ Q)%I.
+    Proof.
+      intros HQ.
+      constructor.
+      intros ι Hpc Hrel.
+      unfold forgetting, RNEnv, RInst in Hrel.
+      cbn in Hrel.
+      apply HQ.
+      rewrite inst_persist.
+      exact Hrel.
+    Qed.
+
     (* Not a duplicate of forgetting_itable_rel above, despite the similar *)
     (* proof shape: that lemma commutes forgetting with persist_itable     *)
     (* given an EXISTING itable_rel hypothesis at the SAME world (SInstrTable  *)
@@ -1096,10 +1114,8 @@ Section CFGVerificationDerived.
       (forgetting θ (ℛ⟦RNEnv LVar Σ'⟧ ιΣ ζ) ⊢ itable_rel instrs' (subst_itable (persist ζ θ) tbl'))%I.
     Proof.
       intros Hfaith.
-      constructor.
-      intros ι Hpc Hrel.
-      unfold forgetting, RNEnv, RInst in Hrel.
-      cbn in Hrel.
+      apply forgetting_rnenv_inst.
+      intros ι Hrel.
       unfold itable_rel, subst_itable.
       rewrite List.Forall_map.
       eapply List.Forall_impl; [|exact Hfaith].
@@ -1107,7 +1123,7 @@ Section CFGVerificationDerived.
       exists v.
       split; [|exact Hm].
       cbn.
-      rewrite inst_subst inst_persist Hrel.
+      rewrite inst_subst Hrel.
       exact Hv.
     Qed.
 
@@ -1118,15 +1134,13 @@ Section CFGVerificationDerived.
       (forgetting θ (ℛ⟦RNEnv LVar Σ'⟧ ιΣ ζ) ⊢ etable_rel cexit' (subst_etable (persist ζ θ) exits'))%I.
     Proof.
       intros Hfaith.
-      constructor.
-      intros ι Hpc Hrel.
-      unfold forgetting, RNEnv, RInst in Hrel.
-      cbn in Hrel.
+      apply forgetting_rnenv_inst.
+      intros ι Hrel.
       unfold etable_rel, subst_etable.
       destruct Hfaith as (v & Hv & Hc).
       exists v.
       split; [|exact Hc].
-      rewrite inst_subst inst_persist Hrel.
+      rewrite inst_subst Hrel.
       exact Hv.
     Qed.
 
@@ -1429,16 +1443,14 @@ Section CFGVerificationDerived.
        wtable_rel words' (subst_itable (persist ζ θ) tbl') cws)%I.
     Proof.
       intros Hfaith.
-      constructor.
-      intros ι Hpc Hrel.
-      unfold forgetting, RNEnv, RInst in Hrel.
-      cbn in Hrel.
+      apply forgetting_rnenv_inst.
+      intros ι Hrel.
       unfold wtable_rel, subst_itable.
       eapply forall2_map_impl; [|exact Hfaith].
       intros [t i] cx (v & Hv & Hy).
       exists v.
       cbn.
-      rewrite inst_subst inst_persist Hrel.
+      rewrite inst_subst Hrel.
       split; [exact Hv|exact Hy].
     Qed.
 

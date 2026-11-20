@@ -105,3 +105,60 @@
     Qed.
 
 ```
+
+## E4: the proof tails of itable/etable/wtable_rel_of_faith_forget before forgetting_rnenv_inst (statements unchanged)
+
+```coq
+      itable_rel instrs' tbl' ιΣ ->
+      (forgetting θ (ℛ⟦RNEnv LVar Σ'⟧ ιΣ ζ) ⊢ itable_rel instrs' (subst_itable (persist ζ θ) tbl'))%I.
+    Proof.
+      intros Hfaith.
+      constructor.
+      intros ι Hpc Hrel.
+      unfold forgetting, RNEnv, RInst in Hrel.
+      cbn in Hrel.
+      unfold itable_rel, subst_itable.
+      rewrite List.Forall_map.
+      eapply List.Forall_impl; [|exact Hfaith].
+      intros [t i] (v & Hv & Hm).
+      exists v.
+      split; [|exact Hm].
+      cbn.
+      rewrite inst_subst inst_persist Hrel.
+      exact Hv.
+    Qed.
+```
+
+```coq
+    Proof.
+      intros Hfaith.
+      constructor.
+      intros ι Hpc Hrel.
+      unfold forgetting, RNEnv, RInst in Hrel.
+      cbn in Hrel.
+      unfold etable_rel, subst_etable.
+      destruct Hfaith as (v & Hv & Hc).
+      exists v.
+      split; [|exact Hc].
+      rewrite inst_subst inst_persist Hrel.
+      exact Hv.
+    Qed.
+```
+
+```coq
+    Proof.
+      intros Hfaith.
+      constructor.
+      intros ι Hpc Hrel.
+      unfold forgetting, RNEnv, RInst in Hrel.
+      cbn in Hrel.
+      unfold wtable_rel, subst_itable.
+      eapply forall2_map_impl; [|exact Hfaith].
+      intros [t i] cx (v & Hv & Hy).
+      exists v.
+      cbn.
+      rewrite inst_subst inst_persist Hrel.
+      split; [exact Hv|exact Hy].
+    Qed.
+```
+
