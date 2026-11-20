@@ -333,6 +333,17 @@ Module RiscvPmpIrisInstanceWithContracts.
       iDestruct (interp_arrv_agree with H) as "[%Hag Harr_sync_tmp]";
       iRename "Harr_sync_tmp" into H;
       match goal with Hx : _ = _ /\ _ = _ /\ _ = _ |- _ => arr_eqs Hx end.
+    Local Ltac arrv_syncd H := arrv_sync H; pdup.
+    (* The shared opening of a `clem_arrv_*_sound` proof (PLAN-cleanup-2 F4):
+       name the instance's variables after the lemma's context; `clemv_open`
+       first unfolds `clemv_ctx`.  `arrv_open a n e` splits the three
+       RelVal pairs of an arrv triple; the right halves get fresh names, so a
+       proof that names them later (`subst a'`) keeps its own destructs. *)
+    Local Ltac clem_open := let ι := fresh "ι" in intros ι; destruct_syminstance ι.
+    Local Ltac clemv_open :=
+      let ι := fresh "ι" in intros ι; cbv [clemv_ctx] in ι; destruct_syminstance ι.
+    Local Tactic Notation "arrv_open" ident(a) ident(n) ident(e) :=
+      destruct a as [a ?]; destruct n as [n ?]; destruct e as [e ?].
 
     (* bv ring/bit helpers the arrv proofs below share (named after the `arr`
        catalogue they were written for, deleted in PLAN-arrv Phase E) *)
@@ -498,10 +509,8 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_take_first_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_take_first w s t)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv interp_ptstomem].
-      iIntros "[Harr [%Hne _]]". arrv_sync "Harr". pdup.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv interp_ptstomem].
+      iIntros "[Harr [%Hne _]]". arrv_syncd "Harr".
       iDestruct (interp_arrv_take_first with "Harr") as (x r) "(%Hvs & %Hr & Hc & Harr)";
         [exact Hne|].
       iExists x, r. iFrame "Hc Harr". auto.
@@ -510,20 +519,16 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_add_first_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_add_first w s t)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv interp_ptstomem].
-      iIntros "[Harr [Hc [%Hr _]]]". arrv_sync "Harr". pdup.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv interp_ptstomem].
+      iIntros "[Harr [Hc [%Hr _]]]". arrv_syncd "Harr".
       iApply interp_arrv_add_first. iFrame "Harr Hc". auto.
     Qed.
 
     Lemma clem_arrv_add_last_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_add_last w s t)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv interp_ptstomem].
-      iIntros "[Harr [Hc [%Hr _]]]". arrv_sync "Harr". pdup.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv interp_ptstomem].
+      iIntros "[Harr [Hc [%Hr _]]]". arrv_syncd "Harr".
       iApply interp_arrv_add_last. iFrame "Harr Hc". auto.
     Qed.
 
@@ -821,10 +826,8 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_take_last_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_take_last w s t)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv interp_ptstomem].
-      iIntros "[Harr [%Hne _]]". arrv_sync "Harr". pdup.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv interp_ptstomem].
+      iIntros "[Harr [%Hne _]]". arrv_syncd "Harr".
       iDestruct (interp_arrv_take_last with "Harr") as (x r) "(%Hvs & %Hr & Hc & Harr)";
         [exact Hne|].
       iExists x, r. iFrame "Hc Harr". auto.
@@ -833,10 +836,8 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_nonempty_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_nonempty w s t)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv].
-      iIntros "[Harr [%Hne _]]". arrv_sync "Harr". pdup.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv].
+      iIntros "[Harr [%Hne _]]". arrv_syncd "Harr".
       iDestruct (interp_arrv_nonempty with "Harr") as %Hn; [exact Hne|].
       iFrame "Harr". iSplit; [|done]. iPureIntro. split; exact Hn.
     Qed.
@@ -844,7 +845,7 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_empty_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_empty w s t)).
     Proof.
-      intros ι. destruct_syminstance ι.
+      clem_open.
       (* a NonSyncVal address is ruled out by the secLeak precondition *)
       destruct a as [a a']; cbn -[interp_arrv].
       iIntros "[%Ha _]". hnf in Ha. cbn in Ha. subst a'. iApply interp_arrv_empty.
@@ -855,10 +856,10 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_empty_elim_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_empty_elim w s t)).
     Proof.
-      intros ι. destruct_syminstance ι.
+      clem_open.
       destruct a as [a a']; destruct e as [e e'];
         cbn -[interp_arrv].
-      iIntros "Harr". arrv_sync "Harr". pdup. iDestruct (interp_arrv_empty_elim with "Harr") as %Hae.
+      iIntros "Harr". arrv_syncd "Harr". iDestruct (interp_arrv_empty_elim with "Harr") as %Hae.
       destruct w as [|w]; cbn -[interp_arrv].
       - iSplit; [|done]. iSplit; iPureIntro; [split; exact Hae|done].
       - iDestruct (interp_arrv_count0 with "Harr") as %[HL HR].
@@ -871,11 +872,11 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_count0_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_count0 w s t)).
     Proof.
-      intros ι. destruct_syminstance ι. destruct w as [|w].
+      clem_open. destruct w as [|w].
       { cbn -[interp_arrv]. iIntros "(_ & %Hf & _)". done. }
       destruct a as [a a']; destruct e as [e e'];
         cbn -[interp_arrv].
-      iIntros "[Harr _]". arrv_sync "Harr". pdup.
+      iIntros "[Harr _]". arrv_syncd "Harr".
       iDestruct (interp_arrv_count0 with "Harr") as %[HL HR].
       iFrame "Harr". iSplit; [|done]. iPureIntro.
       destruct vs as [vl vr]; cbn in *; subst; reflexivity.
@@ -888,17 +889,15 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_flip_sound `{sailGS2 Σ} (w : nat) (s : Z) (t : string) :
       ValidLemma (clem_lemma (clem_arrv_flip w s t)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv].
-      iIntros "Harr". arrv_sync "Harr". pdup. by iApply interp_arrv_flip.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv].
+      iIntros "Harr". arrv_syncd "Harr". by iApply interp_arrv_flip.
     Qed.
 
     Lemma clem_arrv_join_sound `{sailGS2 Σ} (w : nat) (s : Z) (t1 t2 t : string) :
       ValidLemma (clem_lemma (clem_arrv_join w s t1 t2 t)).
     Proof.
-      intros ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
+      clem_open.
+      arrv_open a n e;
         destruct n2 as [n2 n2']; destruct e2 as [e2 e2'];
         cbn -[interp_arrv].
       iIntros "[H1 H2]". arrv_sync "H1". arrv_sync "H2". pdup. iApply (interp_arrv_join with "[$H1 $H2]").
@@ -907,12 +906,12 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_split_sound `{sailGS2 Σ} (w : nat) (s : Z) (t t1 t2 : string) (r : RegIdx) :
       ValidLemma (clem_lemma (clem_arrv_split w s t t1 t2 r)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e']; destruct k as [k k'];
+      clemv_open.
+      arrv_open a n e; destruct k as [k k'];
         cbn -[interp_arrv RiscvPmpCFGVerifSpec.asn_reg_ptsto].
       (* secLeak k: a NonSyncVal count is ruled out (arrv is False there) *)
       iIntros "[Harr [Hr [[%Hk _] [[%Hle _] _]]]]". hnf in Hk. cbn in Hk. subst k'.
-      arrv_sync "Harr". pdup.
+      arrv_syncd "Harr".
       iDestruct (interp_arrv_split_bv w s k with "Harr") as (v1 v2) "(%Hvs & H1 & H2)"; [exact Hle|].
       iFrame "Hr". iExists v1, v2. iFrame "H1 H2". auto.
     Qed.
@@ -1126,10 +1125,8 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_to_bytes_sound `{sailGS2 Σ} (t : string) :
       ValidLemma (clem_lemma (clem_arrv_to_bytes t)).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv].
-      iIntros "Harr". arrv_sync "Harr". pdup. by iApply interp_arrv_to_bytes.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv].
+      iIntros "Harr". arrv_syncd "Harr". by iApply interp_arrv_to_bytes.
     Qed.
 
     (* the count is 4·k, not a variable, so publicness of the count gives
@@ -1146,7 +1143,7 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_of_bytes_sound `{sailGS2 Σ} (t : string) :
       ValidLemma (clem_lemma (clem_arrv_of_bytes t)).
     Proof.
-      intros ι. destruct_syminstance ι.
+      clem_open.
       destruct a as [a a']; destruct k as [k k']; destruct e as [e e'];
         cbn -[interp_arrv].
       iIntros "[Harr [%Hk _]]".
@@ -1163,10 +1160,8 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_empty_at_sound `{sailGS2 Σ} (w : nat) (s : Z) (t t' : string) :
       ValidLemma (clem_lemma (clem_arrv_empty_at w s t t')).
     Proof.
-      intros ι. cbv [clemv_ctx] in ι. destruct_syminstance ι.
-      destruct a as [a a']; destruct n as [n n']; destruct e as [e e'];
-        cbn -[interp_arrv].
-      iIntros "Harr". arrv_sync "Harr". pdup. iFrame "Harr". iApply interp_arrv_empty.
+      clemv_open. arrv_open a n e; cbn -[interp_arrv].
+      iIntros "Harr". arrv_syncd "Harr". iFrame "Harr". iApply interp_arrv_empty.
     Qed.
 
     (* ---- PLAN-rsa GATE 2: a word's bytes in the open ---- *)
@@ -1188,7 +1183,7 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_regroup_cons_sound `{sailGS2 Σ} (t : string) :
       ValidLemma (clem_lemma (clem_arrv_regroup_cons t)).
     Proof.
-      intros ι. destruct_syminstance ι.
+      clem_open.
       cbn -[interp_arrv]. iIntros "Harr". iApply (interp_arrv_proj with "Harr").
       all: destruct x as [xl xr], r as [rl rr];
         cbn -[bv.le_bytes bv.take bv.drop]; rewrite ?le_bytes_32; reflexivity.
@@ -1197,9 +1192,9 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_word_of_bytes1_sound `{sailGS2 Σ} (t : string) :
       ValidLemma (clem_lemma (clem_arrv_word_of_bytes1 t)).
     Proof.
-      intros ι. destruct_syminstance ι.
+      clem_open.
       destruct a as [a a']; destruct e as [e e']; cbn -[interp_arrv].
-      iIntros "Harr". arrv_sync "Harr". pdup.
+      iIntros "Harr". arrv_syncd "Harr".
       iApply (interp_arrv_of_bytes a (bv.of_N 1) e); [cbn; lia|].
       change (bv.mul (@bv.of_N xlenbits 4) (bv.of_N 1)) with (@bv.of_N xlenbits 4).
       iApply (interp_arrv_proj with "Harr").
@@ -1265,7 +1260,7 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_of_bytes_any_sound `{sailGS2 Σ} (t : string) :
       ValidLemma (clem_lemma (clem_arrv_of_bytes_any t)).
     Proof.
-      intros ι. destruct_syminstance ι.
+      clem_open.
       destruct a as [a a']; destruct k as [k k']; destruct e as [e e'];
         cbn -[interp_arrv].
       iIntros "[Harr [%Hk _]]".
@@ -1324,7 +1319,7 @@ Module RiscvPmpIrisInstanceWithContracts.
     Lemma clem_arrv_of_bytes_al_sound `{sailGS2 Σ} (t : string) :
       ValidLemma (clem_lemma (clem_arrv_of_bytes_al t)).
     Proof.
-      intros ι. destruct_syminstance ι.
+      clem_open.
       destruct a as [a a']; destruct c as [c c']; destruct e as [e e']; cbn -[interp_arrv].
       iIntros "[Harr [%Hc _]]".
       iDestruct (interp_arrv_agree with "Harr") as "[%Hag Harr]".
