@@ -1,6 +1,6 @@
 # PLAN-cleanup-2: proofs and abstractions in the code that survives PLAN-cleanup
 
-DRAFT, 2026-11-17, written by Fable from a READ-ONLY survey. NOT started.
+Written 2026-11-17 by Fable from a READ-ONLY survey. Started 2026-11-20 (see HANDOFF).
 Nothing in this plan was compiled: another agent was working in the tree
 (PLAN-rsa Phase 4), so every "saves N lines" is an estimate and every proof
 change is a proposal that still has to be tried.
@@ -12,10 +12,12 @@ helpers that live in the wrong file, and comments that record history.
 
 ## HANDOFF
 
-- State: draft, uncommitted. No step started. No decision is waiting on Emiel
-  except the four questions in §6.
-- Start condition: PLAN-cleanup is merged (or at least its Phase 3 and
-  Phase 4 are green on `issue/cleanup`). Line numbers below are those of
+- State (2026-11-20): STARTED on branch `issue/cleanup-2`, created from
+  KatamaranRel 1ba8c689. PLAN-cleanup is merged there (2caf492f), and the
+  `.vo` files in the main tree are fresh. The four §6 questions are answered
+  (see §6). No decision is waiting on Emiel. Coordinator mode: one
+  phase-worker per phase, with the model taken from each step's bracket.
+- Start condition (met): PLAN-cleanup is merged. Line numbers below are those of
   2026-11-17 on `issue/rsa-muladd` at 436ac946; PLAN-cleanup moves most of
   them. Find every site again by the NAME given, not by the line.
 - First step: Phase A, step A1.
@@ -577,6 +579,17 @@ two thirds of the lines and the two items that change how the code reads
   instead of two): a separate plan after PLAN-triple-shape, or drop it?
 
 None of these blocks Phases A–D.
+
+**Answers (Emiel, 2026-11-20):**
+- **Q1:** archive the commented-out block, and delete the stale TODO
+  "Two false goals admitted" (step A6).
+- **Q2:** move the general lemmas into `theories/Bitvector.v` (step C1).
+  Emiel notes that Steven's work may soon make this move obsolete, so keep
+  it a plain move and do not reorganise Bitvector.v around it.
+- **Q3:** the F7 move into `Validity.v` is accepted. F7 no longer needs to
+  ask first.
+- **Q4:** yes, `gen_prog_contract` as a `SegSpec` becomes its own plan,
+  after PLAN-triple-shape. It is OUT of this plan's scope.
 
 ## 7. What is NOT verified
 
