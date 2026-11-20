@@ -85,65 +85,34 @@ Qed.
 
 (* ---- 2. THE TAIL BLOCK (G, IN, KN, MT inside) IS VALID -------------------- *)
 
-Definition tail_blockV (i : nat) : option (BlkAnnotV blkValid) :=
-  if Nat.eqb i 12 then Some (MkBlkAnnotV MuladdParamLoopG.gRecBlk g_valid)
-  else if Nat.eqb i 67 then Some (MkBlkAnnotV _ in_valid)
-  else if Nat.eqb i 114 then Some (MkBlkAnnotV _ kn_valid)
-  else if Nat.eqb i 141 then Some (MkBlkAnnotV _ mt_valid)
-  else None.
-
 Definition tail_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) => MkAnnotInstrV (MuladdParamTail.tail_before i) ins
-                               (MuladdParamTail.tail_after i) (tail_blockV i))
-    (List.combine (List.seq 0 (length MuladdParamTail.tail_instrs)) MuladdParamTail.tail_instrs).
-
-Lemma tail_erase : List.map eraseV tail_annotV = MuladdParamTail.tail_annot.
-Proof.
-  unfold tail_annotV, MuladdParamTail.tail_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV, tail_blockV, MuladdParamTail.tail_block. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
-Lemma tail_code : List.map aiv_instr tail_annotV = MuladdParamTail.tail_instrs.
-Proof.
-  unfold tail_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length MuladdParamTail.tail_instrs)) MuladdParamTail.tail_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+  withBlksV (blkAt 12 MuladdParamLoopG.gRecBlk g_valid
+            (blkAt 67 (MuladdParamLoopN.lnBlk MuladdParamLoopI.lnIN (@MuladdParamLoopI.k_scratch)) in_valid
+            (blkAt 114 (MuladdParamLoopN.lnBlk MuladdParamLoopK.lnKN (@MuladdParamLoopK.k_scratch)) kn_valid
+            (blkAt 141 (MuladdParamLoopN.lnBlk MuladdParamLoopM.lnMT (@MuladdParamLoopM.k_scratch)) mt_valid
+             noBlk))))
+    MuladdParamTail.tail_annot.
 
 Lemma tail_valid : blkValid MuladdParamTail.tailBlk.
 Proof.
   exact (blkValid_of_spec MuladdParamTail.tailSpec tail_annotV _
-           tail_code tail_erase MuladdParamTailVC.valid_tail).
+           eq_refl eq_refl MuladdParamTailVC.valid_tail).
 Qed.
 
 (* ---- 3. THE WHOLE FUNCTION: TYPED ANNOTATIONS AND THE SEAL --------------- *)
 
-Definition sym6_blockV (i : nat) : option (BlkAnnotV blkValid) :=
-  if Nat.eqb i 84 then Some (MkBlkAnnotV MuladdParamLoopDAng.dAngBlk dAng_valid)
-  else if Nat.eqb i 113 then Some (MkBlkAnnotV MuladdParamLoopD0.d0Blk d0_valid)
-  else if Nat.eqb i 123 then Some (MkBlkAnnotV MuladdParamTail.tailBlk tail_valid)
-  else None.
-
 Definition sym6_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) => MkAnnotInstrV (sym6_before i) ins (sym6_after i) (sym6_blockV i))
-    (List.combine (List.seq 0 (length sym6_instrs)) sym6_instrs).
+  withBlksV (blkAt 84 MuladdParamLoopDAng.dAngBlk dAng_valid
+            (blkAt 113 MuladdParamLoopD0.d0Blk d0_valid
+            (blkAt 123 MuladdParamTail.tailBlk tail_valid noBlk)))
+    sym6_annot.
 
+(* both by conversion: the list is closed (PLAN-cleanup-2 C2) *)
 Lemma sym6_erase : List.map eraseV sym6_annotV = sym6_annot.
-Proof.
-  unfold sym6_annotV, sym6_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV, sym6_blockV, sym6_block. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma sym6_code : List.map aiv_instr sym6_annotV = sym6_instrs.
-Proof.
-  unfold sym6_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length sym6_instrs)) sym6_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma sym6_valid : ValidCFGVerifierContract sym6.
 Proof.

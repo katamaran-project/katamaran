@@ -41,54 +41,25 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* sub2_annot, typed: br_i31_sub at index 20 carries S1a's validity *)
 Definition sub2_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 20 then Some (MkBlkAnnotV (subBlk "va" "vb") sub_valid) else None))
-    (List.combine (List.seq 0 (length sub2_instrs)) sub2_instrs).
-
-Lemma sub2_erase : List.map eraseV sub2_annotV = sub2_annot.
-Proof.
-  unfold sub2_annotV, sub2_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
-Lemma sub2_code : List.map aiv_instr sub2_annotV = sub2_instrs.
-Proof.
-  unfold sub2_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length sub2_instrs)) sub2_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+  withBlksV (blkAt 20 (subBlk "va" "vb") sub_valid noBlk) sub2_annot.
 
 Lemma sub2_valid : blkValid sub2Blk.
 Proof.
   exact (blkValid_of_spec sub2Spec sub2_annotV _
-           sub2_code sub2_erase valid_sub2).
+           eq_refl eq_refl valid_sub2).
 Qed.
 
 (* ---- 2. THE WHOLE PROGRAM'S CONTRACT IS VALID ---------------------------- *)
 
 Definition s1b_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 2 then Some (MkBlkAnnotV sub2Blk sub2_valid) else None))
-    (List.combine (List.seq 0 (length s1b_instrs)) s1b_instrs).
+  withBlksV (blkAt 2 sub2Blk sub2_valid noBlk) s1b_annot.
 
+(* both by conversion: the list is closed (PLAN-cleanup-2 C2) *)
 Lemma s1b_erase : List.map eraseV s1b_annotV = s1b_annot.
-Proof.
-  unfold s1b_annotV, s1b_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma s1b_code : List.map aiv_instr s1b_annotV = s1b_instrs.
-Proof.
-  unfold s1b_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length s1b_instrs)) s1b_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma s1b_valid : ValidCFGVerifierContract s1bRec.
 Proof.

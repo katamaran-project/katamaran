@@ -57,25 +57,7 @@ Qed.
 (* sub_annot, typed: the loop block at index 11 carries its validity *)
 Definition sub_annotV_g ta tb (Hl : blkValid (lnBlk (lnSub ta tb) (@sub_scratch)))
   : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 11 then Some (MkBlkAnnotV _ Hl) else None))
-    (List.combine (List.seq 0 (length sub_instrs)) sub_instrs).
-
-Lemma sub_erase_g ta tb Hl : List.map eraseV (sub_annotV_g ta tb Hl) = sub_annot ta tb.
-Proof.
-  unfold sub_annotV_g, sub_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
-Lemma sub_code_g ta tb Hl : List.map aiv_instr (sub_annotV_g ta tb Hl) = sub_instrs.
-Proof.
-  unfold sub_annotV_g. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length sub_instrs)) sub_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+  withBlksV (blkAt 11 (lnBlk (lnSub ta tb) (@sub_scratch)) Hl noBlk) (sub_annot ta tb).
 
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma sub_valid_g ta tb
@@ -85,7 +67,7 @@ Lemma sub_valid_g ta tb
 Proof.
   set (Hl := sub_loop_valid_g ta tb Hloop).
   exact (blkValid_of_spec (subSpec ta tb) (sub_annotV_g ta tb Hl) _
-           (sub_code_g ta tb Hl) (sub_erase_g ta tb Hl) Hsub).
+           eq_refl eq_refl Hsub).
 Qed.
 
 (* at S1a's own tags *)
@@ -95,25 +77,14 @@ Proof. exact (sub_valid_g "va" "vb" valid_sub_loop valid_sub). Qed.
 (* ---- 3. THE WHOLE PROGRAM'S CONTRACT IS VALID ---------------------------- *)
 
 Definition s1a_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 2 then Some (MkBlkAnnotV (subBlk "va" "vb") sub_valid) else None))
-    (List.combine (List.seq 0 (length s1a_instrs)) s1a_instrs).
+  withBlksV (blkAt 2 (subBlk "va" "vb") sub_valid noBlk) s1a_annot.
 
+(* both by conversion: the list is closed (PLAN-cleanup-2 C2) *)
 Lemma s1a_erase : List.map eraseV s1a_annotV = s1a_annot.
-Proof.
-  unfold s1a_annotV, s1a_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma s1a_code : List.map aiv_instr s1a_annotV = s1a_instrs.
-Proof.
-  unfold s1a_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length s1a_instrs)) s1a_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma s1a_valid : ValidCFGVerifierContract s1aRec.
 Proof.

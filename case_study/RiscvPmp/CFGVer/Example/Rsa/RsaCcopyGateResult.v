@@ -50,59 +50,26 @@ Qed.
 (* ---- 2. br_ccopy IS A VALID BLOCK ---------------------------------------- *)
 
 Definition ccf_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 3 then Some (MkBlkAnnotV _ ccl_loop_valid) else None))
-    (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs).
-
-Lemma ccf_erase : List.map eraseV ccf_annotV = ccf_annot "vs" "dv".
-Proof.
-  unfold ccf_annotV, ccf_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
-Lemma ccf_code : List.map aiv_instr ccf_annotV = ccopy_instrs.
-Proof.
-  unfold ccf_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+  withBlksV (blkAt 3 (cclBlk "vs" "dv") ccl_loop_valid noBlk) (ccf_annot "vs" "dv").
 
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma ccf_valid : blkValid (ccfBlk "vs" "dv").
 Proof.
   exact (blkValid_of_spec (ccfSpec_g false "vs" "dv") ccf_annotV _
-           ccf_code ccf_erase valid_ccf).
+           eq_refl eq_refl valid_ccf).
 Qed.
 
 (* ---- 3. THE HARNESS'S CONTRACT IS VALID ----------------------------------- *)
 
 Definition cg_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV
-                (if Nat.eqb i 0 then List.app (way_in "dv") (way_in "vs")
-                 else if Nat.eqb i 1 then List.app (way_back "dv" "hx" (clem_arrv_of_bytes_any "dv"))
-                                                   (way_back "vs" "hy" (clem_arrv_of_bytes "vs"))
-                 else nil) ins nil
-                (if Nat.eqb i 2 then Some (MkBlkAnnotV (ccfBlk "vs" "dv") ccf_valid) else None))
-    (List.combine (List.seq 0 (length ccf_instrs)) ccf_instrs).
+  withBlksV (blkAt 2 (ccfBlk "vs" "dv") ccf_valid noBlk) cg_annot.
 
+(* both by conversion: the list is closed (PLAN-cleanup-2 C2) *)
 Lemma cg_erase : List.map eraseV cg_annotV = cg_annot.
-Proof.
-  unfold cg_annotV, cg_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma cg_code : List.map aiv_instr cg_annotV = ccf_instrs.
-Proof.
-  unfold cg_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length ccf_instrs)) ccf_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma cg_valid : ValidCFGVerifierContract (cgRec false cg_post).
 Proof.
