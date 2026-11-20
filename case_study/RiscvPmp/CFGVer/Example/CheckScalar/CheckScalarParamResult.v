@@ -194,13 +194,11 @@ Proof.
   { rewrite klen_words_N in Hfit. unfold lenAddr in Hfit. change (2 ^ 12)%N with 4096%N in Hfit.
     pose proof (N.div_mod (bv.bin l + 3) 4 ltac:(lia)).
     pose proof (N.mod_lt (bv.bin l + 3) 4 ltac:(lia)). lia. }
-  apply (ni_of_cells (regs' := map (concretize_reg_q (cs_ι init_addr l)) cs_regs)
-                     (cs := cs_mem_specs init_addr l));
+  apply (gen_prog_ni "p" _ cs_regs (asn.formula formula_true) 144 cs_data cs_instrs 40
+           (asn.formula formula_true) (cs_ι init_addr l) init_addr);
     [ apply compile_clear; lia | apply compile_in_range; [lia | assumption]
     | apply perm_of_eq; cbn; rewrite bv.of_N_add; reflexivity
-    | apply perm_of_eq; apply check_scalar_cells; exact Hlb | ].
-  apply (gen_prog_noninterferent "p" _ cs_regs (asn.formula formula_true) 144 cs_data cs_instrs 40
-           (asn.formula formula_true) (cs_ι init_addr l) init_addr).
+    | apply perm_of_eq; apply check_scalar_cells; exact Hlb | idtac .. ].
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

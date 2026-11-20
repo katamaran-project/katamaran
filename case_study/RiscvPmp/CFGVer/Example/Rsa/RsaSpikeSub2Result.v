@@ -200,11 +200,8 @@ Proof.
     replace (sp - 16 + 4 * N.of_nat 2)%N with (sp - 16 + 4 + 4)%N by lia.
     replace (sp - 16 + 4 * N.of_nat 3)%N with (sp - 16 + 4 + 4 + 4)%N by lia.
     reflexivity. }
-  apply (ni_of_cells
-           (regs' := map (concretize_reg_q (sub2_call_ι init_addr xa xb sp h)) s1b_regs)
-           (cs := concretize_data (sub2_call_ι init_addr xa xb sp h)
-                    (init_addr + 204) s1b_data));
-    [ | | | | ].
+  apply (gen_prog_ni "q" _ s1b_regs s1b_facts 204 s1b_data s1b_instrs 10
+           s1b_post (sub2_call_ι init_addr xa xb sp h) init_addr).
   { (* clear of the code: the three premises *)
     unfold clear_of_code, sub2_call_mem, sub2_call_blocks, blk_end. cbn [blocks blk_addr blk_words].
     change (length s1b_instrs) with 51%nat.
@@ -217,8 +214,6 @@ Proof.
     rewrite Hxa Hxb Hc Hf. unfold cells, sub2_call_mem, sub2_call_blocks.
     cbn [blocks List.map concat blk_addr blk_words words_at val_spec_map].
     rewrite Hfr !words_at_repeat app_nil_r. reflexivity. }
-  apply (gen_prog_noninterferent "q" _ s1b_regs s1b_facts 204 s1b_data s1b_instrs 10
-           s1b_post (sub2_call_ι init_addr xa xb sp h) init_addr).
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

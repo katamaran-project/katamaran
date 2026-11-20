@@ -247,11 +247,8 @@ Proof.
                    (sub_call_ι init_addr xa xb h))) = (xb + 4)%N).
   { cbn -[bv.add bv.of_N]. rewrite bv.of_N_add. apply bv.bin_of_N_small.
     change (bv.exp2 xlenbits) with 4294967296%N in *. lia. }
-  apply (ni_of_cells
-           (regs' := map (concretize_reg_q (sub_call_ι init_addr xa xb h)) s1a_regs)
-           (cs := concretize_data (sub_call_ι init_addr xa xb h)
-                    (init_addr + 124) s1a_data));
-    [ | | | | ].
+  apply (gen_prog_ni "q" _ s1a_regs s1a_facts 124 s1a_data s1a_instrs 10
+           s1a_post (sub_call_ι init_addr xa xb h) init_addr).
   { (* clear of the code: the two premises *)
     unfold clear_of_code, sub_call_mem, sub_call_blocks, blk_end. cbn [blocks blk_addr blk_words].
     change (length s1a_instrs) with 31%nat.
@@ -265,8 +262,6 @@ Proof.
     cbn [blocks List.map concat blk_addr blk_words words_at].
     rewrite !words_at_repeat. rewrite !app_nil_r. cbn [pub_spec].
     reflexivity. }
-  apply (gen_prog_noninterferent "q" _ s1a_regs s1a_facts 124 s1a_data s1a_instrs 10
-           s1a_post (sub_call_ι init_addr xa xb h) init_addr).
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

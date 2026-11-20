@@ -240,10 +240,8 @@ Proof.
     rewrite bv.of_N_add. apply bv.bin_of_N_small.
     replace (Z.to_N (bv.truncz 32 4)) with 4%N by reflexivity.
     replace (bv.exp2 32) with 4294967296%N by reflexivity. lia. }
-  apply (ni_of_cells
-           (regs' := map (concretize_reg_q ι) cg_regs)
-           (cs := concretize_data ι (init_addr + 64) (cg_data false)));
-    [ | | | | ].
+  apply (gen_prog_ni "q" _ cg_regs cg_facts 64 (cg_data false) ccf_instrs 10
+           cg_post ι init_addr).
   { (* clear of the code: the two premises *)
     unfold clear_of_code, cc_mem, cc_blocks, blk_end. cbn [blocks blk_addr blk_words].
     change (length ccf_instrs) with 16%nat.
@@ -257,8 +255,6 @@ Proof.
     cbn [blocks List.map concat blk_addr blk_words words_at].
     rewrite !words_at_repeat. rewrite !app_nil_r. cbn [pub_spec].
     cbn [val_spec_map]. apply perm_skip. symmetry. apply Permutation_middle. }
-  apply (gen_prog_noninterferent "q" _ cg_regs cg_facts 64 (cg_data false) ccf_instrs 10
-           cg_post ι init_addr).
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

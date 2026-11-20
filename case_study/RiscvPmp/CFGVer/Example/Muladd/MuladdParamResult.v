@@ -346,16 +346,14 @@ Proof.
   { unfold fits, layout_size in Hfit0. unfold muladd_data in Hfit0. simpl in Hfit0.
     rewrite !repeat_length in Hfit0. rewrite !N2Nat.id in Hfit0.
     rewrite <- !M_mlenN in Hfit0. rewrite ?Hl in Hfit0. lia. }
-  apply (ni_of_cells (regs' := map (concretize_reg_q (sym_ι init_addr b)) sym_regs)
-                     (cs := sym_mem_specs init_addr b));
+  apply (gen_prog_ni "p" _ sym_regs sym_facts 1128 sym_data sym6_instrs 250
+           (asn.formula formula_true) (sym_ι init_addr b) init_addr);
     [ apply compile_clear; lia | apply compile_in_range; [lia | assumption]
     | apply perm_of_eq; unfold muladd_regs; cbn -[mlenN M x_off bv.add];
       rewrite !ofN_add32; unfold x_off; rewrite -M_mlenN;
       replace (init_addr + 1148 + 4 * N.of_nat (mlenN b))%N
         with (init_addr + (1148 + 4 * N.of_nat (mlenN b)))%N by lia; reflexivity
-    | apply perm_of_eq; apply muladd_cells; exact Hb | ].
-  apply (gen_prog_noninterferent "p" _ sym_regs sym_facts 1128 sym_data sym6_instrs 250
-           (asn.formula formula_true) (sym_ι init_addr b) init_addr).
+    | apply perm_of_eq; apply muladd_cells; exact Hb | idtac .. ].
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.
