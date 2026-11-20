@@ -36,17 +36,10 @@ Import iris.algebra.excl.
 Import iris.algebra.gmap.
 From Katamaran Require RiscvPmp.CFGVer.Example.CheckScalar.CheckScalarPtrVC.
 
-Lemma csp_erase : List.map eraseV cs_annotV = cs_annot.
-Proof.
-  unfold cs_annotV, cs_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV, cs_blockV, cs_block. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
 Lemma csp_valid : ValidCFGVerifierContract csp.
 Proof.
   apply (@ValidCFGVerifierContract_intro _ csp cs_annotV).
-  - rewrite csp_erase. exact CheckScalarPtrVC.valid_csp.
+  - rewrite cs_erase. exact CheckScalarPtrVC.valid_csp.
   - exact cs_code.
 Qed.
 
