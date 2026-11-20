@@ -38,8 +38,6 @@ Definition memset_instrs : list AST := List.skipn 2 msf_instrs.
 (* its byte loop: instructions 2..5 of memset_instrs (+8..+20) *)
 Definition msl_instrs : list AST := List.firstn 4 (List.skipn 2 memset_instrs).
 
-Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd a n.
 
 (* ------------------------------------------------------------------------ *)
 (* 1. THE BYTE LOOP (PLAN-arrv-auto P3: a non-tail self-call)                *)

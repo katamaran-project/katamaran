@@ -44,8 +44,6 @@ Definition memcpy_instrs : list AST := List.skipn 2 mcf_instrs.
 (* its byte loop: instructions 2..7 of memcpy_instrs (+8..+28) *)
 Definition mcl_instrs : list AST := List.firstn 6 (List.skipn 2 memcpy_instrs).
 
-Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd a n.
 
 (* ------------------------------------------------------------------------ *)
 (* 1. THE BYTE LOOP (PLAN-arrv-auto P3: a non-tail self-call)                *)

@@ -177,7 +177,6 @@ Definition subSpec (ta tb : string) : SegSpec subCtx [ctx] :=
 Definition subRec (ta tb : string) : @CFGVerifierContract subCtx := ss_contract (subSpec ta tb).
 Definition subBlk (ta tb : string) : BlkAnnot := ss_blk (subSpec ta tb).
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 (* No ghosts around the loop: it is a suffix-form self-call (PLAN-arrv-auto
    P3), so it takes a's and b's limb arrays as they are and hands them back

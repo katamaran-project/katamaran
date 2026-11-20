@@ -18,13 +18,7 @@ From Katamaran Require RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopD
   RiscvPmp.CFGVer.Example.Muladd.MuladdParamTail.
 From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
-Definition t_off {Σ} (t : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd t (term_val ty_xlenbits (bv.of_Z z)).
 
-Definition asn_in_range {Σ} (x : Term Σ ty_xlenbits) : Assertion Σ :=
-  asn.formula (formula_relop bop.le
-    (term_binop bop.plus (term_unop uop.unsigned x) (term_val ty.int 4%Z))
-    (term_val ty.int (Z.of_N maxAddr))).
 
 Definition asn_neq0 {Σ} (t : Term Σ ty_xlenbits) : Assertion Σ :=
   asn.formula (formula_relop bop.neq t (term_val ty_xlenbits bv.zero)).
@@ -99,7 +93,6 @@ Definition sym_facts : Assertion (symCtx ▻ "a"∷ty_xlenbits) :=
         (term_val ty_xlenbits (bv.of_N 0x3fffffff)))
     ∗ gen_base_bound (term_var "p") 1148 )%asn.
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 Definition take_top : list Annot :=
   [ cl (clem_arrv_nonempty 4 4 "Dx"); cl (clem_arrv_take_last 4 4 "Dx") ].
 Definition sym6_before (i : nat) : list Annot :=

@@ -4,7 +4,6 @@ From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
 From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN.
 
-Definition k_mask31 : Val ty_xlenbits := bv.of_N 2147483647.
 
 Definition k_instrs : list AST :=
   [ LOAD (bv.of_Z 0) T6 S1 false WORD

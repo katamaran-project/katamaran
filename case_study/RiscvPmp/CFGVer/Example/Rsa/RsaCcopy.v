@@ -182,8 +182,6 @@ Definition ccopy_instrs : list AST := List.skipn 2 ccf_instrs.
 (* its loop: instructions 3..12 of ccopy_instrs (+12..+48) *)
 Definition ccl_instrs : list AST := List.firstn 10 (List.skipn 3 ccopy_instrs).
 
-Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd a n.
 Definition t_sub {Σ} (a b : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvsub a b.
 Definition t_lit {Σ} (k : nat) : Term Σ ty_xlenbits := term_val ty_xlenbits (bv.of_N (N.of_nat k)).
@@ -382,7 +380,6 @@ Definition ccfRec_g (swap : bool) (ts td : string) : @CFGVerifierContract ccfCtx
 Definition ccfRec := ccfRec_g false.
 Definition ccfBlk (ts td : string) : BlkAnnot := ss_blk (ccfSpec_g false ts td).
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 (* No ghosts: the loop block on instruction 3 (after the `add a3`; the
    beqz's taken path is refuted, n = nl + 4 with nl < 2^31) takes the whole

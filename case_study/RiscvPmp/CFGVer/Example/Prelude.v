@@ -80,3 +80,27 @@ Export RiscvPmp.Sig.
 Export iris.proofmode.tactics.
 Export asn.notations.
 Export TermNotations.
+
+(* ------------------------------------------------------------------------- *)
+(* Small definitions the example files each used to define for themselves    *)
+(* (PLAN-cleanup-2 C3).  All transparent: vm_compute unfolds them, so no VC  *)
+(* changes.  A file that needs a DIFFERENT body under one of these names     *)
+(* (RsaSpikeSub's t_end, RsaMemmove's t_off) still defines its own, which    *)
+(* shadows this one.                                                         *)
+(* ------------------------------------------------------------------------- *)
+Definition cl (k : CLem) : Annot := AnnotCLemma k.
+
+(* a + n *)
+Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
+  term_binop bop.bvadd a n.
+
+(* t + z, z a literal *)
+Definition t_off {Σ} (t : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
+  term_binop bop.bvadd t (term_val ty_xlenbits (bv.of_Z z)).
+
+Definition asn_in_range {Σ} (x : Term Σ ty_xlenbits) : Assertion Σ :=
+  asn.formula (formula_relop bop.le
+    (term_binop bop.plus (term_unop uop.unsigned x) (term_val ty.int 4%Z))
+    (term_val ty.int (Z.of_N maxAddr))).
+
+Definition k_mask31 : Val ty_xlenbits := bv.of_N 2147483647.

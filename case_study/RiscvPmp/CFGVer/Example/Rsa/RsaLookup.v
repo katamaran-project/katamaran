@@ -134,7 +134,6 @@ Proof. Time Fail solve [solve_mb_vc]. Abort.
 (* syntactic.  The body cuts slot u "ts" off "tr" (split at s8 = m), takes  *)
 (* its header word (not read), hands the limbs to the v-loop, puts the      *)
 (* header back.  The table's and t2's values are not tracked.               *)
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 Definition tv {Σ} (z : Z) : Term Σ ty_xlenbits := term_val ty_xlenbits (bv.of_Z z).
 Definition tm {Σ} (a b : Term Σ ty_xlenbits) : Term Σ ty_xlenbits := term_binop bop.bvmul a b.
 (* a - b, as peval writes it *)

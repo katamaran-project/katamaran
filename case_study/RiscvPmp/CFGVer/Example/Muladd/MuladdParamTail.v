@@ -21,13 +21,7 @@ From Katamaran Require RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopG
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN.
 From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
-Definition t_off {Σ} (t : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd t (term_val ty_xlenbits (bv.of_Z z)).
 
-Definition asn_in_range {Σ} (x : Term Σ ty_xlenbits) : Assertion Σ :=
-  asn.formula (formula_relop bop.le
-    (term_binop bop.plus (term_unop uop.unsigned x) (term_val ty.int 4%Z))
-    (term_val ty.int (Z.of_N maxAddr))).
 
 Definition asn_neq0 {Σ} (t : Term Σ ty_xlenbits) : Assertion Σ :=
   asn.formula (formula_relop bop.neq t (term_val ty_xlenbits bv.zero)).
@@ -52,7 +46,6 @@ Definition t_mlen_addr {Σ} (base b : Term Σ ty_xlenbits) (k : Z) : Term Σ ty_
 Definition t_cnt {Σ} (k : Z) (b : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd (term_val ty_xlenbits (bv.of_Z k)) (t_mlen b).
 
-Definition k_mask31 : Val ty_xlenbits := bv.of_N 2147483647.
 
 Definition tailCtx : LCtx :=
   ["q"∷ty_xlenbits; "x"∷ty_xlenbits; "m"∷ty_xlenbits; "sp"∷ty_xlenbits;
@@ -120,7 +113,6 @@ Definition tail_pre : Assertion (tailCtx ▻ "a"∷ty_xlenbits) :=
 Definition tail_post : Assertion (tailCtx ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) :=
   (asn.formula formula_true)%asn.
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 (* Every array's TAG is read off the LoopN records (PLAN-arrv D16).  The
    loops are suffix-form self-calls (PLAN-arrv-auto P3): each hands back
