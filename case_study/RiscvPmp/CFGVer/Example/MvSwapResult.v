@@ -62,11 +62,9 @@ Lemma swap_noninterferent_param (init_addr : N) :
 Proof.
   intros Hbound.
   set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
-  apply (ni_of_cells (regs' := map (concretize_reg_q ι) swap_regs_q) (cs := []));
-    [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
-  apply (gen_prog_noninterferent "p" _ swap_regs_q (asn.formula formula_true) 12 []
-           swap_instrs 5 (asn.formula formula_true) ι init_addr).
+  apply (gen_prog_ni "p" _ swap_regs_q (asn.formula formula_true) 12 []
+           swap_instrs 5 (asn.formula formula_true) ι init_addr);
+    [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity | idtac ..].
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

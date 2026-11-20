@@ -56,26 +56,23 @@ Lemma modpow_win_full_noninterferent_param (init_addr : N) :
 Proof.
   intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
   set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
-  apply (ni_of_cells (regs' := map (concretize_reg_q ι) modpow_win_full_regs_q)
-                     (cs := concretize_data ι (init_addr + 112) modpow_win_full_data_q)).
+  apply (gen_prog_ni "p" _ modpow_win_full_regs_q (asn.formula formula_true) 112
+           modpow_win_full_data_q modpow_win_full_instrs 150 (asn.formula formula_true) ι init_addr).
   - apply compile_clear; lia.
   - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
   - apply perm_of_eq. cbn. rewrite !bv.of_N_add. reflexivity.
   - apply perm_of_eq. cbn. simpl. solve_cells_eq.
-  - (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
-    apply (gen_prog_noninterferent "p" _ modpow_win_full_regs_q (asn.formula formula_true) 112
-             modpow_win_full_data_q modpow_win_full_instrs 150 (asn.formula formula_true) ι init_addr).
-    + reflexivity.
-    + repeat constructor.
-    + apply Prelude.nodup_fixed. reflexivity.
-    + intros Σ' H'. iPureIntro. split; exact I.
-    + cbn. repeat split; unfold maxAddr, minAddr; lia.
-    + apply Adequacy.contig_data_layout.
-      * cbn. lia.
-      * intros i s Hi.
-        exact (concretize_data_addrs ι modpow_win_full_data_q I (init_addr + 112) i s Hi).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - cbn. repeat split; unfold maxAddr, minAddr; lia.
+  - apply Adequacy.contig_data_layout.
     + cbn. lia.
-    + solve_valid valid_modpow_win_full_cfg_contract_param.
+    + intros i s Hi.
+      exact (concretize_data_addrs ι modpow_win_full_data_q I (init_addr + 112) i s Hi).
+  - cbn. lia.
+  - solve_valid valid_modpow_win_full_cfg_contract_param.
 Qed.
 
 (* SANITY CHECK (PLAN-spec-layer D20): the universal theorem at the

@@ -119,11 +119,8 @@ Proof.
     change (data_count _ (term_var "l")) with (N.to_nat (bv.bin l)). lia. }
   pose proof (Nat.div_mod (N.to_nat (bv.bin l) + 3) 4 ltac:(lia)).
   pose proof (Nat.mod_upper_bound (N.to_nat (bv.bin l) + 3) 4 ltac:(lia)).
-  apply (ni_of_cells
-           (regs' := map (concretize_reg_q (csp_ι init_addr ka l)) csp_regs)
-           (cs := concretize_data (csp_ι init_addr ka l)
-                    (init_addr + 144) csp_data));
-    [ | | | | ].
+  apply (gen_prog_ni "p" _ csp_regs (asn.formula formula_true) 144 csp_data cs_instrs 40
+           (asn.formula formula_true) (csp_ι init_addr ka l) init_addr).
   { (* clear of the code: P256_N right after it, k by the premise *)
     unfold clear_of_code, check_scalar_ptr_mem, check_scalar_ptr_blocks, blk_end.
     cbn [blocks blk_addr blk_words].
@@ -144,8 +141,6 @@ Proof.
     cbn [blocks List.map concat blk_addr blk_words].
     rewrite !words_at_repeat. rewrite !app_nil_r. cbn [pub_spec].
     reflexivity. }
-  apply (gen_prog_noninterferent "p" _ csp_regs (asn.formula formula_true) 144 csp_data cs_instrs 40
-           (asn.formula formula_true) (csp_ι init_addr ka l) init_addr).
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.
