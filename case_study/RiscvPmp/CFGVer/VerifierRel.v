@@ -156,10 +156,6 @@ Section CFGVerificationDerived.
       intros c. destruct c; reflexivity.
     Qed.
 
-    #[export] Instance mono_cchunk_gc :
-      Monotonic (MHeapSpec eq) cchunk_gc.
-    Proof. firstorder. Qed.
-
     (* The GC bind inserted into cexec_cfg_addr's step rewrites the heap and never inspects
        the postcondition, so the equation holds definitionally. *)
     Lemma cgc_binds_heap {A} (k : CHeapSpec A) (Φ : A -> SCHeap -> Prop) (h : SCHeap) :
@@ -428,64 +424,6 @@ Section CFGVerificationDerived.
                    end))
             end
         end.
-
-    Import (hints) CStoreSpec.
-
-    #[export] Instance mono_cexec_instruction {i a np w} :
-      Monotonic (MHeapSpec eq) (cexec_instruction i a np w).
-    Proof. typeclasses eauto. Qed.
-
-    (* mono_cexec_cfg_addr's `typeclasses eauto` needs these for the two ghost
-       binds, exactly as it needs mono_cchunk_gc for chunk_gc's. *)
-    #[export] Instance mono_cexec_ghost {a} :
-      Monotonic (MHeapSpec eq) (cexec_ghost a).
-    Proof. destruct a; typeclasses eauto. Qed.
-
-    #[export] Instance mono_cexec_ghosts {gs} :
-      Monotonic (MHeapSpec eq) (cexec_ghosts gs).
-    Proof. induction gs; cbn; typeclasses eauto. Qed.
-
-    #[export] Instance mono_cauto_ghosts :
-      Monotonic (MHeapSpec eq) cauto_ghosts.
-    Proof.
-      intros P Q PQ h [gs H]. exists gs.
-      exact (mono_cexec_ghosts PQ h H).
-    Qed.
-
-    #[export] Instance mono_cexec_before {ai} :
-      Monotonic (MHeapSpec eq) (cexec_before ai).
-    Proof. unfold cexec_before. typeclasses eauto. Qed.
-
-    #[export] Instance mono_cauto_close {self} :
-      Monotonic (MHeapSpec eq) (cauto_close self).
-    Proof. destruct self; cbn; typeclasses eauto. Qed.
-
-    #[export] Instance mono_cexec_block_at {b fx v} :
-      Monotonic (MHeapSpec eq) (cexec_block_at b fx v).
-    Proof. unfold cexec_block_at. typeclasses eauto. Qed.
-
-    #[export] Instance mono_cexec_block {b v} :
-      Monotonic (MHeapSpec eq) (cexec_block b v).
-    Proof. unfold cexec_block. typeclasses eauto. Qed.
-
-    #[export] Instance mono_cexec_block_chk {instrs b v} :
-      Monotonic (MHeapSpec eq) (cexec_block_chk instrs b v).
-    Proof. unfold cexec_block_chk, cexec_block. typeclasses eauto. Qed.
-
-    #[export] Instance mono_cexec_cfg_addr {instrs words cexit fuel self first apc anp} :
-      Monotonic (MHeapSpec eq) (cexec_cfg_addr instrs words cexit fuel self first apc anp).
-    Proof.
-      revert first apc anp. induction fuel; intros first apc anp.
-      - typeclasses eauto.
-      - cbn [cexec_cfg_addr]. destruct (ty.RVToOption apc) as [v|].
-        + cbn [CHeapSpec.angelic_binary].
-          destruct (negb first && exit_hit cexit v);
-            destruct self as [[b fx]|]; destruct first;
-            cbn [CHeapSpec.pure CHeapSpec.error bind];
-            try destruct (instrs !! v) as [ai|]; try destruct (ai_block ai);
-            unfold cexec_block_chk, cexec_block; typeclasses eauto.
-        + typeclasses eauto.
-    Qed.
 
   End Shallow.
 
