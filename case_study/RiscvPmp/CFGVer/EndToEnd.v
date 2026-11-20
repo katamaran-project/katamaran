@@ -803,6 +803,27 @@ Section DataImplPre.
     all: rewrite (big_sepL_take_drop _ _ k); iDestruct "H" as "[H _]"; iExact "H".
   Qed.
 
+  (* The range conjunct of a data cell at `a`, from `a`'s value and the cell's range fact. *)
+  Lemma in_range_at_of_N `{sailGS2 Σ} {Σc} {ιc : Valuation Σc} {a : Term Σc ty_xlenbits} {off : N} :
+    inst (T := fun Σ => Term Σ ty_xlenbits) a ιc = SyncVal (@bv.of_N xlenbits off) ->
+    (off + 4 <= maxAddr)%N ->
+    ⊢@{iPropI Σ} asn.interpret (asn_in_range_at a) ιc.
+  Proof.
+    intros Ha Hrng. cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
+    rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
+    unfold maxAddr, minAddr in *. lia.
+  Qed.
+
+  (* Split an instantiated `snoc` substitution (an array's value variable). *)
+  Lemma inst_snoc_inv {Σc Δ} {b : LVar∷Ty} {ν' : Sub Δ Σc} {tv : Term Σc (type b)} {ιc : Valuation Σc} {E v} :
+    inst (env.snoc ν' b tv) ιc = env.snoc E b v ->
+    inst ν' ιc = E /\ inst (T := fun Σ => Term Σ (type b)) tv ιc = v.
+  Proof.
+    intros Hν.
+    change (inst (env.snoc ν' b tv) ιc) with (env.snoc (inst ν' ιc) b (inst (T := fun Σ => Term Σ (type b)) tv ιc)) in Hν.
+    by apply env.inversion_eq_snoc in Hν.
+  Qed.
+
   Lemma gen_implpre_data `{sailGS2 Σ} {S Σc} (ζ : Sub S Σc) (ιc : Valuation Σc) (ι : Valuation S)
       (Hζ : inst ζ ιc = ι) (μ1 μ2 : Memory) (ds : list (data_spec S)) :
     forall (a : Term Σc ty_xlenbits) (off : N) (ν : Sub (data_vctx ds) Σc),
@@ -836,10 +857,7 @@ Section DataImplPre.
       rewrite Hv1 Hv2. rewrite ptstomem_sync_is_nonsync.
       iSplitL "Hc".
       { cbn. rewrite !Hs Ha Ht. iFrame "Hc". iSplit; [iPureIntro|done]. cbn. first [exact I | reflexivity | rewrite Ht; first [exact I | reflexivity]]. }
-      iSplitR.
-      { cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
-        rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
-        unfold maxAddr, minAddr in *. lia. }
+      iSplitR; [iApply (in_range_at_of_N Ha Hrng)|].
       iApply (IH (t_add a 4) (off + 4)%N ν (@inst_t_add4 Σc ιc a off Ha) Hν Hok Hi1 Hi2 with "Hrest"). }
     - (* a Secret cell *)
       destruct Hok as [Hrng [_ Hok]].
@@ -850,10 +868,7 @@ Section DataImplPre.
       iSplitL "Hc".
       { iExists (NonSyncVal (get_word μ1 (bv.of_N off)) (get_word μ2 (bv.of_N off))). cbn.
         rewrite inst_subst inst_sub_wk1 Ha. iExact "Hc". }
-      iSplitR.
-      { cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
-        rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
-        unfold maxAddr, minAddr in *. lia. }
+      iSplitR; [iApply (in_range_at_of_N Ha Hrng)|].
       iApply (IH (t_add a 4) (off + 4)%N ν (@inst_t_add4 Σc ιc a off Ha) Hν Hok Hi1 Hi2 with "Hrest").
     - (* a Public cell *)
       destruct Hok as [Hrng [_ Hok]].
@@ -864,17 +879,11 @@ Section DataImplPre.
       iSplitL "Hc".
       { iExists (SyncVal (get_word μ1 (bv.of_N off))). cbn [asn.interpret interpret_chunk].
         cbn. rewrite inst_subst inst_sub_wk1 Ha. iFrame "Hc". iSplit; [iPureIntro; first [exact I | reflexivity]|done]. }
-      iSplitR.
-      { cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
-        rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
-        unfold maxAddr, minAddr in *. lia. }
+      iSplitR; [iApply (in_range_at_of_N Ha Hrng)|].
       iApply (IH (t_add a 4) (off + 4)%N ν (@inst_t_add4 Σc ιc a off Ha) Hν Hok Hi1 Hi2 with "Hrest").
     - (* a word array: its value is ν's head *)
       destruct Hok as [Hc [Hrng Hok]].
-      destruct (env.view ν) as [ν' tv].
-      change (inst (env.snoc ν' (v∷clemv_ty 4) tv) ιc)
-        with (env.snoc (inst ν' ιc) (v∷clemv_ty 4) (inst (T := fun Σ => Term Σ (clemv_ty 4)) tv ιc)) in Hν.
-      apply env.inversion_eq_snoc in Hν as [Hν Htv].
+      destruct (env.view ν) as [ν' tv]. apply inst_snoc_inv in Hν as [Hν Htv].
       cbn [env.head env.tail].
       assert (Hcz : inst (T := fun Σ => Term Σ ty_xlenbits) (subst c ζ) ιc
                     = SyncVal (rv_val (inst (T := fun Σ => Term Σ ty_xlenbits) (subst c ζ) ιc)))
@@ -915,10 +924,7 @@ Section DataImplPre.
       + iApply (data_cells_arrv_down false off (data_count ι c) μ1 μ2 Hrng with "Hcells").
     - (* a byte array *)
       destruct Hok as [Hc [Hbr [Hrng Hok]]].
-      destruct (env.view ν) as [ν' tv].
-      change (inst (env.snoc ν' (v∷clemv_ty 1) tv) ιc)
-        with (env.snoc (inst ν' ιc) (v∷clemv_ty 1) (inst (T := fun Σ => Term Σ (clemv_ty 1)) tv ιc)) in Hν.
-      apply env.inversion_eq_snoc in Hν as [Hν Htv].
+      destruct (env.view ν) as [ν' tv]. apply inst_snoc_inv in Hν as [Hν Htv].
       cbn [env.head env.tail].
       assert (Hcv : inst (T := fun Σ => Term Σ ty_xlenbits) (subst c ζ) ιc
                     = SyncVal (bv.of_nat (n := xlenbits) (data_count ι c)))
