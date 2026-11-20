@@ -1,14 +1,13 @@
 ---
 name: cfgver-gen-contract
 description: >
-  User guide for gen_contract and its parametric-base variants
-  gen_contract_param / gen_contract_rel: spec lists (reg_spec, mem_full_spec,
-  param_val / PVBaseOff, public/private/pinned), the single fall-through exit,
-  the side premises of gen_contract_noninterferent(_param/_rel); migrating a
-  concrete-base example to a parametric base; the "discharge valid_contract
-  FIRST" gotcha (Qed hangs / "remaining open goals"). NOT for hand-written
-  assertions or secLeakvar (cfgver-contracts), generator internals, or Iris
-  memory resources (cfgver-memory).
+  User guide for gen_prog_contract, the generator every example program's
+  contract is built with: the two register vocabularies (reg_spec for the end
+  theorem; param_val PVVar / PVOff / PQConst for the base-relative contract),
+  data specs (DCell, DArr, DBytes), the single fall-through exit, the VC, and the
+  end theorem via ni_of_cells + gen_prog_noninterferent with its side premises.
+  NOT for hand-written assertions or secLeakvar (cfgver-contracts), generator
+  internals, or Iris memory resources (cfgver-memory).
 ---
 
 # Specifying a program with `gen_prog_contract`

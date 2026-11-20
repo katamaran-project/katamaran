@@ -2,14 +2,15 @@
 name: cfgver-memory
 description: >
   Katamaran CFGVer public-memory infrastructure and data-memory end-to-end. Use when a
-  verified program reads or writes DATA MEMORY: cfg_instrs_endToEnd_with_memory,
+  verified program reads or writes DATA MEMORY: the core end-to-end lemma
+  cfg_instrs_endToEnd_gen (data anywhere, data_layout_ok),
   cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem, and the public-memory
-  ownership predicates — mem_spec, declare_public_memory, gen_public_addrs,
+  ownership predicates — mem_cell lists, declare_public_memory, gen_public_addrs,
   interp_mem_with_memory / interp_mem_with_public_memory, the something_memory
-  equivalence, and instrsAndDataMemory (splitting raw memory into ptsto_instrs +
+  equivalence, and instrsAndDataMemory_at (splitting raw memory into ptsto_instrs +
   data words). Extends the register-only cfgver-endtoend skill. NOT for the
-  memory-word preconditions written INSIDE the contract itself (gen_mem_pre /
-  mem_full_spec — use cfgver-gen-contract).
+  data specs written INSIDE the contract itself (DCell / DArr / DBytes,
+  gen_data_at — use cfgver-gen-contract).
 ---
 
 # CFGVer public-memory infrastructure

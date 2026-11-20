@@ -4,7 +4,7 @@ description: >
   Recipe for verifying a NEW program end to end in Katamaran CFGVer (the most
   common task): asm_to_ast.py from compiled assembly OR a hand-authored
   synthetic program/loop (e.g. a small-N spike), exit and fuel, contract via
-  gen_contract, VC, end lemma. Trigger on "verify this program", "add an
+  gen_prog_contract, VC, end lemma. Trigger on "verify this program", "add an
   example", "prove X noninterferent", "write a synthetic version first", "add a
   loop that does Y", including terse follow-ups about code discussed earlier.
   NOT for one layer's details, or merely inspecting a proven lemma.

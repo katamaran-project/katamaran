@@ -18,9 +18,7 @@ description: >
   that reproduces at the IDENTICAL position regardless of timeout (e.g. same
   last_completed sentence at 120s and 580s) once process/memory health is
   ALREADY confirmed clean — that signature points to a genuine proof-term bug,
-  not resource exhaustion (in CFGVer specifically:
-  gen_contract_noninterferent(_param/_rel)'s discharge-order gotcha, see
-  cfgver-gen-contract). NOT for a hang that scales with a specific parameter
+  not resource exhaustion. NOT for a hang that scales with a specific parameter
   you just changed (N, fuel, table size) — that's a capacity/complexity
   question, triage it via **rocq-timeout-triage** first (it may turn out to be
   the known CFGVer backward-branch-loop exponential blowup — see

@@ -3,12 +3,12 @@ name: cfgver-endtoend-internals
 description: >
   Internal proof structure of Katamaran CFGVer's wiring lemmas — library skill,
   normally reached from cfgver-endtoend or cfgver-memory. Consult when MODIFYING or
-  extending cfg_instrs_endToEnd / cfg_instrs_endToEnd_with_memory themselves, or the
-  cfg_instrs_verified(_with_mem) / cfg_instrs_safe(_with_mem) lemmas they build on:
-  the iApply cfg_instrs_safe proof-body pattern, the double-iFrame idiom, the
-  _with_mem call pattern with its implicit-argument asymmetry, and why the _with_mem
-  variants exist (empty spatial context in ImplPre). For USING the wiring see
-  cfgver-endtoend.
+  extending cfg_instrs_endToEnd_gen / cfg_instrs_endToEnd themselves, or the
+  cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem lemmas they build on:
+  the proof body of cfg_instrs_endToEnd_gen, why the _with_mem variants exist
+  (empty spatial context in ImplPre), the implicit-argument asymmetry, what the
+  wiring proofs carry and materialize, and the section-implicit traps. For USING
+  the wiring see cfgver-endtoend.
 ---
 
 # End-to-end wiring lemmas: proof internals
