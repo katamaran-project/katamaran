@@ -4849,14 +4849,14 @@ End Iso.
         repeat destruct Classes.eq_dec; cbn in H1; try discriminate; try congruence.
     Qed.
 
+    Lemma formula_propeq_sym {w : World} {σ} (t1 t2 : Term w σ) :
+      instpred (formula_propeq t1 t2) ⊣⊢ instpred (w := w) (formula_propeq t2 t1).
+    Proof. crushPredEntails2; crushPredEntails3; cbn in *; congruence. Qed.
+
     Lemma formula_propeq_neq_contra' {w : World} {σ} (t1 t2 : Term w σ) :
       ⊢ instpred (formula_relop bop.neq t2 t1) -∗
         (instpred (formula_propeq t1 t2) ∗-∗ instpred (@formula_false w)).
-    Proof.
-      rewrite formula_relop_term. unfold repₚ. crushPredEntails2. crushPredEntails3.
-      cbn in H1. rewrite H2 in H1. destruct (inst t2 ι); cbn in H1;
-        repeat destruct Classes.eq_dec; cbn in H1; try discriminate; try congruence.
-    Qed.
+    Proof. rewrite formula_propeq_sym. apply formula_propeq_neq_contra. Qed.
 
     (* Mirror direction: the [propeq] is the [wco] fact and the [bop.neq] relop
        is the new formula.  This is the shape CFGVer's loop-EXIT contract hits
@@ -4874,11 +4874,7 @@ End Iso.
     Lemma formula_neq_propeq_contra' {w : World} {σ} (t1 t2 : Term w σ) :
       ⊢ instpred (formula_propeq t2 t1) -∗
         (instpred (formula_relop bop.neq t1 t2) ∗-∗ instpred (@formula_false w)).
-    Proof.
-      rewrite formula_relop_term. unfold repₚ. crushPredEntails2. crushPredEntails3.
-      cbn in H1. rewrite H1 in H2. destruct (inst t1 ι); cbn in H2;
-        repeat destruct Classes.eq_dec; cbn in H2; try discriminate; try congruence.
-    Qed.
+    Proof. rewrite formula_propeq_sym. apply formula_neq_propeq_contra. Qed.
 
     (* [formula_refuted_by F fact]: [fact] alone makes [F] impossible.  Every    *)
     (* [false] is "cannot decide" and falls through untouched -- returning       *)
