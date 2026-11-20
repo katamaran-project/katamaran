@@ -596,13 +596,6 @@ Local Arguments List.cons {_} & _ _.
 Coercion list_AST_AnnotInstr (l : list AST) : list AnnotInstr :=
   List.map AST_AnnotInstr l.
 
-(* Every program written as a plain list of ASTs carries NO block contracts.
-   This is what lets each existing example discharge blocksSound (Adequacy.v)
-   in one line without its statement being restricted. *)
-Lemma ai_block_none_of_AST (l : list AST) :
-  List.Forall (fun ai => ai_block ai = None) (list_AST_AnnotInstr l).
-Proof. apply List.Forall_map, List.Forall_forall. reflexivity. Qed.
-
 (* A program written as a plain list of ASTs strips back to itself.  Used by
    the soundness bridge to discharge `strip a = cfg_instrs c` for the
    un-annotated case (PLAN-contract-ast §2.2).  A real lemma rather than
@@ -653,18 +646,6 @@ Definition AST_AnnotInstrV {Valid : BlkAnnot -> Prop} (i : AST) : AnnotInstrV Va
 Lemma strip_eraseV {Valid} (l : list (AnnotInstrV Valid)) :
   strip (List.map eraseV l) = List.map aiv_instr l.
 Proof. unfold strip. rewrite List.map_map. reflexivity. Qed.
-
-(* `strip` commutes with slicing, so a SEGMENT of the annotated program strips
-   to the same segment of the AST program.  This is what lets the soundness
-   bridge discharge `strip a = cfg_instrs c` for a generated segment contract,
-   whose cfg_instrs is `firstn take (skipn skip (strip prog))`. *)
-Lemma strip_firstn (n : nat) (l : list AnnotInstr) :
-  strip (List.firstn n l) = List.firstn n (strip l).
-Proof. unfold strip. now rewrite List.firstn_map. Qed.
-
-Lemma strip_skipn (n : nat) (l : list AnnotInstr) :
-  strip (List.skipn n l) = List.skipn n (strip l).
-Proof. unfold strip. now rewrite List.skipn_map. Qed.
 
 (* REQUIRED (same trap as Tables.v): RiscvPmp.Sig re-imports ctx.notations,
    whose `_ :: _` Binding notation hijacks list cons. Without this, pattern
@@ -855,9 +836,9 @@ Section CFGVerificationDerived.
     (*      valuation ι = [p ↦ of_N init_addr].                           *)
     (*   6. rcfg_verification_condition  — VC-level refinement,     *)
     (*      the entry point the soundness chain uses.                     *)
-    (* The Examples.v side (exit_of_off, itable_faith_of_list,            *)
-    (* etable_faith_exit_of_off, gen_contract_param/_rel, concretize_*,   *)
-    (* gen_contract_noninterferent_rel) discharges the guard and builds   *)
+    (* The generator side (exit_of_off, itable_faith_of_list,             *)
+    (* etable_faith_exit_of_off, GenSegment.v / GenProg.v and the         *)
+    (* gen_prog_noninterferent bridge) discharges the guard and builds    *)
     (* the base-relative specs; see the reading guide there.              *)
     (* ================================================================ *)
 
@@ -885,7 +866,7 @@ Section CFGVerificationDerived.
     (* SInstrTableW: the EXECUTOR's shape — SInstrTable with a raw instruction
        WORD term added as a middle column.  sexec_cfg_addr runs on this; nothing
        outside this file's Section Symbolic and VerifierRel.v's mirror of it ever
-       sees it, which is why table_of_list / Contracts.v / GenContract.v / the
+       sees it, which is why table_of_list / Contracts.v / GenSegment.v / the
        examples are all untouched by the word threading.
 
        WHY the word is a COLUMN rather than a parallel address→word table:
@@ -914,8 +895,6 @@ Section CFGVerificationDerived.
     Definition SInstrTableW : TYPE :=
       fun w => list (Term (wctx w) ty_xlenbits * Term (wctx w) ty_word * AnnotInstr).
 
-    Definition persist_itable {w1 w2} (θ : w1 ⊒ w2) : SInstrTable w1 -> SInstrTable w2 :=
-      List.map (fun '(t,i) => (persist__term t θ, i)).
     Definition persist_itableW {w1 w2} (θ : w1 ⊒ w2) : SInstrTableW w1 -> SInstrTableW w2 :=
       List.map (fun '(t,x,i) => (persist__term t θ, persist__term x θ, i)).
     Definition persist_etable {w1 w2} (θ : w1 ⊒ w2) : SExitTable w1 -> SExitTable w2 :=
@@ -948,21 +927,6 @@ Section CFGVerificationDerived.
     Definition chunk_gc {w : World} : SHeapSpec Unit w :=
       fun POST h => POST w acc_refl tt (gc_heap h).
 
-    (* Symbolic mirror of VerifierRel.v's cgc_binds_heap: chunk_gc's bind    *)
-    (* rewrites the heap and never moves the world (acc_refl), so binding   *)
-    (* it just applies the continuation box unconditionally (T) to the      *)
-    (* filtered heap.  Reflexivity because chunk_gc's own acc_refl already  *)
-    (* makes SHeapSpec.bind's world bookkeeping collapse away definitionally. *)
-    (* USE THIS to eliminate chunk_gc's bind BEFORE letting rsolve near the *)
-    (* NEXT bind in the sequence — otherwise the generic RefineCompat/      *)
-    (* rsolve machinery treats chunk_gc as if it could move to an arbitrary *)
-    (* fresh world, and the resulting (spurious) extra world's accessibility *)
-    (* doesn't associate with the rest on the nose (Acc composition isn't   *)
-    (* definitionally associative), stalling the proof. *)
-    Lemma gc_binds_heap {A w} (f : Box (Impl Unit (SHeapSpec A)) w)
-        (Φ : Box (Impl A (Impl (fun w' => SHeap w') (fun w' => 𝕊 w'))) w) (h : SHeap w) :
-      SHeapSpec.bind chunk_gc f Φ h = T f tt Φ (gc_heap h).
-    Proof. reflexivity. Qed.
 
     (* ================================================================== *)
     (* Ghost annotations: sexec_ghost interprets ONE annotation,           *)
@@ -978,7 +942,7 @@ Section CFGVerificationDerived.
     (* continuation-nested call site, on the belief that a bound debug     *)
     (* differed from a wrapping one.  It does not: `bind (debug msg (pure  *)
     (* tt)) f` and `debug msg (f …)` are the SAME term, for exactly the    *)
-    (* reason gc_binds_heap above holds by reflexivity — `pure` and        *)
+    (* reason: `pure` and                                                  *)
     (* `debug` bind at acc_refl, so bind's world bookkeeping collapses     *)
     (* away (checked directly: `reflexivity` closes it in 2 ms).  The      *)
     (* transformer bought nothing and cost readability plus a              *)
@@ -993,8 +957,8 @@ Section CFGVerificationDerived.
     (* sides and rsolve dispatches it through ordinary refine_bind (main's *)
     (* BlockVer/PartialVerifier.v closes it with `iApply "IHb"; rsolve`).  *)
     (* Phase 2 therefore needs an INDUCTIVE lemma over an arbitrary ghost  *)
-    (* list — see the note on ghost_binds_nil below for why a rewrite in   *)
-    (* gc_binds_heap's style cannot substitute for it.                     *)
+    (* list — see the note on ghost_binds_nil below for why a single       *)
+    (* rewrite equation cannot substitute for it.                          *)
     (*                                                                     *)
     (* Caveat kept from the reverted attempt (2274a22b), which also used   *)
     (* the action shape: its rexec_ghost hung at compile for 300 s+ and    *)
@@ -1094,7 +1058,7 @@ Section CFGVerificationDerived.
              intentional and bounded: the spike measures whether a havoc at a
              loop head resets br_divrem's 10.5x/trip term growth, and a dump
              needs no VC proof, no refinement and no adequacy — only the light
-             branch (Spec → Verifier → Tables → Contracts → GenContract →
+             branch (Spec → Verifier → Tables → Contracts → GenSegment →
              Example files).  Making the concrete side real without the soundness
              work is the mistake that produced the 2026-08-21 Adequacy blocker
              (a symbolic `error` refines anything; `pure tt` does not).  If
@@ -1127,9 +1091,9 @@ Section CFGVerificationDerived.
     (* is definitionally the same as not binding at all.  That is why all  *)
     (* 12 existing examples' VCs are untouched.                            *)
     (*                                                                     *)
-    (* Do NOT mistake this for gc_binds_heap's counterpart.  gc_binds_heap *)
-    (* works as a rewrite in rexec_cfg_addr because `chunk_gc` is a CLOSED *)
-    (* term, so one equation covers every use.  `sexec_ghosts` is applied  *)
+    (* It is NOT a rewrite rule for the refinement proof.  An equation of  *)
+    (* this kind covers every use only for a CLOSED action such as         *)
+    (* `chunk_gc`.  `sexec_ghosts` is applied                              *)
     (* to `ai_ghost_before ai` with `ai` an OPAQUE variable coming out of  *)
     (* lookup_instr, so in the refinement proof the ghost list is          *)
     (* ARBITRARY and no finite set of instances can discharge it.  Phase 2 *)
@@ -1137,6 +1101,7 @@ Section CFGVerificationDerived.
     (* one that hung at 2274a22b.  Corollary worth stating plainly:        *)
     (* sexec_cfg_addr's shape has changed FOR THE PROOF whether or not any *)
     (* program ever writes a ghost; only the computed VC is unaffected.    *)
+    (* TESTS: no other file uses ghost_binds_nil. *)
     Example ghost_binds_nil {A w} (f : Box (Impl Unit (SHeapSpec A)) w)
         (Φ : Box (Impl A (Impl (fun w' => SHeap w') (fun w' => 𝕊 w'))) w)
         (h : SHeap w) :
@@ -1423,7 +1388,7 @@ Section CFGVerificationDerived.
         (l : list AST) : bool :=
       blk_code_in_at tbl apc 0 l.
 
-    (* --- Self-tests (cheap sanity anchors for lookup_instr / is_exit /   *)
+    (* TESTS: no other file uses these. --- Self-tests (cheap sanity anchors for lookup_instr / is_exit /   *)
     (* peval; NOT part of the soundness chain). *)
     Section TableLookupSelfTests.
       Let w1 : World := wlctx ([ctx] ▻ "p"∷ty_xlenbits).
@@ -1467,291 +1432,6 @@ Section CFGVerificationDerived.
       Proof. vm_compute. reflexivity. Qed.
     End TableLookupSelfTests.
 
-    (* sexec_cfg_addr: the symbolic CFG executor.  Fuel-guarded,       *)
-    (* angelic_binary between exit/execute at each step, dispatching via   *)
-    (* lookup_instr/is_exit — a syntactic term-table match modulo peval —  *)
-    (* instead of a concrete-literal gmap lookup, so apc may stay symbolic  *)
-    (* (`term_get_val` does not appear).  tbl/exits are threaded as        *)
-    (* ARGUMENTS through the recursion since they are world-dependent,     *)
-    (* persisted at each step via persist_itable / persist_etable.          *)
-    (* anp: the current nextpc value, threaded rather than re-quantified    *)
-    (* per step (exec_instruction_prologue's comment says why).  In every   *)
-    (* recursive call it and the pc are the SAME term apc', because the     *)
-    (* epilogue establishes pc = nextpc = an after each step; they are      *)
-    (* separate parameters only so the FIRST step, which genuinely does not *)
-    (* know nextpc, can differ. *)
-    (* ================================================================== *)
-    (* PHASE 3 (PLAN-dropk.md §6): the dead-logical-variable liveness       *)
-    (* computation and the drop loop.                                      *)
-    (*                                                                     *)
-    (* NOT YET WIRED INTO sexec_cfg_addr — that is Phase 4, and it changes  *)
-    (* the VC, which breaks rexec_cfg_addr until Phase 5 re-pairs it.       *)
-    (* Everything here is dead code today and the gate is green with it.    *)
-    (*                                                                     *)
-    (* The plan warned that this needs a DEPENDENT FOLD (each step's type   *)
-    (* mentioning the previous step's smaller context).  It does not, and   *)
-    (* avoiding it is the whole shape below: rather than computing a SET of *)
-    (* dead variables and removing them together, `drop_dead` finds ONE,    *)
-    (* drops it as a single step, and RE-SCANS at the new world.  Recursion *)
-    (* is on fuel; nothing is dependently folded.                           *)
-    (* ================================================================== *)
-
-    (* Enumerate a context with its In-proofs.  Also not a dependent fold:   *)
-    (* every proof in the result lives at the one fixed Γ.                   *)
-    Fixpoint all_ins (Γ : LCtx) : list (sigT (fun b => (b ∈ Γ)%katamaran)) :=
-      match Γ with
-      | ctx.nil       => List.nil
-      | ctx.snoc Δ b0 =>
-          cons (existT b0 ctx.in_zero)
-            (List.map (fun p => existT (projT1 p) (ctx.in_succ (projT2 p))) (all_ins Δ))
-      end.
-
-    Definition oc_ok {AT} `{OccursCheck AT} {Σ} {b}
-        (bIn : (b ∈ Σ)%katamaran) (a : AT Σ) : bool :=
-      match occurs_check bIn a with Some _ => true | None => false end.
-
-    (* SHORT-CIRCUITING forallb, and the reason every `&&` in this block is
-       spelled as a nested `if`.  `List.forallb` is `f a && forallb f l'`, and
-       `&&` is `andb` -- a FUNCTION -- so under the call-by-value `vm_compute`
-       BOTH arguments are evaluated and the walk never stops early.  Writing
-       the match by hand makes the VM take exactly one branch.  Measured on a
-       closed probe: `andb cheap_false slow` 1.416 s vs
-       `if cheap_false then slow else false` 0.000 s.  This matters here and
-       almost nowhere else, because `var_dead` runs once per LOGICAL VARIABLE
-       per drop attempt per step and its roots include the O(K) instruction
-       table -- so a non-short-circuiting conjunction re-walks the whole
-       program for every candidate even after the variable has been found. *)
-    Fixpoint forallb_sc {A} (f : A -> bool) (l : list A) : bool :=
-      match l with
-      | List.nil       => true
-      | List.cons a l' => if f a then forallb_sc f l' else false
-      end.
-
-    Lemma forallb_sc_spec {A} (f : A -> bool) (l : list A) :
-      forallb_sc f l = List.forallb f l.
-    Proof.
-      induction l as [|a l' IH]; cbn; [reflexivity|].
-      destruct (f a); cbn; [exact IH|reflexivity].
-    Qed.
-
-    (* SInstrTableW / SExitTable are bespoke tuple-lists with no OccursCheck
-       instance, so the check is spelled out over their TERM columns rather
-       than adding instances to theories/.  The AnnotInstr payload is
-       world-independent and cannot mention a logical variable. *)
-    Definition itableW_free {w : World} {b} (bIn : (b ∈ w)%katamaran)
-        (tbl : SInstrTableW w) : bool :=
-      forallb_sc (fun e => match e with (t, x, _) =>
-                      oc_ok (AT := STerm ty_xlenbits) bIn t
-                      && oc_ok (AT := STerm ty_word) bIn x end) tbl.
-
-    Lemma itableW_free_forallb {w : World} {b} (bIn : (b ∈ w)%katamaran)
-        (tbl : SInstrTableW w) :
-      itableW_free bIn tbl =
-      List.forallb (fun e => match e with (t, x, _) =>
-                      oc_ok (AT := STerm ty_xlenbits) bIn t
-                      && oc_ok (AT := STerm ty_word) bIn x end) tbl.
-    Proof. apply forallb_sc_spec. Qed.
-
-    Definition etable_free {w : World} {b} (bIn : (b ∈ w)%katamaran)
-        (exits : SExitTable w) : bool :=
-      oc_ok (AT := STerm ty_xlenbits) bIn exits.
-
-    (* auto_open's record (D4): only its address column is a term *)
-    Definition opened_free {w : World} {b} (bIn : (b ∈ w)%katamaran)
-        (os : SOpened w) : bool :=
-      forallb_sc (fun e => match e with (_, _, _, p) =>
-                      oc_ok (AT := STerm ty_xlenbits) bIn p end) os.
-
-    (* ALL the roots.  `trans` is the one that is easy to forget and the one
-       whose omission would be UNSOUND rather than merely incomplete — see
-       sexec_cfg_addr's comment below and PLAN-dropk.md §4bis. *)
-    Definition var_dead {Σ0 : LCtx} {w : World} {b}
-        (bIn : (b ∈ w)%katamaran)
-        (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
-        (h : SHeap (wctx w)) : bool :=
-      (* ORDER IS DELIBERATE and is half of the fix: cheapest and
-         most-likely-to-hit roots first, the O(K) instruction table LAST.  The
-         variables this is asked about are havoced registers, whose occurrence
-         is in the heap -- so for them the table is now never walked at all.
-         `wd` is REDUNDANT-but-true: it is one of the table's word column, so
-         itableW_free below already implies it.  It is listed anyway because the
-         drop's continuation captures `wd` and so the Factors CARRIER must cover
-         it -- and the carrier is read off this conjunction (PLAN-dropk.md §15).
-         See forallb_sc above for why these are nested `if`s and not `&&`. *)
-      if oc_ok (AT := STerm ty_xlenbits) bIn apc then (
-      if oc_ok (AT := STerm ty_xlenbits) bIn anp then (
-      if oc_ok (AT := STerm ty_word) bIn wd then (
-      if oc_ok (AT := Sub Σ0) bIn trans then (
-      if oc_ok (AT := SHeap) bIn h then (
-      if oc_ok (AT := PathCondition) bIn (wco w) then (
-      if opened_free bIn os then (
-      if etable_free bIn exits then
-        itableW_free bIn tbl
-      else false)
-      else false)
-      else false)
-      else false)
-      else false)
-      else false)
-      else false)
-      else false.
-
-    (* Bridge back to the original conjunction, IN THE ORIGINAL ORDER, so that
-       VerifierRel.v's wb_bundle can keep peeling it with andb_true_iff. *)
-    Lemma var_dead_andb {Σ0 : LCtx} {w : World} {b}
-        (bIn : (b ∈ w)%katamaran)
-        (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (os : SOpened w)
-        (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
-        (h : SHeap (wctx w)) :
-      var_dead bIn trans tbl exits os apc anp wd h =
-        (oc_ok (AT := PathCondition) bIn (wco w)
-         && oc_ok (AT := SHeap) bIn h
-         && oc_ok (AT := Sub Σ0) bIn trans
-         && oc_ok (AT := STerm ty_xlenbits) bIn apc
-         && oc_ok (AT := STerm ty_xlenbits) bIn anp
-         && itableW_free bIn tbl
-         && etable_free bIn exits
-         && oc_ok (AT := STerm ty_word) bIn wd
-         && opened_free bIn os).
-    Proof.
-      unfold var_dead.
-      destruct (oc_ok (AT := STerm ty_xlenbits) bIn apc),
-               (oc_ok (AT := STerm ty_xlenbits) bIn anp),
-               (oc_ok (AT := STerm ty_word) bIn wd),
-               (oc_ok (AT := Sub Σ0) bIn trans),
-               (oc_ok (AT := SHeap) bIn h),
-               (oc_ok (AT := PathCondition) bIn (wco w)),
-               (opened_free bIn os),
-               (etable_free bIn exits),
-               (itableW_free bIn tbl); reflexivity.
-    Qed.
-
-    (* The witness term is needed for the ACCESSIBILITY, not for the tree:
-       calling the continuation at the smaller world needs a Sub with an entry
-       for every variable, x included.  `ty.inhabit`'s None on
-       enum/tuple/union/record therefore still under-approximates — but every
-       variable we actually want to drop is a havoced register, i.e. bvec, and
-       `inhabit (bvec n) = Some bv.zero`. *)
-    Definition drop_candidate (w : World) : Type :=
-      sigT (fun b : LVar∷Ty =>
-        sigT (fun bIn : (b ∈ w)%katamaran =>
-          Term (@ctx.remove _ (wctx w) b bIn) (type b))).
-
-    Definition find_dead {Σ0 : LCtx} {w : World}
-        (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
-        (h : SHeap (wctx w))
-        : option (drop_candidate w) :=
-      List.fold_right
-        (fun p acc =>
-           match acc with
-           | Some _ => acc
-           | None =>
-               if var_dead (projT2 p) trans tbl exits os apc anp wd h
-               then match ty.inhabit (type (projT1 p)) with
-                    | Some v => Some (existT (projT1 p)
-                                        (existT (projT2 p)
-                                           (term_val (type (projT1 p)) v)))
-                    | None   => None
-                    end
-               else None
-           end)
-        None (all_ins (wctx w)).
-
-    (* One drop per iteration, re-scanning at the new world.  `fuel` bounds the
-       number of drops per call; |wctx w| is the natural bound.
-
-       Note `@acc_subst_right` and `@SymProp.dropk` are applied with `@`: both
-       have trailing implicits that make their `x` argument maximally inserted,
-       so the un-`@`-ed form silently shifts `name b` onto the witness slot. *)
-    Fixpoint drop_dead (fuel : nat) {Σ0 : LCtx} {w : World}
-        (trans : Sub Σ0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word)
-        {struct fuel} : SHeapSpec Unit w :=
-      match fuel with
-      | O   => SHeapSpec.pure tt
-      | S n =>
-          fun POST h =>
-            match find_dead trans tbl exits os apc anp wd h with
-            | None   => POST w acc_refl tt h
-            | Some c =>
-                let b   := projT1 c in
-                let bIn := projT1 (projT2 c) in
-                let t0  := projT2 (projT2 c) in
-                match occurs_check bIn h with
-                | None    => POST w acc_refl tt h   (* unreachable: find_dead checked it *)
-                | Some h' =>
-                    (* Convoy match: the drop's forward accessibility needs the
-                       occurs-check EQUATION, not just its success, so that it
-                       can target `wdrop w x` — the same world `psafe (dropk …)`
-                       is defined at.  Using acc_subst_right here would land at
-                       `wsubst w x t0`, only propositionally equal, and force a
-                       dependent rewrite of a World inside psafe. *)
-                    (match occurs_check bIn (wco w) as o
-                           return occurs_check bIn (wco w) = o -> 𝕊 (wctx w) with
-                     | Some pc' =>
-                         fun Hpc =>
-                           let om := @acc_drop w (name b) (type b) bIn pc' Hpc t0 in
-                           @SymProp.dropk (wctx w) (name b) (type b) bIn
-                             (drop_dead n
-                                (persist (A := Sub Σ0) trans om)
-                                (persist_itableW om tbl) (persist_etable om exits)
-                                (persist_opened om os)
-                                (persist__term apc om) (persist__term anp om)
-                                (persist__term wd om)
-                                (four POST om) h')
-                     | None => fun _ => POST w acc_refl tt h
-                     end) eq_refl
-                end
-            end
-      end.
-
-    (* The A/B knob for the drop, and DELIBERATELY NOT A BOOLEAN FLAG.
-       PLAN-chunk-gc.md §2 rejected a flag in this exact code for reasons that
-       apply verbatim here — chiefly that flag SKEW is an established failure
-       mode (a port left Adequacy.v at `false` while Contracts.v emitted `true`,
-       so the fast VC could not reach the adequacy chain at all).
-
-       Fuel is a better knob than a bool on every axis: `drop_dead 0` IS
-       `SHeapSpec.pure tt`, which binds at acc_refl and collapses definitionally
-       (the ghost_binds_nil precedent), so 0 gives a BYTE-IDENTICAL tree; there
-       is ONE code path rather than two, so the refinement is proved once
-       instead of per-branch; and being a single Definition with no threading,
-       it cannot skew. A/B is two builds, which is what §2 asks for anyway.
-
-       Kept at 0 until the refinement (Phase 5) is re-paired. rexec_cfg_addr
-       must handle `drop_dead` for an ARBITRARY fuel, never by reducing this
-       constant, or flipping it later would reopen the proof.
-
-       PHASE 7 (2026-08-31): the refinement IS re-paired and the whole chain is
-       Qed + gate-green, so the knob is live.  MEASURED at 8 and left at 0:
-       the drop FIRES (1/7/4 dropk nodes on Countdown/Cmovznz4/KeyScheduleLoop)
-       but peak |Sigma| moves by at most ONE, because the variables it finds
-       dead are not on the peak path and no live example calls havoc_regs --
-       the +7-dead-lvars-per-trip population it was built for.  Turning it on
-       rewrites every VC and needs a full gate run, for one binder on one
-       example.  Full write-up, including why SymProp size is the WRONG
-       instrument here: diagnostics/dropk-firing-payoff.md. *)
-    Definition drop_fuel : nat := 0.
-
-    (* `trans` is THE ACCUMULATED TRANSLATION: the contract context's variables
-       as terms over the CURRENT world, i.e. `persist δ1 …` from
-       sexec_triple_addr below.  It is threaded and persisted exactly like
-       tbl/exits and is otherwise UNUSED — it exists so that the dead-variable
-       drop (PLAN-dropk.md) can occurs-check it.
-
-       Why it has to be here rather than inferred later: the outer continuation
-       of the executor is `consume ens δ3` with `δ3 = persist δ1 (θ2 ∘ θ3)`, so
-       δ1 is the ONLY thing that continuation's ω-dependence factors through
-       (PLAN-dropk.md §4bis).  The executor cannot see that continuation, so a
-       variable live only in δ1 would look dead against heap/pc/tbl/exits and be
-       dropped unsoundly.  Occurs-checking `tbl` is NOT a substitute: a component
-       of the translation unused by the table is invisible in
-       `subst_itable ζ tbl` yet still present in δ3.  And it must be δ1, not ζ
-       alone — δ1 = snoc ζ a2 with a2 the INITIAL pc, which the live `apc` no
-       longer covers once the loop advances. *)
     (* ---- SPIKE 2 (PLAN §7 step 2): SEVERAL blocks, in sequence. -----------
        The question this answers is whether a PRODUCED postcondition is
        consumable as the next block's precondition with no hand-written glue --
@@ -1877,22 +1557,12 @@ Section CFGVerificationDerived.
                                       debug_string_message :=
                                         "sexec_cfg_addr: block code not in program" |}).
 
-    (* THE POST-DROP STEP BODY, HOISTED OUT OF sexec_cfg_addr.
-       It is a plain let-hoist — the same chain, in the same order, with the
-       persist layers split at the drop instead of accumulated across it — and it
-       exists for ONE reason, in the refinement proof rather than the executor:
-
-       `rdrop_dead` needs `Factors (dbundle …) sΦ`, i.e. that drop_dead's
-       continuation depends on the drop's accessibility ONLY through the persisted
-       bundle.  Written inline, that continuation is `fun w1 θd _ => ⟨the chain⟩`
-       and the witness `g` demanded by Factors would have to be a hand-copy of the
-       chain living in VerifierRel.v, kept in sync by hand forever.  Hoisted, the
-       continuation IS `step_after_drop rec ai (persist tr0 θd) … (four Φ' θd)`,
-       so `g` is this very definition and there is nothing to keep in sync.
-
-       Every argument at the call site below is literally `persist <the same thing
-       drop_dead was given> θd`.  That is not stylistic: it is what makes Factors'
-       witness definitional rather than a proof obligation. *)
+    (* ONE CORE STEP, run after chunk_gc: the instruction's ghosts-before, the
+       instruction itself, its ghosts-after, then the recursive call `rec` with
+       every threaded argument persisted.  Hoisted out of sexec_cfg_addr so the
+       refinement proof (rexFS, VerifierRel.v) handles it as one unit.  The name
+       is from the dead-variable drop that used to run between chunk_gc and this
+       step (removed, PLAN-cleanup Phase 3). *)
     Definition step_after_drop {Σ0 : LCtx}
         (rec : forall w : World, Sub Σ0 w -> SInstrTableW w -> SExitTable w ->
                  SOpened w -> Term (wctx w) ty_xlenbits -> Term (wctx w) ty_xlenbits ->
@@ -1912,6 +1582,24 @@ Section CFGVerificationDerived.
               (persist_opened  (θ2 ∘ θ3) os1)
               (persist__term apc' θ3) (persist__term apc' θ3).
 
+    (* sexec_cfg_addr: the symbolic CFG executor.  Fuel-guarded,       *)
+    (* angelic_binary between exit/execute at each step, dispatching via   *)
+    (* lookup_instr/is_exit — a syntactic term-table match modulo peval —  *)
+    (* instead of a concrete-literal gmap lookup, so apc may stay symbolic  *)
+    (* (`term_get_val` does not appear).  tbl/exits are threaded as        *)
+    (* ARGUMENTS through the recursion since they are world-dependent,     *)
+    (* persisted at each step via persist_itable / persist_etable.          *)
+    (* anp: the current nextpc value, threaded rather than re-quantified    *)
+    (* per step (exec_instruction_prologue's comment says why).  In every   *)
+    (* recursive call it and the pc are the SAME term apc', because the     *)
+    (* epilogue establishes pc = nextpc = an after each step; they are      *)
+    (* separate parameters only so the FIRST step, which genuinely does not *)
+    (* know nextpc, can differ. *)
+    (* `trans` is THE ACCUMULATED TRANSLATION: the contract context's variables
+       as terms over the CURRENT world, i.e. `persist δ1 …` from
+       sexec_triple_addr below, threaded and persisted exactly like tbl/exits.
+       Its reader is the loop self-call: back at the head, the block's fixed
+       parameters are pinned to this run's through `subst (sc_fix sc) trans`. *)
     (* `self`  : this is a LOOP VC (PLAN-arrv-auto D5): back at the head,
                  the run CALLS the loop's own block (its fixed parameters
                  pinned to this run's, read through `trans`) and continues
@@ -1932,26 +1620,6 @@ Section CFGVerificationDerived.
         | S n' =>
             (* A DECLARED EXIT STOPS -- except at the ENTRY step.  There is
                no angelic choice here at all any more.
-
-               This replaced `angelic_binary (if is_exit .. then pure apc else
-               emsg ..) (<execute>)` on 2026-09-07.  The replacement is smaller
-               in every direction:
-
-               - The old exit ARM WAS DEAD ON EVERY NON-EXIT STEP -- it was
-                 `emsg`, which the angelic could never usefully take -- so the
-                 old form emitted an `angelic_binary` plus a dead `error` per
-                 step of every program.  That is visible as `#abin = #error`
-                 exactly in the node census of both muladd arms (586/586 and
-                 388/388).  Its message ("exit branch chosen but pc matches no
-                 declared exit term") is deleted with it, being unreachable.
-               - The old form made cost depend on SLACK FUEL: at an exit-matching
-                 pc it built the execute side too, so when the table held an
-                 instruction at the exit address the executor ran on until fuel
-                 ran out.  Measured on the muladd cut segment (fuel 20, 15
-                 instructions executed): 74.2 M words, 8% of that arm's table
-                 cost, rising with every unit of fuel an author adds for safety
-                 -- while cfgver-new-example tells authors to fuel "with slack".
-                 See diagnostics/table-entry-cost.md 3.
 
                SOUNDNESS.  `cexec_cfg_addr` keeps its unconditional
                `angelic_binary`, deliberately breaking cfgver-refinement's
@@ -2034,7 +1702,7 @@ Section CFGVerificationDerived.
                     precondition, PRODUCE its postcondition, and resume at
                     its exit instead of executing anything.  `ai_block` is a
                     plain Coq value, not a world-indexed term, so there is no
-                    table to persist and nothing for drop_dead to occurs-check.
+                    table to persist.
 
                     The resumed NEXTPC is DEMONIC, and that is forced.
                     `apc`/`anp` are the pc and nextpc register VALUES, held in
@@ -2074,219 +1742,18 @@ Section CFGVerificationDerived.
                       program and ghost_binds_nil shows that contributes
                       nothing to the term. *)
                    ⟨ θ0 ⟩ _    <- chunk_gc ;;
-                   (* Drop dead logical variables AFTER chunk_gc, so the check
-                      sees the post-GC heap — the leaked encodes_instr chunks
-                      the GC removes are exactly what used to keep per-trip
-                      variables alive in the heap root.  Placed inside this
-                      branch rather than before the `match fuel`, so `emsg`
-                      stays at world w and only the persist chains lengthen. *)
-                   (* The bundle is named ONCE so that drop_dead's arguments and
-                      step_after_drop's are visibly the same objects, the latter
-                      persisted by θd.  Factors' witness reads straight off that. *)
-                   let tr0 := persist (A := Sub Σ0) trans θ0 in
-                   let tb0 := persist_itableW θ0 tbl in
-                   let ex0 := persist_etable  θ0 exits in
-                   let os0 := persist_opened  θ0 os in
-                   let pc0 := persist__term apc θ0 in
-                   let np0 := persist__term anp θ0 in
-                   let wd0 := persist__term wd  θ0 in
-                   ⟨ θd ⟩ _    <- drop_dead drop_fuel tr0 tb0 ex0 os0 pc0 np0 wd0 ;;
                    step_after_drop (@sexec_cfg_addr Σ0 n' self false) ai
-                     (persist (A := Sub Σ0) tr0 θd)
-                     (persist_itableW θd tb0)
-                     (persist_etable  θd ex0)
-                     (persist_opened  θd os0)
-                     (persist__term pc0 θd)
-                     (persist__term np0 θd)
-                     (persist__term wd0 θd)
+                     (persist (A := Sub Σ0) trans θ0)
+                     (persist_itableW θ0 tbl)
+                     (persist_etable  θ0 exits)
+                     (persist_opened  θ0 os)
+                     (persist__term apc θ0)
+                     (persist__term anp θ0)
+                     (persist__term wd  θ0)
                  end
                end)
             end
         end.
-
-
-    (* ================================================================== *)
-    (* CONTINUATION EXTENSIONALITY for the CFGVer executor.                *)
-    (*                                                                    *)
-    (* This closes the chain that PLAN-dropk.md §16 opened:  PExt/CExt in   *)
-    (* theories/Symbolic/Monads.v, SExt + exec_aux + sexec in               *)
-    (* theories/MicroSail/SymbolicExecutor.v, and these.  Together they say  *)
-    (* the symbolic executor produces the SAME TREE from pointwise-equal     *)
-    (* continuations -- which is what lets the drop's premise propagate      *)
-    (* through a step WITHOUT functional extensionality.                     *)
-    (* ================================================================== *)
-    Lemma cext_chunk_gc {w : World} : CExt (chunk_gc (w := w)).
-    Proof. intros P1 P2 HP h. unfold chunk_gc. apply HP. Qed.
-
-    Lemma cext_sexec_ghost (a : Annot) {w : World} : CExt (sexec_ghost a (w := w)).
-    Proof.
-      destruct a.
-      - cbn. apply cext_debug, cext_pure.
-      - cbn. apply cext_call_lemma.
-      - (* AnnotCLemma: a call_lemma.  NO cbn: it would unfold call_lemma at
-           the concrete clem_lemma and defeat the apply. *)
-        apply cext_call_lemma.
-    Qed.
-
-    Lemma cext_sexec_ghosts (gs : list Annot) {w : World} :
-      CExt (sexec_ghosts gs (w := w)).
-    Proof.
-      revert w. induction gs as [|a gs IH]; intros w; cbn.
-      - apply cext_pure.
-      - apply cext_bind; [apply cext_sexec_ghost|]. intros w1 th1 _. apply IH.
-    Qed.
-
-    Lemma cext_auto_open (i : AST) {w : World} (os : SOpened w) :
-      CExt (auto_open i os).
-    Proof.
-      intros P1 P2 HP h. unfold auto_open.
-      destruct (auto_open_pick i h) as [[[[k s] t] p]|]; [|apply HP].
-      apply cext_sexec_ghosts. intros w1 th1 a1 h1. apply HP.
-    Qed.
-
-    Lemma cext_sexec_before (ai : AnnotInstr) {w : World} (os : SOpened w) :
-      CExt (sexec_before ai os).
-    Proof.
-      unfold sexec_before.
-      apply cext_bind; [apply cext_sexec_ghosts|]. intros w1 th1 _.
-      apply cext_auto_open.
-    Qed.
-
-    Lemma cext_auto_close {w : World} (os : SOpened w) : CExt (auto_close os).
-    Proof. intros P1 P2 HP h. unfold auto_close. apply cext_sexec_ghosts, HP. Qed.
-
-    (* cext_evalStoreSpec + sext_sexec is the bridge down into the CORE
-       executor; without those two this lemma has no way through `sexec`. *)
-    Lemma cext_sexec_instruction (i : AST) {w : World}
-        (a np : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word) :
-      CExt (sexec_instruction i a np wd).
-    Proof.
-      unfold sexec_instruction.
-      apply cext_bind; [apply cext_produce|]. intros w1 th1 _.
-      apply cext_bind; [apply SStoreSpec.cext_evalStoreSpec, sext_sexec|].
-      intros w2 th2 _.
-      apply cext_bind; [apply cext_angelic|]. intros w3 th3 na.
-      apply cext_bind; [apply cext_consume|]. intros w4 th4 _.
-      apply cext_pure.
-    Qed.
-
-    (* TWO-SIDED convoy elimination: drop_dead's inner match appears on BOTH
-       sides of the equation, so the one-sided form cannot be used.  As there,
-       `S` being a variable is what makes `destruct S` legal. *)
-    Lemma option_convoy_eq {X T : Type} {S : option X}
-        (f1 f2 : forall v : X, S = Some v -> T) (g1 g2 : S = None -> T)
-        (Hf : forall v (e : S = Some v), f1 v e = f2 v e)
-        (Hg : forall e : S = None, g1 e = g2 e) :
-      (match S as o return S = o -> T with Some v => f1 v | None => g1 end) eq_refl
-      = (match S as o return S = o -> T with Some v => f2 v | None => g2 end) eq_refl.
-    Proof.
-      revert f1 f2 g1 g2 Hf Hg. generalize (@eq_refl _ S).
-      destruct S as [v|]; intros e f1 f2 g1 g2 Hf Hg; [apply Hf | apply Hg].
-    Qed.
-
-    (* Two traps in this one, both about the drop's world index:
-       - `destruct c as [b [bIn t0]]` FIRST.  Left as `projT1 c`, the goal's
-         world index is `ctx.remove … {| name := name (projT1 c); … |}` -- an
-         ETA-EXPANDED record -- and the IH's `wctx ?w` cannot be inverted
-         against it.
-       - even then, `apply IH` cannot infer `?w` from a type index, so the
-         target world must be supplied: `refine (IH (@wdrop w (name b) (type b)
-         bIn) …)`, with `@` per the standing maximally-inserted-x trap. *)
-    Lemma cext_drop_dead {Sg0 : LCtx} (fuel : nat) :
-      forall {w : World} (trans : Sub Sg0 w) (tbl : SInstrTableW w)
-        (exits : SExitTable w) (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits)
-        (wd : Term (wctx w) ty_word),
-        CExt (drop_dead fuel trans tbl exits os apc anp wd).
-    Proof.
-      induction fuel as [|n IH];
-        intros w trans tbl exits os apc anp wd P1 P2 HP h.
-      - apply HP.
-      - cbn [drop_dead].
-        destruct (find_dead trans tbl exits os apc anp wd h) as [c|]; [|apply HP].
-        destruct c as [b [bIn t0]]. cbn [projT1 projT2].
-        destruct (occurs_check bIn h) as [h'|]; [|apply HP].
-        apply option_convoy_eq.
-        + intros v e. f_equal.
-          refine (IH (@wdrop w (name b) (type b) bIn) _ _ _ _ _ _ _ _ _ _ h').
-          intros w' th' a' h''. unfold four. apply HP.
-        + intros e. apply HP.
-    Qed.
-
-    Lemma cext_step_after_drop {Sg0 : LCtx}
-        (rec : forall w : World, Sub Sg0 w -> SInstrTableW w -> SExitTable w ->
-                 SOpened w -> Term (wctx w) ty_xlenbits -> Term (wctx w) ty_xlenbits ->
-                 SHeapSpec (STerm ty_xlenbits) w)
-        (Hrec : forall w trans tbl exits os apc anp,
-                  CExt (rec w trans tbl exits os apc anp))
-        (ai : AnnotInstr) {w : World}
-        (trans : Sub Sg0 w) (tbl : SInstrTableW w) (exits : SExitTable w)
-        (os : SOpened w)
-        (apc anp : Term (wctx w) ty_xlenbits) (wd : Term (wctx w) ty_word) :
-      CExt (step_after_drop rec ai trans tbl exits os apc anp wd).
-    Proof.
-      unfold step_after_drop.
-      apply cext_bind; [apply cext_sexec_before|]. intros w1 th1 os1.
-      apply cext_bind; [apply cext_sexec_instruction|]. intros w2 th2 apc'.
-      apply cext_bind; [apply cext_sexec_ghosts|]. intros w3 th3 _.
-      apply Hrec.
-    Qed.
-
-    Lemma cext_sexec_block_at (b : BlkAnnot) {w : World} (evs : SHeapSpec.EvList w)
-        (fx : Sub (blk_fixed b) w) (apc : Term (wctx w) ty_xlenbits) :
-      CExt (sexec_block_at b evs fx apc).
-    Proof.
-      unfold sexec_block_at.
-      apply cext_bind; [apply cext_lift_purespec, SPureSpec.pext_angelic_ctx|].
-      intros w1 th1 ent.
-      apply cext_bind; [apply cext_consume_ev|]. intros w2 th2 _.
-      apply cext_bind; [apply cext_produce|]. intros w3 th3 _.
-      apply cext_pure.
-    Qed.
-
-    Lemma cext_sexec_block (b : BlkAnnot) {w : World} (apc : Term (wctx w) ty_xlenbits) :
-      CExt (sexec_block b apc).
-    Proof.
-      unfold sexec_block.
-      apply cext_bind; [apply cext_lift_purespec, SPureSpec.pext_angelic_ctx|].
-      intros w1 th1 fx. apply cext_sexec_block_at.
-    Qed.
-
-    Lemma cext_sexec_block_chk {w : World} (tbl : SInstrTableW w) (b : BlkAnnot)
-        (apc : Term (wctx w) ty_xlenbits) :
-      CExt (sexec_block_chk tbl b apc).
-    Proof.
-      unfold sexec_block_chk.
-      destruct (blk_code_in tbl apc _); [apply cext_sexec_block|apply cext_error].
-    Qed.
-
-    Lemma cext_sexec_cfg_addr {Sg0 : LCtx} (fuel : nat) :
-      forall (self : option (SelfCall Sg0)) (first : bool)
-        {w : World} (trans : Sub Sg0 w) (tbl : SInstrTableW w)
-        (exits : SExitTable w) (os : SOpened w) (apc anp : Term (wctx w) ty_xlenbits),
-        CExt (sexec_cfg_addr fuel self first trans tbl exits os apc anp).
-    Proof.
-      induction fuel as [|n IH]; intros self first w trans tbl exits os apc anp;
-        cbn [sexec_cfg_addr].
-      - apply cext_error.
-      - destruct (andb (negb first) (is_exit exits apc)).
-        { destruct self as [sc|]; [|apply cext_pure].
-          apply cext_bind; [apply cext_auto_close|]. intros w1 th1 _.
-          apply cext_pure. }
-        destruct (if andb (negb first) (is_head tbl apc) then self else None)
-          as [sc|].
-        { apply cext_bind; [apply cext_sexec_block_at|]. intros w1 th1 apc'.
-          apply cext_bind; [apply cext_demonic|]. intros w2 th2 np'.
-          apply IH. }
-        destruct (lookup_instr tbl apc) as [[wd ai]|]; [|apply cext_error].
-        destruct (ai_block ai) as [b|].
-        { apply cext_bind; [apply cext_sexec_block_chk|]. intros w1 th1 apc'.
-          apply cext_bind; [apply cext_demonic|]. intros w2 th2 np'.
-          apply IH. }
-        apply cext_bind; [apply cext_chunk_gc|]. intros w0 th0 _.
-        apply cext_bind; [apply cext_drop_dead|]. intros w1 th1 _.
-        apply cext_step_after_drop. intros w' trans' tbl' exits' os' apc' anp'.
-        apply IH.
-    Qed.
 
     (* sexec_triple_addr / scfg_verification_condition: apply     *)
     (* symbolic execution to verify a Hoare triple for a program.  The     *)
@@ -2339,11 +1806,11 @@ Section CFGVerificationDerived.
     (* NO LOSS OF GENERALITY: ∀ W : bv (word*n) and ∀ w_0..w_{n-1} : bv   *)
     (* word are in bijection under slicing.                               *)
     (*                                                                   *)
-    (* Shape copied from GenContract.v's mem_class_width /                *)
-    (* gen_mem_cells_class, which does exactly this for memory cells.     *)
+    (* Shape copied from the removed GenContract.v's mem_class_width /    *)
+    (* gen_mem_cells_class (PLAN-cleanup Phase 4), the memory-cell twin.  *)
     (* words_width (S n) must stay DEFINITIONALLY `word + words_width n`  *)
     (* or the slices do not typecheck against uop.bvtake/bvdrop's         *)
-    (* `bvec (m + k)` index — the same trap GenContract.v flags.          *)
+    (* `bvec (m + k)` index — the same trap that file flagged.            *)
     (*                                                                   *)
     (* n = 0 gives a width-0 binding rather than no binding.  Deliberate: *)
     (* it keeps words_ctx a single uniform shape, and an empty program    *)

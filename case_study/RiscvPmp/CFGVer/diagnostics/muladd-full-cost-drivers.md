@@ -232,6 +232,8 @@ inlined, AST-translated whole function from PLAN-muladd-full Phases 0–2. Every
 probe below is generated from it. It is NOT regenerable without redoing those
 phases (fetch BearSSL, apply `opaque()` barriers, clang `-flto`, `asm_to_ast.py`).
 
+(Archived 2026-11-18, PLAN-cleanup Phase 1, and deleted from the tree: see `.claude/archive/orphaned-probes-2026-11-18.md`; also in git history.)
+
 Derived throwaway probes (gitignored, not in `_CoqProject`), all produced from it
 by single-token `sed`/python edits so only the intended axis can differ:
 

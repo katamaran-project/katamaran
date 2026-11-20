@@ -63,7 +63,6 @@ case_study/RiscvPmp/CFGVer/SpecLists.v
 case_study/RiscvPmp/CFGVer/Tables.v
 case_study/RiscvPmp/CFGVer/TablesRel.v
 case_study/RiscvPmp/CFGVer/Contracts.v
-case_study/RiscvPmp/CFGVer/GenContract.v
 case_study/RiscvPmp/CFGVer/GenSegment.v
 case_study/RiscvPmp/CFGVer/Adequacy.v
 case_study/RiscvPmp/CFGVer/Validity.v
@@ -71,6 +70,8 @@ case_study/RiscvPmp/CFGVer/GenCompose.v
 case_study/RiscvPmp/CFGVer/EndToEnd.v
 case_study/RiscvPmp/CFGVer/GenProg.v
 case_study/RiscvPmp/CFGVer/Example/Prelude.v
+case_study/RiscvPmp/CFGVer/Example/HeavyPrelude.v
+case_study/RiscvPmp/CFGVer/Example/BlkHelpers.v
 case_study/RiscvPmp/CFGVer/Example/SolverLin.v
 case_study/RiscvPmp/CFGVer/Example/MvSwap.v
 case_study/RiscvPmp/CFGVer/Example/Jumps.v
@@ -79,11 +80,8 @@ case_study/RiscvPmp/CFGVer/Example/SetX2.v
 case_study/RiscvPmp/CFGVer/Example/Cmovznz4.v
 case_study/RiscvPmp/CFGVer/Example/Precompute.v
 case_study/RiscvPmp/CFGVer/Example/KeyScheduleLoop.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLMuladd.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpow.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpowFull.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalar.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalarLoop1.v
 case_study/RiscvPmp/CFGVer/Example/SwapComposed.v
 case_study/RiscvPmp/CFGVer/Example/CountdownComposed.v
 case_study/RiscvPmp/CFGVer/Example/TwoLoopsComposed.v
@@ -129,11 +127,8 @@ case_study/RiscvPmp/CFGVer/Example/SetX2Result.v
 case_study/RiscvPmp/CFGVer/Example/Cmovznz4Result.v
 case_study/RiscvPmp/CFGVer/Example/PrecomputeResult.v
 case_study/RiscvPmp/CFGVer/Example/KeyScheduleLoopResult.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLMuladdResult.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpowResult.v
 case_study/RiscvPmp/CFGVer/Example/BearSSLModpowFullResult.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalarResult.v
-case_study/RiscvPmp/CFGVer/Example/BearSSLCheckScalarLoop1Result.v
 case_study/RiscvPmp/CFGVer/Example/SwapComposedResult.v
 case_study/RiscvPmp/CFGVer/Example/CountdownComposedResult.v
 case_study/RiscvPmp/CFGVer/Example/TwoLoopsComposedResult.v
@@ -215,7 +210,6 @@ theories/Specification.v
 theories/Symbolic/Instantiation.v
 theories/Symbolic/Monads.v
 theories/Symbolic/OccursCheck.v
-theories/Symbolic/GenOccursCheck.v
 theories/Symbolic/PartialEvaluation.v
 theories/Symbolic/Propositions.v
 theories/Symbolic/Solver.v

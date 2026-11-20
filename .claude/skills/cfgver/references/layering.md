@@ -20,7 +20,7 @@ intuition that the symbolic executor is the expensive part is measured false.
 **`Verifier`/`Contracts`/`GenContract` cost +0.00 on top of `Spec`**, so no split
 among those three can move the number. And the executor cannot be dropped by any
 file except `Noninterference.v`: every other file names `ValidCFGVerifierContract`
-or `gen_contract_param` in a *statement*, whose type must typecheck, so its
+or a generator (`gen_prog_contract`) in a *statement*, whose type must typecheck, so its
 closure is mandatory whether or not `vm_compute` reduces it.
 
 Hence the split below targets Iris, not the executor — three files were split so
@@ -33,7 +33,7 @@ path:
 | `Verifier.v` — `safeE`, `Section Symbolic` | `VerifierRel.v` — `Shallow`, `Relational`, `Soundness` | old `Section Relational` |
 | `Tables.v` — reg aliases, list/table builders | `TablesRel.v` — the 5 `itable_rel`/`etable_rel` faith lemmas | old line 175 |
 
-Result: `Contracts.v`, `GenContract.v`, `Example/Prelude.v` and every
+Result: `Contracts.v`, `GenContract.v` (since removed), `Example/Prelude.v` and every
 `Example/*.v` dropped 3.6 GB → ~2.46 GB. **Adding an Iris (or `ShallowExecutor`
 / `MicroSail.Soundness`) require to any light file silently puts ~1.2 GB back on
 all seven examples**, which is what bounds the gate's `-j`.
@@ -49,7 +49,7 @@ without user-CPU or back-to-back measurements.
 
 
 **Keep the two branches independent.** `Example/Prelude.v` deliberately stops at
-`GenContract` and must NOT Export `EndToEnd`: the `Adequacy`→`EndToEnd` chain
+`GenSegment` (was `GenContract`, removed in PLAN-cleanup Phase 4) and must NOT Export `EndToEnd`: the `Adequacy`→`EndToEnd` chain
 costs ~85 s, and today it builds in the parallel shadow of the examples. Making
 any `Example/*.v` require `EndToEnd` — e.g. to host its own end-to-end theorem —
 serializes those 85 s ahead of every example instead of alongside them. (The

@@ -72,11 +72,8 @@ AXIOM_CLEAN_THMS=(
   "cmovznz4_noninterferent_param"
   "precompute_noninterferent_param"
   "key_schedule_loop2_noninterferent_param"
-  "muladd_q_noninterferent_param"
   "modpow_win_noninterferent_param"
   "modpow_win_full_noninterferent_param"
-  "check_scalar_noninterferent_param"
-  "check_scalar_loop1_noninterferent_param"
   # Not a noninterference end theorem: the two-contract COMPOSITION
   # demonstrator (Example/SwapComposedResult.v).  Listed here because it is
   # the only proof in the tree that goes through myWP2_loop_join and a real
@@ -201,6 +198,20 @@ holes="$(grep -rnE 'Admitted\.|^[[:space:]]*(Axiom|Conjecture|Parameter)[[:space
 if [ -n "$holes" ]; then
   red "$holes"
   fail "proof holes / axiom declarations found in scope"
+fi
+
+# theories/ (PLAN-cleanup decision 5): the files _CoqProject LISTS, not the
+# directory -- theories/Staging/NewShallow/* and theories/Iris/LaterBinaryWp.v
+# are out of the build and contain `Admitted.`. Holes only: theories/ declares
+# legitimate Module Type `Parameter`s, and Shallow/Monads.v's CStatistics
+# `Axiom undefined` is left to the Print Assumptions pass below.
+mapfile -t THEORIES_FILES < <(grep -E '^theories/.*\.v$' _CoqProject)
+[ "${#THEORIES_FILES[@]}" -gt 0 ] || fail "no theories/ files found in _CoqProject"
+th_holes="$(grep -nE 'Admitted\.|Admit Obligations' "${THEORIES_FILES[@]}" \
+            | grep -vE '\(\*.*Admit' || true)"
+if [ -n "$th_holes" ]; then
+  red "$th_holes"
+  fail "proof holes found in theories/"
 fi
 
 # ---- (3) axiom hygiene -----------------------------------------------------

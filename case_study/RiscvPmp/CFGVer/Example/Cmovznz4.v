@@ -34,7 +34,9 @@
 (* them by name.  The contracts and valid_* VC proofs are not.               *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
     (* ------------------------------------------------------------------ *)
     (* cmovznz4 (HACL*'s FStar_UInt64_eq_mask-based conditional move),      *)
@@ -43,14 +45,11 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
     (* RISC-V calling convention: A0 = cin, A1 = x, A2 = y, A3 = r;         *)
     (* A4-A7, T0, T1 are compiler-chosen scratch registers.                *)
     (*                                                                       *)
-    (* This concrete contract fixes A1/A2/A3 to concrete addresses right     *)
-    (* after the instruction region (116/132/148), exactly like              *)
-    (* countdown_mem's loop counter at a fixed address -- this fits the      *)
-    (* gen_contract/gen_mem_asn (literal-address) machinery. The start       *)
-    (* address is no longer hardcoded: cmovznz4_noninterferent_param proves  *)
-    (* noninterference for an ARBITRARY base, with base-relative x/y/r       *)
-    (* pointers (see cmovznz4_*_specs_rel), and this base-0 contract is a     *)
-    (* corollary of it.                                                       *)
+    (* A1/A2/A3 point right after the instruction region (base + 116/132/   *)
+    (* 148), like countdown_mem's counter.  cmovznz4_noninterferent_param    *)
+    (* proves noninterference for an ARBITRARY base, with base-relative      *)
+    (* x/y/r pointers (see cmovznz4_regs_q); the fixed-address theorems are  *)
+    (* corollaries of it.                                                    *)
     (*                                                                       *)
     (* Trailing `ret` (jalr x0, ra, 0) is deliberately NOT included: its     *)
     (* target is the symbolic link register `ra`, and the executor's table *)
@@ -106,8 +105,7 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
        straight-line program (no jumps/branches) and every LOAD/STORE is
        register-relative, not pc-relative, so the instruction stream itself
        (cmovznz4_instrs) needs no change at all -- only the register-init
-       values and data addresses (previously hardcoded right after the
-       instruction region at 0+116/132/148) shift by cmovznz4_start. *)
+       values and data addresses shift by cmovznz4_start. *)
     Definition cmovznz4_start : N := 256%N.
 
     (* ===== Phase 4.2: base-parametric cmovznz4 VC ========================
@@ -117,12 +115,13 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
        base 256): cmovznz4_noninterferent and cmovznz4_noninterferent_at_start
        are both corollaries of the parametric theorem, so re-proving those two
        VCs cost 31 s of the file's compile time for nothing.
-       Parametric contract (Σ = ["p"]) built with gen_contract_rel_classed
-       (the classed-existential builder: the 12 data words become ONE grouped
-       existential rather than 12 -- PLAN-classed-existentials.md) from the
-       base-relative specs below, so the data pointers A1/A2/A3 hold
-       p+116 / p+132 / p+148 and the 12 data words live at p+116 .. p+160
-       (bop.bvadd terms), NOT constants.  peval DOES fold a
+       Parametric contract (Σ = ["p"]), since PLAN-cleanup Phase 4 a
+       whole-program gen_prog_contract (it was gen_contract_rel_classed, which
+       grouped the 12 data words into ONE existential; the 12 DCells below
+       cost no more, measured in the pilot) from the base-relative specs
+       below, so the data pointers A1/A2/A3 hold p+116 / p+132 / p+148 and
+       the 12 data words live at p+116 .. p+160 (doff 116 = 4 * 29
+       instructions; bop.bvadd terms), NOT constants.  peval DOES fold a
        load address (p+132)+4 into p+136 to match the mem chunk, so solve_vc
        reduces the whole 29-instruction program to a fixed family of address
        bounds goals.  The tail below closes them uniformly (offset-agnostic):
@@ -131,26 +130,23 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
        bvadd-wrapped load/store upper bounds go through bv.bin_add_small
        (no-overflow) then lia + an exp2 transit.  See memory
        project-cfgver-symbolic-base-poc. *)
-    Definition cmovznz4_reg_specs_rel : list reg_spec_rel :=
+    Definition cmovznz4_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
       [(A0, Secret);
-       (A1, Known (PVBaseOff 116));   (* x base *)
-       (A2, Known (PVBaseOff 132));   (* y base *)
-       (A3, Known (PVBaseOff 148));   (* r base *)
+       (A1, Known (PVOff "p" 116));   (* x base *)
+       (A2, Known (PVOff "p" 132));   (* y base *)
+       (A3, Known (PVOff "p" 148));   (* r base *)
        (A4, Secret); (A5, Secret); (A6, Secret);
        (A7, Secret); (T0, Secret); (T1, Secret)].
 
-    Definition cmovznz4_mem_specs_rel : list mem_spec_rel :=
-      [(116%N, Secret); (120%N, Secret);
-       (124%N, Secret); (128%N, Secret);
-       (132%N, Secret); (136%N, Secret);
-       (140%N, Secret); (144%N, Secret);
-       (148%N, Secret); (152%N, Secret);
-       (156%N, Secret); (160%N, Secret)].
+    (* x[0..3], y[0..3], r[0..3]: p+116 .. p+160 *)
+    Definition cmovznz4_data_q : list (data_spec ["p"∷ty_xlenbits]) :=
+      [DCell Secret; DCell Secret; DCell Secret; DCell Secret;
+       DCell Secret; DCell Secret; DCell Secret; DCell Secret;
+       DCell Secret; DCell Secret; DCell Secret; DCell Secret].
 
-    (* Base bound 164 = 160 (last data offset, r[3]) + 4 (word). *)
-    Definition cmovznz4_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      gen_contract_rel_classed cmovznz4_reg_specs_rel cmovznz4_mem_specs_rel
-        cmovznz4_instrs 164 35.
+    Definition cmovznz4_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+      gen_prog_contract "p" _ cmovznz4_regs_q (asn.formula formula_true) 116
+        cmovznz4_data_q cmovznz4_instrs 35 (asn.formula formula_true).
 
     (* TRUSTED-SURFACE ANCHOR (AnnotInstr migration, PLAN-annotinstr.md).
        The end theorems in Cmovznz4Result.v state noninterferent_strong over

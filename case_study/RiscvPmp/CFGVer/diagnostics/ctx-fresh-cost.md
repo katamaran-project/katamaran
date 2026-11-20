@@ -173,6 +173,8 @@ OCAMLRUNPARAM='v=0x400' coqc -q -w none -Q case_study/RiscvPmp Katamaran.RiscvPm
 `ZZFreshBenchB.v` is it with the final `Eval` line deleted. `ZZDSI<K>.v`
 derives from `Example/ZZMuladdFullN2.v` — see `muladd-full-cost-drivers.md` §5.
 
+(Archived 2026-11-18, PLAN-cleanup Phase 1, and deleted from the tree: see `.claude/archive/orphaned-probes-2026-11-18.md`; also in git history.)
+
 ---
 
 **Sequel:** the same session went on to hunt `Base(K)` itself with the same

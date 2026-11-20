@@ -158,6 +158,8 @@ Result in `theories/diagnostics/env-lookup-cost-drivers.md`; probe body
   allocated words per binder walked, against **0.000** for the identical
   traversal written without `ctx.view`.
 
+(Archived 2026-11-18, PLAN-cleanup Phase 1, and deleted from the tree: see `.claude/archive/orphaned-probes-2026-11-18.md`; also in git history.)
+
 ### Phase 0 (original text, superseded) — does a dependent RAL survive `vm_compute`?
 Throwaway file, no framework changes, nothing in `_CoqProject`. Build a
 heterogeneous skew-binary RAL over a toy `Ctx`, plus the list version, and

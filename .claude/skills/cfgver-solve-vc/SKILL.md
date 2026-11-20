@@ -23,8 +23,8 @@ Proof. vm_compute. solve_vc. Qed.
 `RiscvPmpCFGVerifExecutor` helpers); `Require Import …CFGVer.Contracts`
 brings it in.
 
-**Parametric-base VCs need one more tactic.** A `gen_contract_param`/`_rel`
-contract (base `term_var "p"`) leaves `solve_vc` with per-instruction
+**Parametric-base VCs need one more tactic.** A parametric-base
+contract (`gen_prog_contract` / `gen_seg_contract`, base `term_var "p"`) leaves `solve_vc` with per-instruction
 fetch-bound residuals it cannot close (the base register value is a free
 `secLeak` `RelVal`, so nothing computes). These are closed by a SEPARATE
 tactic, `solve_symbase_fetch` (also in `Contracts.v`), run right after — the

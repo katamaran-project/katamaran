@@ -390,6 +390,14 @@ Read PLAN-cleanup Phase 3's porting rule first (2026-11-18): main's
 Iris proof mode, so in E1–E3 an instance beats a proof-mode `Hint Extern` or
 a hand script for `rsolve`'s leftovers.
 
+**E1. DONE 2026-11-19 in PLAN-cleanup Phase 3** (with step 4 there):
+`rexec_triple_addr` goes through `rsolve` except the executor bind
+(`rexec_cfg_addr` applied with its premises); `refine_compat_exec_triple_addr` is restored and the `rcfg_*` lemmas are
+`unfold …; rsolve`. `rbind_at`, `guard_reduce`, `rprop_guard`,
+`refine_four5`, `omega_indep_*`, `OmegaIndep` are gone (archived in
+`.claude/archive/cleanup-dropk-2026-11-19.md`). `refine_guard` is KEPT: the
+guard bind of `rexec_triple_addr` still uses it. Original text:
+
 **E1. [Opus] `VerifierRel.v` `rexec_triple_addr` (L2714–2811) back to
 `rsolve`.** With the drop removed, these should have no users:
 `rbind_at`, `guard_reduce`, `rprop_guard`, `refine_guard`, `refine_four5`,
@@ -401,6 +409,10 @@ then goes back to `unfold …; rsolve`. PLAN-cleanup Phase 3 already plans
 "`rsolve` on `rexFS`"; this is the same job one lemma up, do them together.
 About 70–100 lines. UNVERIFIED (nothing compiled). Load `cfgver-rsolve`
 first. Stop if `rsolve` runs for more than 2 minutes or 6 GB.
+
+**E2. DONE (vanished) 2026-11-19:** `rexFS` is now case analysis then
+`rsolve` per arm, with the leftovers closed by one small `Ltac rexF_close`;
+there is no shared tail left to factor. Original text:
 
 **E2. [Opus] `rexFS` shared tails.** The block arm (L1963–1976), the
 self-call arm (L2017–2030) and the instruction arm (L1883–1907) end in the

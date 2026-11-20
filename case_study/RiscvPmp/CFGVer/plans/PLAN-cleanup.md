@@ -4,14 +4,306 @@ Status: DRAFT v2, 2026-11-16. NOT started. Nothing was compiled to write it
 (another agent was using the tree). Line figures come from
 `tools/reach.py` (§0) unless marked (est.).
 
-> **HANDOFF (2026-11-16).**
+> **HANDOFF (2026-11-19). STARTED; Phases 0-5 done; Phase 6 steps 1, 2, 4 DONE (see "PHASE 6" bullets below); Phase 6 step 6 DONE (full closure restore green, see the CLOSURE bullet); NEXT: STOP; step 7 (merge gate + merge into KatamaranRel) waits for Emiel; step 7 (merge gate + merge into KatamaranRel) waits for Emiel. Steps 3 and 5 are SKIPPED: PLAN-cleanup-2.md replaces them.**
+> - PHASE 6 (2026-11-19, phase-worker). Step 1 `81c81133`: `Example/HeavyPrelude.v` (new, in `_CoqProject` after Prelude.v; Makefile.coq regenerated) replaces the 26-line Iris import block in 17 heavy files (the 2 Composed-style variants carried an extra `Set Implicit Arguments.`, kept in the file); the `Require`-only libs stay Require-only. Step 2 `151d9a94`: `Example/BlkHelpers.v` (new): `liftV`, `map_snd_combine_seq`, `withBlksV`/`noBlk`/`blkAt`, imported after HeavyPrelude by 10 files (the 4 users of withBlksV via RsaMontymulValid too); `withBlkV` in RsaSpikeNestValid left (a different shape). Both: `-vos` of every touched file green (proofs NOT yet run: step 6 checks them; the .vo's of the tree are stale until then, rocq-mcp full compile reports 'inconsistent assumptions' meanwhile). Step 4: A9 (ZZ citations in 13 example files reworded or pointed at `orphaned-probes-2026-11-18.md`; Rsa/ZZ* untracked probes of other work untouched) + 4 history comments (RsaSpikeNest, Cmovznz4, Jumps, CountdownComposed) archived in `.claude/archive/cleanup-example-comments-2026-11-19.md`; `-vos` of the 17 changed files green. Example comments were otherwise already light (grep for history markers found nothing else). Steps 3 and 5 NOT done (replaced by PLAN-cleanup-2.md).
+> - CLOSURE RESTORE (step 6) DONE 2026-11-20: `make -j1 -f Makefile.coq TIMED=1 case_study/RiscvPmp/CFGVer/Results.vo case_study/RiscvPmp/CFGVer/GenCompose.vo`, exit 0, in three make runs (the first killed by the watchdog, the second stopped at a real error of mine): wall 2264 + 1210 + 143 = 3617 s (~60 min), user 2010 + 1034 + 121 = 3165 s, PEAK RSS 10.41 GB (the MuladdParamVC stretch; the other runs 7.55 / 6.97 GB). Per-file watchdog (`wd6.sh`: 1.5x or +10 s of `relval-pair-baseline/rsa-final-per-file.tsv`, none: 900 s, tree RSS 12 GB) fired once only: `Example/BearSSLModpowFull.v` at 1.53x (first run). `Example/BearSSLModpowFull.v` own time: 45.94 s user (1.76x of the 26.05 s baseline), 5.9 GB, under its 52.1 s limit (2x limit per Emiel 2026-11-20). One real failure: `RsaSpikeSub2Result.v` used `map_snd_combine_seq` via `RsaSpikeSubResult` (step 2 removed that copy); fixed by adding the `BlkHelpers` import to it (the only file; checked by grep over all users of the 5 moved names). Everything else, incl. all proofs of the Phase 6 touched files, built as real .vo first try. Logs: session scratchpad `closure*.log`, `closure*_wd.log`. Not run: `scripts/gate.sh` (hole scan, Print Assumptions) = step 7, Emiel's.
+> - EMIEL'S DECISION on the pilot (2026-11-19): "Just accept the slowdown for now." The 1.64x cmovznz4 VC (12 secret words as 12 existentials) is ACCEPTED, also for KeyScheduleLoop and BearSSLModpowFull. Step 3 does not stop on a VC over 1.5x for that cause; it still records old vs new VC time per program (table in "Pilot result"). Still STOP if a whole file's compile passes 1.5x its old CPU or peak RSS grows >~1 GB. Possible later optimisation: group secret words (DArr, or a grouped entry in gen_prog_contract).
+> - Step 3 order: Jumps, SetX2, MvSwap, Precompute, BearSSLModpow, InvMixColumns, KeyScheduleLoop, BearSSLModpowFull, BearSSLCheckScalarLoop1 (STOP before the last if a twin of CheckScalarParamLoop1).
+> - Step 3 progress: Jumps (ba23cb4e), SetX2, MvSwap (mv_nonzero_start_ex hand-written MkCFGVerifierContract, was gen_contract 256), Precompute done: each Example .vo ~7.1-8.1 s / 4.7 GB (load floor 7.0), Result .vo ~12.5 s / 7.16 GB, statements identical. BearSSLModpow done (VC 0.14+0.14 both). InvMixColumns done (both VCs ratio 1.00). KeyScheduleLoop done (VC 1.07x). BearSSLModpowFull done: VC 1.93x (accepted per Emiel); both files together 65.8 s vs 48.7 s old = 1.35x (under the 1.5x line), peak RSS 7.17 GB unchanged.
 > - Emiel decided the design questions (§2). v2 was written by Fable so that
 >   Opus / Sonnet / Haiku can execute it: each step names its model (§3).
-> - Do NOT start while PLAN-rsa Phase 4 is open: another agent works in the
->   same tree on `issue/rsa-muladd`. Start from `KatamaranRel` after Phase 4
->   has landed, on a new branch `issue/cleanup`.
-> - First step: Phase 0.
-> - Nothing is waiting on Emiel.
+> - The start condition is met: `issue/rsa-muladd` (PLAN-rsa through 5d; 5e
+>   shelved, `RsaPrecomp.v` deliberately NOT in `_CoqProject`) was merged
+>   into `KatamaranRel` as `028d2eaa`, local only, not pushed. Pre-merge
+>   checks: hole scan clean; Iris sentinel `RsaSpikeSubResult.vok` green
+>   (18.7 s, 7.5 GB).
+> - Branch `issue/cleanup` from `028d2eaa`, in the MAIN tree
+>   (`~/Documents/katamaran`), whose `.vo`s are current. Line numbers in
+>   this plan are of `436ac946`: find sites by name.
+> - No full closure build without asking Emiel (memory: merge gate
+>   disabled, ask before a full build). Individual files and the sentinel
+>   set are fine, -j1, with an RSS watchdog (compile-cutoff rule).
+> - Do not touch the uncommitted ZZ probes of other work (Rsa/ZZPrecomp*,
+>   ZZMontymul*, ZZArrvOfBytesAl) or `PLAN-triple-shape.md`.
+> - Phase 0 DONE (baseline tables in §0a and §0b below; tree green on the
+>   sentinels via the -vok route, reach.py output unchanged vs 87d3bcdf).
+> - Phase 1 DONE: 8 orphaned probes (ZZLoop{I,K,M}Arr are in Example/Muladd,
+>   not Rsa) archived verbatim in `.claude/archive/orphaned-probes-2026-11-18.md`
+>   and deleted; none were in `_CoqProject` (no -vos needed, no build run);
+>   archive pointers added to 5 diagnostics/plan docs. Left as is:
+>   `Muladd/MuladdParamInstrs.v` header comment still names ZZMuladdFullN2.v
+>   (comment only; fix when that file is next edited, e.g. Phase 3/4).
+>   Other plans (PLAN-muladd-full, -composed) name the probes as history.
+> - Phase 2 DONE: dead declarations in the 15 framework files removed by
+>   reach.py to a fixed point (239 names minus the Keep list), plus a manual
+>   cut of GenSegment scaffolding and orphan comments in GenSegment/GenCompose;
+>   all archived verbatim in `.claude/archive/cleanup-framework-dead-2026-11-18.md`
+>   (source ranges at `c3ec08b0`). LoopSpec and `gen_contract_rel` removed.
+>   `#[local] Existing Instance asn.sub_assertion` in GenCompose went too (still
+>   compiles). Kept with a `TESTS:` comment in Verifier.v: ghost_binds_nil, the
+>   table self-tests. Phase check green: `.vo` of the whole framework chain +
+>   GenProg/Validity/SpecLists (389 s user, 8.1 GB peak), five sentinels `-vok`
+>   green. Closure restore is NOT per phase any more: ONE at the end of Phase 6.
+>   After wc -l: Verifier 2466, VerifierRel 2924, EndToEnd 2508, GenCompose 580,
+>   GenSegment 951, GenContract 838, Spec 969, SpecIris 1448, Adequacy 2130,
+>   Contracts 840, Tables 350, TablesRel 377, GenProg 267, Validity 192,
+>   SpecLists 160.
+>   NOT done in Phase 2: history-comment pruning in Verifier.v, VerifierRel.v,
+>   SpecIris.v, Adequacy.v (only orphans of deleted code removed); still-stale
+>   skill DESCRIPTIONS (gated by skill-routing-maintenance): cfgver-gen-contract
+>   and cfgver-endtoend mention `gen_contract_rel`; cfgver-memory names
+>   `instrsAndDataMemory`; cfgver-soundness names the old adequacy lemma.
+>   Fold both into Phase 3 or let Emiel route them.
+> - Phase 3 DONE (2026-11-19). Steps 1-5 committed `9f35d3fa`: the drop (`drop_*`, `find_dead`,
+>   `var_dead`, `cext_*`, `gc_binds_heap`) out of Verifier.v; `cdrop_dead`,
+>   the Factors/WitnessBlind/dbundle/OmegaIndep cluster, `refine_gc_heap`,
+>   `rbind_at`, `guard_reduce`, `rprop_guard`, `refine_four5` out of
+>   VerifierRel.v; all archived verbatim (ranges at `545a9d47`) in
+>   `.claude/archive/cleanup-dropk-2026-11-19.md`. `option_convoy` and
+>   `refine_guard` KEPT (still used). `rexF0`/`rexFS` reproved by the
+>   INSTANCE route on the first attempt (no hand fallback): new
+>   `refine_compat_exec_before`, `refine_compat_block_at`,
+>   `refine_compat_auto_close`, the IH and the block-check posed as local
+>   `RefineCompat` instances, then `rsolve`; leftovers closed by one small
+>   `Ltac rexF_close` (proof-mode: forgetting_trans/iModIntro/
+>   refine_inst_persist) -- the hand-closed part the porting rule asks to keep
+>   few. PLAN-cleanup-2 E1 done with step 4: `rexec_triple_addr` by `rsolve`
+>   except the executor bind (`rexec_cfg_addr` applied with its premises),
+>   `refine_compat_exec_triple_addr` restored, `rcfg_*` are `unfold; rsolve`;
+>   E2 vanished. Step 5: Adequacy.v needed no change. Build of the chain
+>   Verifier → … → VerifierRel → Contracts → Adequacy: green, 302 s user,
+>   8.07 GB peak (VerifierRel alone ~135 s; E1's rsolve not RSS-attributed
+>   separately, the file peaks at 7.9 GB, mostly load floor). No .v user of
+>   any removed name outside the two files (grep). Skill BODIES fixed:
+>   cfgver-executor, cfgver-refinement, core-monads, cfgver-scaling-diagnostics.
+> - Phase 3 step 6 DONE `72c83bb4`: `-vos` of the Results closure + all five
+>   sentinels `-vok` green, times/RSS within noise of §0a (table under Phase 3).
+> - Phase 3 decision 1 DONE (separate commit "history comments"): history
+>   blocks of Verifier.v, VerifierRel.v, SpecIris.v (~70 lines of
+>   commented-out code), Adequacy.v moved verbatim to
+>   `.claude/archive/cleanup-history-comments-2026-11-19.md` (ranges at
+>   `9f35d3fa`). Explanatory comments kept. Checked COMMENT-ONLY: the
+>   comment-stripped code of all four files is identical to `9f35d3fa` (no
+>   rebuild run). Consequence: those four sources are now newer than their
+>   `.vo`s, so the next `make` rebuilds Verifier → … → Adequacy (~300 s user,
+>   8.1 GB) and the `-vos` of everything downstream.
+> - ZZ probe of this phase, untracked and gitignored, kept for Emiel to
+>   delete: `Example/ZZRexecRsolveProbe.v` (+ .vo/.vos/.vok/.glob); it was
+>   where rexF0/rexFS/rexec_triple_addr were developed (pet OOMs on
+>   VerifierRel.v); everything in it is now in VerifierRel.v.
+> - Not done in Phase 3: `Muladd/MuladdParamInstrs.v`'s header still names
+>   ZZMuladdFullN2.v (file not edited this phase).
+> - Open for Emiel (skill DESCRIPTIONS, gated; bodies are current since
+>   Phase 4 step 5). Each description below names code that no longer exists:
+>   - cfgver-gen-contract: the whole description (gen_contract,
+>     gen_contract_param / gen_contract_rel, mem_full_spec, param_val /
+>     PVBaseOff, gen_contract_noninterferent(_param/_rel), the "discharge
+>     valid_contract FIRST" gotcha). The body is now the `gen_prog_contract`
+>     guide (reg_spec_q, data specs, `solve_param_vc`, the end-theorem recipe).
+>   - cfgver-gen-contract-internals: gen_mem_asn / gen_mem_pre, "For USING
+>     gen_contract".
+>   - cfgver-endtoend: "ImplPre … with its gen_contract patterns",
+>     gen_contract_param / gen_contract_rel*, gen_contract_noninterferent_param
+>     / _rel* bridge, "_with_mem / _with_memory variants".
+>   - cfgver-endtoend-internals: cfg_instrs_endToEnd_with_memory, the
+>     "_with_mem call pattern".
+>   - cfgver-memory: cfg_instrs_endToEnd_with_memory, `mem_spec`,
+>     `instrsAndDataMemory` (only `_at` exists), gen_mem_pre / mem_full_spec.
+>   - cfgver-new-example: "contract via gen_contract".
+>   - cfgver-contracts (L14): "the gen_contract generator's spec lists".
+>   - cfgver-soundness (L8): gen_contract_noninterferent_param, and the old
+>     adequacy lemma (`adequacy_gen_RiscVNStepsExitCond`, only `_strong`
+>     exists).
+>   - cfgver hub: the module-map ROW for cfgver-gen-contract is fixed (body);
+>     its description's routing text is still fine.
+>   Historical mentions left on purpose (measurement/diagnostic records):
+>   cfgver/references/layering.md L15 table, cfgver-scaling-diagnostics L43,
+>   reading-quiz/references/dpdgraph-reading-list.md L50.
+> - Phase 4 step 0 DONE (2026-11-19): `BearSSLCheckScalar{,Result}.v` and
+>   `BearSSLMuladd{,Result}.v` archived verbatim (as of `e8f2cd43`) in
+>   `.claude/archive/cleanup-twinned-examples-2026-11-19.md` and deleted
+>   (with their .vo/.vos/.vok/.glob); 4 `_CoqProject` lines, 2 `Results.v`
+>   exports, 2 `gate.sh` AXIOM_CLEAN_THMS entries (`muladd_q_…_param`,
+>   `check_scalar_noninterferent_param`; the fixed-address ones were not
+>   listed) removed; `Makefile.coq` regenerated. Comment fixes: EQ/NOT
+>   bodies copied into `BearSSLModpow.v`, `BearSSLModpowFull.v` L28/L51,
+>   `BearSSLModpowResult.v` + `BearSSLCheckScalarLoop1Result.v` now point
+>   to `Results.v` for the Result-split rationale, `peval-mask-algebra.md`
+>   notes where `check_scalar_instrs` lived. All four edited example files
+>   checked COMMENT-ONLY (comment-stripped code identical to `e8f2cd43`); no
+>   build run for step 0. Consequence: those four files are newer than
+>   their `.vo`s, so the closure restore rebuilds them (incl. the
+>   `BearSSLModpowFull` VC). Finding for step 3: `BearSSLCheckScalarLoop1`'s
+>   loop (`lbu; addi 1; or; bne`) is the SAME source loop as
+>   `CheckScalar/CheckScalarParamLoop1.l1_instrs` with a different register
+>   allocation (A0/A1/A2/A3 vs A5/A4/A2/A6), not a literal fragment: Emiel
+>   decides at step 3 whether that counts as a twin.
+> - Phase 4 steps 1-2 DONE: pilot committed `71adfff4` (Countdown both
+>   forms + Cmovznz4 on `gen_prog_contract` / `gen_prog_noninterferent`;
+>   the 4 files build green, -j1, peak 7.17 GB). Result statements
+>   byte-identical (statement-only diff empty), `*_instrs` unchanged. Cost
+>   table, the 1.64x finding with options (a)/(b)/(c) and the RECIPE for
+>   step 3: "Pilot result" under Phase 4 below. Not run: `Results.vos`
+>   (Results.v is the only other requirer of the four files and only
+>   re-exports; statements unchanged).
+> - ZZ probes of the pilot, untracked and gitignored, kept for Emiel to
+>   delete: `Example/ZZPilotGP.v`, `ZZPilotGPResult.v` (the pilot proofs
+>   against copies of the contracts), `ZZPilotVCTime.v`, `ZZPilotVCTime2.v`
+>   (old vs new cmovznz4 VC timed in one process; reusable for step 3's
+>   measurements), with their .vo/.vos/.vok/.glob.
+> - EMIEL'S DECISION (2026-11-19): BearSSLCheckScalarLoop1 IS a twin of
+>   `CheckScalar/CheckScalarParamLoop1` (same source loop, other registers):
+>   DELETED as in step 0. `BearSSLCheckScalarLoop1{,Result}.v` archived verbatim
+>   (as of `c839f185`) in `.claude/archive/cleanup-twin-checkscalarloop1-2026-11-19.md`
+>   and deleted (+ .vo/.vos/.vok/.glob/.aux); 2 `_CoqProject` lines, 1 `Results.v`
+>   export, gate.sh entry `check_scalar_loop1_noninterferent_param` removed;
+>   archive pointers in `diagnostics/byte-classed-block-payoff.md` and
+>   `check-scalar-combined-cost-drivers.md`; `.claude/TODO.md` list fixed. The
+>   comment in `gen_contract_rel_bytes` (GenContract.v) naming it goes with step 4.
+>   It was the last `gen_contract_rel_bytes` user. No build run (pure deletion;
+>   Results.v only re-exports; the `-vos` of the closure in step 4's phase check
+>   covers it).
+> - Phase 4 step 4 DONE (2026-11-19). reach.py over EndToEnd/GenContract/
+>   TablesRel/SpecLists/Adequacy (after step 3): EndToEnd 59 dead (1516 of 2508
+>   lines), GenContract 42 dead (723 of 838). Deleted: all of GenContract.v
+>   (`git rm`; `_CoqProject` line gone) and EndToEnd.v's older family (memory
+>   intro lemmas, `declare_init_mem_*`, `gen_implpre_mem*`,
+>   `cfg_instrs_endToEnd_with_memory`, `gen_pre_rel_concretize`…, the
+>   `gen_contract_noninterferent_u/_param/_param_simple/_rel_classed_simple/
+>   _rel_bytes_simple` bridges): EndToEnd.v 2508 → 1009 lines. Archive (whole
+>   GenContract.v at `a7c4701b` + the three EndToEnd ranges):
+>   `.claude/archive/cleanup-older-generator-family-2026-11-19.md`. KEPT in
+>   EndToEnd: `gen_implpre`, `cfg_instrs_endToEnd_gen`, `cfg_instrs_endToEnd`,
+>   `ni_cells`, `ni_of_cells`, `perm_of_eq`, `solve_cells_eq`,
+>   `words_at_repeat`, Section DataImplPre. The five still-live GenContract
+>   names moved to the top of GenSegment.v §1: `gen_reg_asn`, `gen_pre`
+>   (gen_implpre is stated over them), `param_val` (`PVConst`/`PVBaseOff`),
+>   `reg_spec_rel`, `mem_spec_rel` (users: `Muladd/MuladdParamInstrs.v`'s
+>   `zzmuladdfulln2_*_specs_rel`, a Phase 6 candidate). GenContract's
+>   `Set Implicit Arguments` did NOT leak (tested: `Test Implicit Arguments`
+>   is off after `Require Import GenContract`), so the `Local Unset Implicit
+>   Arguments` lines in GenSegment.v and GenCompose.v went too. 22 requirers
+>   fixed: line dropped where GenSegment was already required, else
+>   GenContract → GenSegment (Validity, Results, Example/Prelude [Export,
+>   LIGHT], Swap/Countdown/TwoLoopsComposedResult). CFGVer/CLAUDE.md
+>   (order, layering list, table rows), root CLAUDE.md layering line, and
+>   comment refs in GenCompose/SetX2/Precompute/MvSwap/JumpsResult fixed;
+>   skill BODIES fixed outside step 5's six: cfgver-contracts,
+>   cfgver-executor, cfgver-solve-vc, cfgver-soundness, cfgver hub row,
+>   cfgver/references/layering.md, rocq-compile-oom.
+>   Framework chain GenSegment → Prelude → Validity → EndToEnd → GenCompose →
+>   GenProg green (rocq-mcp full, keep_vo; EndToEnd's slowest sentence 4.8 s).
+>   reach.py rerun over the 14 framework files: no dead old-family code left.
+>   Remaining dead (NOT old family, left in place, candidates for Phase 5/6):
+>   TablesRel `persist_itableW_refl`/`persist_etable_refl` (orphaned by
+>   Phase 3; editing TablesRel forces the ~300 s chain), Contracts
+>   `is_head_table_of_list`/`DebugCFGVerifierContract`, Spec asm synonyms
+>   ADD/SUB/JALR/RET/MULH/MULHSU + `linted_cenv(ex)` +
+>   `ValidContractWithFuelDebug`/`valid_contract_with_fuel_debug`, Tables
+>   LW/SW/LBU, Verifier's kept TESTS block, VerifierRel `option_convoy`
+>   (token false-positive: used inside the file, check before deleting).
+>   DEFERRED TO PHASE 5 (it rebuilds the chain anyway): comment-only mentions
+>   of GenContract.v in Spec.v L42, Contracts.v L37/L797, Verifier.v
+>   L840/869/1061/1809-1813, VerifierRel.v L41, SpecIris.v L38. Historical
+>   mentions (`it was gen_contract_rel_classed`…) in BearSSLModpowFull,
+>   Cmovznz4, KeyScheduleLoop, MvSwap, JumpsResult stay. Hooks NOT edited
+>   (Emiel's): `skill-path-guard.sh` L164 (dead `GenContract.v` case), L165,
+>   L183 messages; `.claude/hooks/README.md` L83.
+> - Phase 4 step 5 DONE (2026-11-19): bodies of cfgver-gen-contract,
+>   cfgver-gen-contract-internals, cfgver-endtoend, cfgver-endtoend-internals,
+>   cfgver-memory, cfgver-new-example rewritten for the single family
+>   (gen_prog_contract → gen_prog_noninterferent → ni_of_cells; the end-theorem
+>   recipe is the step-3 RECIPE). Frontmatter untouched (git diff shows no
+>   `description:`/`name:` line). All six files as of `b6e4f5ee` archived
+>   verbatim in `.claude/archive/cleanup-skills-generator-family-2026-11-19.md`.
+>   Remaining removed-name hits in the bodies are explicit "removed in
+>   PLAN-cleanup Phase 4" history notes.
+> - Phase 4 step 6 DONE (2026-11-19): `-vos` closure (Results + six
+>   Rsa*Valid, 1124.6 s, 7.46 GB) and `-vok` of 26 files (changed files,
+>   users of removed names, all five sentinels) green; sentinels within noise
+>   of §0a except Cmovznz4 1.16x (the accepted step-3 VC slowdown). Table
+>   under "Step 6 result" at the end of the Phase 4 section.
+> - NEXT: Phase 5 (`theories/`), from its step list below. Its step that
+>   rebuilds the chain also takes the DEFERRED comment-only GenContract.v
+>   mentions listed above (Spec, Contracts, Verifier, VerifierRel, SpecIris).
+>   "Open for Emiel" (descriptions, hooks) stays open; not a worker's job.
+> - PHASE 5 (2026-11-19, phase-worker). Compile rule from Emiel replaces "restored ONCE (ask Emiel first)":
+>   per-file builds while editing (make -j1 / rocq-mcp keep_vo), then ONE pre-approved phase check
+>   (-vos of everything downstream; -vok of changed theories files, users of removed names, the 5
+>   sentinels). Full closure restore stays at Phase 6's last step. Watchdog script: session scratchpad
+>   `wmake.sh LOG targets…` (make -j1 -f Makefile.coq under /usr/bin/time, kills the tree past 12 GB).
+>   - Step 1 DONE: unquantify port reverted. `theories/Symbolic/GenOccursCheck.v` (`git rm`, NOT
+>     Syntax/ as the plan said) + `_CoqProject` line; Makefile.coq regenerated. Base.v, Messages.v
+>     (the `GOC` functor param), Formulas.v, OccursCheck.v = `git show c5437a16` reversed (clean);
+>     TypeDecl.v `inhabit`, Chunks.v port block, Propositions.v `Section Unquantify` cut by hand
+>     (context drift only). In-section later additions went with the port: `uq_angelicv_pub`/
+>     `uq_demonicv_pub` (0b20ebd3), `uq_dropk` (3cdaf029). ONE later dependent: dropk's
+>     `occurs_check_laws_const` (OccursCheck.v, 3cdaf029) needed the port's `OccursCheck_Const`;
+>     both are Phase 5 targets, so it went in step 1 (no live user; build green without it).
+>     `occurs_check_laws_chunk` (Chunks.v, dropk-era) is KEPT (plan lists Chunks.v:210 as a
+>     comment site; generic instance). Archive: `.claude/archive/cleanup-unquantify-port-2026-11-19.md`.
+>     Built: `make theories/Symbolic/Propositions.vo theories/Base.vo` green (157 s user, 3.2 GB).
+>     Everything downstream of TypeDecl.v is now stale (expected; phase check at the end).
+>   - Step 2 DONE: `SymProp.dropk` + plumbing, PExt (Symbolic/Monads.v), CExt (same), SExt
+>     (+ cext_*/sext_sexec, SymbolicExecutor.v), `wdrop`/`acc_forget`/`acc_drop` (Worlds.v), every
+>     dropk arm/bullet (Propositions/Shallow Monads/Refinement Monads/replay). Nothing outside them
+>     used any removed name (grep). psafe_safe: 14 -> 13 `_` in its SymProp_ind refine; goal
+>     selectors `12, 13:` unchanged (dropk's goal 11 had been closed in its own block). Chunks.v
+>     `occurs_check_laws_chunk` comment rewritten. Archive:
+>     `.claude/archive/cleanup-dropk-plumbing-2026-11-19.md` (39 ranges, anchored). Skills:
+>     pred-modalities §7 note; PLAN-dropk.md marked SUPERSEDED. ZZ probes ZZArrvSplit/ZZArrvTagged/
+>     CheckScalar/ZZArrvInteract: dropk arm deleted (they are TRACKED; committed in step 2's fe1f6c0a). Built:
+>     `make SymbolicExecutor.vo Refinement/Monads.vo` green (636 s user, 4.5 GB; Solver.v incl.).
+>     `grep -rnw "dropk|acc_drop|wdrop" theories case_study` empty.
+>   - Step 3 DONE: PartialEvaluation.v: the 26 `selftest_*` (with their header comments and
+>     `zz*` local notations) moved, in order, into `Section SelfTests` at the end of
+>     `Section WithLCtx` under a "tests, nothing uses them" comment; the commented-out lines in
+>     and after `peval_bvadd_sound` (302) deleted, archived in
+>     `.claude/archive/cleanup-peval-comments-2026-11-19.md`. `make PartialEvaluation.vo` green
+>     (42 s, 0.9 GB); downstream unbuilt.
+>   - Step 4 DONE (partial, by the plan's "skip what does not close in two attempts"):
+>     PartialEvaluation.v `peval_plus_sound`/`peval_minus_sound` share a local `int_binop_close`
+>     Ltac (funelim + it). The Solver.v merges were SKIPPED: Solver.v definitions cannot be checked
+>     interactively (theories/CLAUDE.md "Editing Symbolic/Solver.v"), so every attempt costs a ~6 min
+>     make, for ~25 lines of dedup. `Solver.v:4047` comment ("de Bruijn level … S2 below,
+>     SolverLin.v") looks accurate; what the plan calls stale there is unidentified -> left.
+>   - Step 5 DONE: Bitvector.v `lxor_app`, `lxor_ones_r`, `mulx_raw_sound_gen_landswap` deleted
+>     (unused, `command grep -rnw` over theories + case_study); "Three more orderings" comment ->
+>     "Two". Archive `.claude/archive/cleanup-bitvector-unused-2026-11-19.md`. `mulx_raw_sound_gen2`
+>     is also unused but NOT in the plan's list -> left, reported. `make PartialEvaluation.vo`
+>     (Bitvector.v rebuilt first; checks steps 4+5) green, 61 s user, 0.9 GB; downstream unbuilt.
+>   - Step 6 DONE: precheck `Admitted|Admit Obligations` over the 56 `_CoqProject`-listed
+>     theories files = empty (Worlds.v:354, BinaryAdequacy.v:781 are inside comments).
+>     `scripts/gate.sh` step (2) gained a SECOND, holes-only scan over those files (read from
+>     `_CoqProject` at gate time); the CFGVer scan is unchanged. Holes-only because the CFGVer
+>     regex's `Parameter|Axiom` part hits ~50 legitimate Module Type `Parameter`s in theories/
+>     plus `Axiom undefined` (Shallow/Monads.v:1572, Module CStatistics, upstream; left to the
+>     Print Assumptions pass) -- reported to Emiel. Tested standalone: PASS on 56 files;
+>     negative control (list + Iris/LaterBinaryWp.v) FAILS at its L1083 `Admitted.`.
+>     branch-workflow SKILL.md (body, not description) updated.
+>   - PHASE CHECK GREEN (on 037523f2 + this HANDOFF). (a) ONE `make -j1` of `-vos`: Results,
+>     GenCompose, the six Rsa*Valid, the 5 sentinels (155 files incl. 42 theories): 2478 s user,
+>     7.59 GB peak, exit 0 (no from-scratch baseline existed; Phase 4's 1124.6 s covered the CFGVer
+>     part only -- take 2478 s as the reference for a theories-wide -vos). (b) `.vok` each alone
+>     under the 12 GB watchdog (never fired), all exit 0: Base 8.0 s, Messages 0.9, Formulas 5.0,
+>     OccursCheck 1.5, Chunks 5.6, Propositions 17.6, Worlds 30.7, Symbolic/Monads 12.3,
+>     Shallow/Monads 11.6, Refinement/Monads 147.0 (3.4 GB), SymbolicExecutor 17.5; Bitvector,
+>     TypeDecl, PartialEvaluation full `.vo` from step 5's build. No removed name had a user outside
+>     theories/ (grep), so no further users. Sentinels (user s Phase 4 -> now, peak GB):
+>     CheckScalarParamLoop2 12.2 -> 12.1 (4.47), Cmovznz4 17.3 -> 16.8 (4.60), MuladdParamLoopI
+>     38.8 -> 38.3 (5.09), RsaCcopy 50.3 -> 50.6 (5.18), RsaSpikeSubResult 18.6 -> 18.1 (6.97).
+>     Comment-only CFGVer files (Spec/SpecIris/Verifier/VerifierRel/Contracts) compiled by (a).
+>     NOT built: theories/Symbolic/Solver.v `.vok` (unchanged source), files outside the -vos
+>     targets' closure (Phase 6's closure restore covers them), the tracked ZZ probes.
+>   - GenContract.v comment fold-in (deferred from Phase 4) DONE, comments only: Spec.v, SpecIris.v,
+>     VerifierRel.v, Verifier.v (light-layering mentions -> GenSegment.v; GenProg.v is HEAVY), Contracts.v
+>     L37/L797, Verifier.v L839-841 (removed `gen_contract_*` names -> `gen_prog_contract`/
+>     `gen_prog_noninterferent`), Verifier.v L1809-1813 (says the file was removed).
+> - Step 3 ZZ probes (untracked, gitignored, for Emiel to delete): Example/ZZVCJumps.v,
+>   ZZVCPre.v, ZZVCMod.v, ZZVCImc.v, ZZVCKs.v, ZZVCFull.v (+ .vo etc.). Helper scripts
+>   (VC timing probe generator, RSS watchdog make) live in the session scratchpad only.
+>   Statement check = comment-stripped Lemma/Definition heads of each *Result.v vs 17296116: identical for all 8.
+>   Note for step 4: BearSSLModpowFull / KeyScheduleLoop were the last `_rel_classed` users with Cmovznz4/Countdown; MvSwap's `mv_nonzero_start_ex` was the last `gen_contract` (fixed-address) user outside GenContract itself (hand-written now).
 
 ## 0. The tool: `tools/reach.py`
 
@@ -31,7 +323,12 @@ header: it is a token heuristic. Three rules follow from that.
 3. To ask "what dies once X is gone", pass X's users as extra FILEs
    (Phase 4 does this).
 
-The joint run on the 15 framework files (2026-11-16, at `87d3bcdf`):
+The joint run on the 15 framework files (re-run 2026-11-18 at `186c0455`, Phase 0;
+identical to the 2026-11-16 run at `87d3bcdf`, i.e. the RSA merge touched none of
+them). Invocation: `python3 case_study/RiscvPmp/CFGVer/tools/reach.py` on
+`GenCompose GenSegment Adequacy VerifierRel Verifier EndToEnd Contracts Tables
+GenContract Spec TablesRel SpecIris GenProg Validity SpecLists` (all `.v` under
+`case_study/RiscvPmp/CFGVer/`):
 
 | File | dead decls | dead lines / total |
 |---|---|---|
@@ -44,6 +341,50 @@ The joint run on the 15 framework files (2026-11-16, at `87d3bcdf`):
 | `Contracts.v`, `Tables.v` | 4, 5 | 80, 80 |
 | `GenContract.v`, `Spec.v`, `TablesRel.v`, `SpecIris.v` | 2, 13, 3, 1 | 58, 55, 34, 25 |
 | `GenProg.v`, `Validity.v`, `SpecLists.v` | 0 | 0 |
+
+### 0a. Baseline: sentinel timings (Phase 0, 2026-11-18, commit `186c0455`)
+
+Route: `make -j1 -f Makefile.coq case_study/RiscvPmp/CFGVer/<file>.vok` after
+deleting the stale `.vok` (deps' `.vo`/`.vos` current, so only the file itself
+is checked, plus a `-vos` of `CheckScalarParamLoop1.v` that Loop2 needed).
+Measured with `/usr/bin/time` (user+sys CPU, wall, peak RSS of the make tree),
+one file at a time, RSS watchdog 12 GB (never triggered). All five green, no
+errors (only the known notation-prefix warning). Later phases compare against
+THIS table, same route. A real `.vo` of `RsaCcopy.v` (~21 min, 9.6 GB) was NOT
+rebuilt; `-vok` is the phase-check route.
+
+| Sentinel (family) | user s | sys s | wall s | peak RSS GB |
+|---|---|---|---|---|
+| `Example/CheckScalar/CheckScalarParamLoop2.v` (byte-array loops; incl. Loop1 `-vos`) | 19.5 | 7.3 | 26.9 | 4.76 |
+| `Example/Cmovznz4.v` (flat, parametric base) | 15.0 | 3.7 | 18.7 | 4.82 |
+| `Example/Muladd/MuladdParamLoopI.v` (muladd loops) | 38.1 | 4.1 | 42.2 | 5.39 |
+| `Example/Rsa/RsaCcopy.v` (RSA/arrv, header phase) | 51.2 | 4.1 | 55.3 | 5.51 |
+| `Example/Rsa/RsaSpikeSubResult.v` (Iris side, end to end) | 18.6 | 5.6 | 24.2 | 7.46 |
+
+Kill threshold for a later phase: 1.5x the user-s column.
+
+### 0b. "Before" line counts (`wc -l`, commit `186c0455`)
+
+| File (CFGVer/) | lines |
+|---|---|
+| `Verifier.v` | 2,494 |
+| `VerifierRel.v` | 3,032 |
+| `EndToEnd.v` | 2,610 |
+| `GenCompose.v` | 2,478 |
+| `GenSegment.v` | 2,484 |
+| `Adequacy.v` | 2,478 |
+| `SpecIris.v` | 1,452 |
+| `Spec.v` | 979 |
+| `GenContract.v` | 860 |
+| `Contracts.v` | 849 |
+| `TablesRel.v` | 411 |
+| `Tables.v` | 409 |
+| `GenProg.v` | 267 |
+| `Validity.v` | 192 |
+| `SpecLists.v` | 160 |
+| 15 files total | 21,155 |
+| all `CFGVer/**/*.v` excl. `ZZ*` | 42,961 (of which in `_CoqProject`: 40,227) |
+| all `theories/**/*.v` excl. `ZZ*` | 55,451 (of which in `_CoqProject`: 48,511) |
 
 ## 1. What the survey found
 
@@ -124,8 +465,10 @@ one of the STOP conditions reports to Emiel; it does not improvise.
 - One branch `issue/cleanup`; one commit per step, `WIP (LLM): …`.
 - Deletion follows §0's three rules.
 - Checks follow the `phase-check` skill: full proof check of the edited
-  files, `-vos` for their users, the sentinel set. A restore of the full
-  closure runs ONCE per phase, at its end, `-j1`, after asking Emiel.
+  files, `-vos` for their users, the sentinel set.
+- Per phase: the phase check only. ONE full closure restore at the end of
+  the plan, before the merge (Emiel, 2026-11-18; pre-approved, -j1, RSS
+  watchdog, stop on failure or >1.5x baseline).
 - Docs travel with code (§4), in the same commit.
 - A phase that would change the statement surface (`Noninterference.v`,
   `Layout.v`, `Example/*Result.v` statements, `*_instrs`) STOPS and asks.
@@ -184,7 +527,7 @@ Deletion only; no statement or proof that stays is edited.
    `VerifierRel.v` 246–256, 750–773, 2069–2093, 2137–2144, 2690–2713,
    2904–2943; `SpecIris.v` about 70 lines of commented-out code. (The
    comments about the drop go in Phase 3.)
-3. [Sonnet] Phase check, then one restore of the CFGVer closure.
+3. [Sonnet] Phase check.
 
 Exit check: no VC script changed; sentinels within noise of the baseline.
 STOP if a deletion makes a kept file fail: the name was reached through an
@@ -238,10 +581,43 @@ port time; nothing to do now.
    Same fallback.
 5. [Opus] `Adequacy.v:1743–1765` uses `cexec_cfg_addr`: adapt if its shape
    changed.
-6. [Sonnet] Restore; run EVERY sentinel VC unchanged.
+6. [Sonnet] Phase check; run EVERY sentinel VC unchanged.
 
 Exit check: the same VC scripts close, time and memory within noise.
 STOP if any VC script needs a change.
+
+Emiel's decisions for this phase (2026-11-18, relayed by the coordinator):
+
+1. FOLD IN Phase 2 step 2 (history comments of `Verifier.v`, `VerifierRel.v`,
+   `SpecIris.v`'s ~70 lines of commented-out code, `Adequacy.v`) into this
+   phase, verbatim to `.claude/archive/`, in a commit SEPARATE from the
+   proof work. Keep comments that explain the current code; when unsure,
+   keep. May be delegated to Haiku with an exact list (review its diff).
+2. The phase check is ONLY the phase check: full check of the changed files
+   and the users of changed/removed names, the sentinel set, `-vos` for the
+   rest; NO closure restore. Step 6 runs every sentinel VC (unchanged) and
+   records user time and peak RSS against §0a here.
+3. Skill DESCRIPTIONS are not edited (gated, Emiel routes them); skill BODY
+   text may be fixed. The stale descriptions are listed in the HANDOFF under
+   "Open for Emiel". PLAN-cleanup-2 E1 is done together with step 4.
+
+Step 6 result (2026-11-19, commit `9f35d3fa`, §0a route: `-vos` of the
+`Results.vos` closure + the sentinels first, 75 files, 817 s user, 7.46 GB
+peak, green; then each sentinel's `.vok` alone; watchdog 12 GB never fired).
+No VC script changed (no example file was edited). All five green:
+
+| Sentinel | user s (§0a) | user s now | peak GB (§0a) | peak GB now |
+|---|---|---|---|---|
+| `CheckScalarParamLoop2` | 19.5 | 12.2 | 4.76 | 4.76 |
+| `Cmovznz4` | 15.0 | 15.0 | 4.82 | 4.82 |
+| `MuladdParamLoopI` | 38.1 | 38.3 | 5.39 | 5.38 |
+| `RsaCcopy` | 51.2 | 50.3 | 5.51 | 5.50 |
+| `RsaSpikeSubResult` | 18.6 | 18.8 | 7.46 | 7.46 |
+
+Within noise; CheckScalarParamLoop2 is lower only because §0a's figure
+included a `-vos` of Loop1, done in the prep run this time. The files
+outside `Results.vo`'s closure (phase-check "Files the gate never builds")
+were NOT `-vos`'d; the end-of-plan closure restore covers them.
 
 ### Phase 4 — retire the older contract-generator family
 
@@ -318,6 +694,10 @@ Steps:
    `BearSSLModpow`, `InvMixColumns`, `KeyScheduleLoop`,
    `BearSSLModpowFull`, `BearSSLCheckScalarLoop1`.
    STOP on a statement change, a VC over 1.5×, or two failed attempts.
+   DONE 2026-11-19: the first eight migrated (table below);
+   `BearSSLCheckScalarLoop1` DELETED instead: Emiel decided it is a twin of
+   `CheckScalar/CheckScalarParamLoop1` (same source loop, other registers),
+   archived in `.claude/archive/cleanup-twin-checkscalarloop1-2026-11-19.md`.
 4. [Sonnet lists, Opus deletes] Run
    `reach.py EndToEnd.v GenContract.v TablesRel.v SpecLists.v Adequacy.v`.
    The 2026-11-16 simulation says 62 declarations (1,619 lines) of
@@ -336,6 +716,149 @@ Steps:
    changes).
 
 This is the costliest phase: 11 VCs at 4–10 GB each, plus the Result files.
+
+#### Pilot result (steps 1–2, 2026-11-19, commit `71adfff4`) — for Emiel's review
+
+**Decision (Emiel, 2026-11-19): "Just accept the slowdown for now."** The 1.64x is accepted (also for KeyScheduleLoop, BearSSLModpowFull). Grouping secret words (DArr, or a grouped entry in `gen_prog_contract`) is a possible later optimisation.
+
+Statements: the statement-only extract (`Lemma`/`Definition` heads,
+comments stripped) of `CountdownResult.v` and `Cmovznz4Result.v` is
+IDENTICAL to `9c45db7b` (empty `diff`); `countdown_mem_instrs` and
+`cmovznz4_instrs` are unchanged too. Only the contracts (in
+`Countdown.v`/`Cmovznz4.v`) and the Result PROOFS changed.
+
+Cost (TIMED `make -j1`, user s / peak RSS; "VC" = one `Time`d
+`solve_param_vc` + `Qed` in a single process, steady state; the first VC
+in a process pays ~2 s of warm-up, so it was run twice in both orders):
+
+| | before (`9c45db7b`) | after (`71adfff4`) | ratio |
+|---|---|---|---|
+| `Countdown.vo` (both VCs) | 7.59 s / 4.71 GB | 7.49 s / 4.71 GB | 0.99 |
+| `Cmovznz4.vo` | 15.04 s / 4.82 GB | 17.36 s / 4.90 GB | 1.15 |
+| cmovznz4 VC alone (tactic + Qed) | 1.83 + 1.83 = 3.65 s | 3.0 + 3.0 = 6.0 s | **1.64** |
+| `CountdownResult.vo` | 12.54 s / 7.16 GB | 12.98 s / 7.16 GB | 1.04 |
+| `Cmovznz4Result.vo` | 17.05 s / 7.16 GB | 16.99 s / 7.17 GB | 1.00 |
+| countdown / countdown_mem VC | not separated (file is load floor + <0.5 s) | 0.08 s / 0.36 s | — |
+
+(`Prelude.vo` alone, the load floor: 7.03 s / 4.69 GB.)
+
+**The cmovznz4 VC is 1.64x its baseline, over step 2's 1.5x line**, so the
+plan says do not go on without Emiel. Cause (measured shape, not
+profiled): `gen_prog_contract` states the 12 secret words as 12 `DCell
+Secret`, i.e. 12 existentials + 12 points-to chunks, where
+`gen_contract_rel_classed` grouped all secret words into ONE existential.
+The whole file is only +2.3 s (1.15x), peak RSS unchanged. Options for
+Emiel: (a) accept (absolute +2.4 s per such VC; the remaining
+`_rel_classed` users are `KeyScheduleLoop` and `BearSSLModpowFull`, whose
+VCs are bigger, so the ratio there is the real question; measure them
+first); (b) state x/y/r as three `DArr false ArrUp 4 "x"` (grouped `arrv`
+chunks, like Muladd/Rsa): a different VC memory form (`cfgver-arrays`),
+untested here, and possibly a different `solve_param_vc` story; (c) keep
+`gen_contract_rel_classed` for the classed users only (Phase 4 then
+removes less of GenContract/EndToEnd). Recommendation: (a) with a
+measurement of `KeyScheduleLoop` (the cheaper of the two) before
+`BearSSLModpowFull`, falling back to (c) per program if one goes over.
+
+#### Step 3 table (2026-11-19, one row per program; VC = `Time`d `solve_param_vc`+`Qed` in one process, both orders, steady-state; files = TIMED `make -j1` user s / peak RSS)
+
+| program | VC old (tac+Qed) | VC new (tac+Qed) | `<x>.vo` | `<x>Result.vo` |
+|---|---|---|---|---|
+| Jumps (2 VCs) | ~0.04+0.04 s each, noise | ~0.04+0.04 s | 7.13 s / 4.71 GB | 12.47 s / 7.16 GB |
+| SetX2, MvSwap | below noise (not separately timed) | — | 7.2 s / 4.69 GB; 7.4 s / 4.71 GB | 12.5 s / 7.16 GB; 12.6 s / 7.16 GB |
+| Precompute | 0.5-1.0 + 0.8-1.8 s | 0.28 + 0.28 s (faster) | 8.06 s / 4.71 GB | 12.38 s / 7.16 GB |
+| BearSSLModpow | 0.14 + 0.14 s (GC outliers aside) | 0.14 + 0.14 s | 7.66 s / 4.71 GB | 12.55 s / 7.16 GB |
+| InvMixColumns linux / alg7 | 4.62+4.62 / 12.5+12.5 s | 4.62+4.62 / 12.5+12.5 s (1.00) | 46.0 s / 5.52 GB (both VCs) | 13.0 s / 7.16 GB |
+| KeyScheduleLoop | 0.93 + 0.93 s | 1.0 + 0.98 s (1.07) | 12.3 s / 4.75 GB | 13.0 s / 7.16 GB |
+| BearSSLModpowFull | 9.6 + 9.4 s | 18.4 + 18.3 s (**1.93**, accepted) | .vo + Result.vo together: 65.8 s / 7.17 GB (old 48.7 s / 7.17 GB, 1.35x) | (included) |
+
+RECIPE for step 3 (from the pilot; green on the first build):
+
+1. Example file: add `RiscvPmp.CFGVer.GenSegment` to the import block. Keep
+   the contract name `<x>_cfg_contract_param` and the VC
+   `valid_<x>_cfg_contract_param` (the `cfgver-contracts` skill
+   description names `cmovznz4_cfg_contract_param`); the VC stays
+   `Proof. solve_param_vc. Qed.` unchanged.
+   - registers: `Definition <x>_regs_q : list (reg_spec_q ["p"∷ty_xlenbits])`;
+     `Known (PVConst v)` → `Known (PQConst v)`; `Known (PVBaseOff 0)` →
+     `Known (PVVar "p")`; `Known (PVBaseOff k)` → `Known (PVOff "p" k)`;
+     `Secret`/`Exist` unchanged.
+   - data: `Definition <x>_data_q : list (data_spec ["p"∷ty_xlenbits])`,
+     one `DCell` per word in address order: a pinned word
+     `Known (term_val ty_xlenbits (bv.of_N v))`, a secret word `Secret`.
+   - contract: `gen_prog_contract "p" _ <x>_regs_q (asn.formula
+     formula_true) doff <x>_data_q <x>_instrs fuel (asn.formula
+     formula_true)`, `doff = 4 * length instrs` (data right after the
+     code; any value with `[]` data), `fuel` = the old fuel.
+2. Result file: add `RiscvPmp.CFGVer.GenSegment` and
+   `RiscvPmp.CFGVer.GenProg` to the import block (`iPureIntro` is
+   available without an Iris import). Statements untouched. Proof:
+   ```coq
+   intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
+   set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)]
+          : Valuation ["p"∷ty_xlenbits]).
+   apply (ni_of_cells (regs' := map (concretize_reg_q ι) <x>_regs_q)
+                      (cs := concretize_data ι (init_addr + doff) <x>_data_q)).
+   - apply compile_clear; lia.
+   - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
+   - reflexivity.          (* regs; with PVOff: perm_of_eq. cbn. rewrite !bv.of_N_add. reflexivity. *)
+   - apply perm_of_eq. cbn. simpl. solve_cells_eq.
+   - apply (gen_prog_noninterferent "p" _ <x>_regs_q (asn.formula formula_true) doff
+              <x>_data_q <x>_instrs fuel (asn.formula formula_true) ι init_addr).
+     + reflexivity.
+     + repeat constructor.
+     + apply Prelude.nodup_fixed. reflexivity.
+     + intros Σ' H'. iPureIntro. split; exact I.
+     + (* data_ok; as compiled: countdown_mem (a pinned word)
+          `cbn. repeat split; try reflexivity. unfold maxAddr, minAddr. lia.`,
+          cmovznz4 (secret words) `cbn. repeat split; unfold maxAddr, minAddr; lia.` *)
+     + apply Adequacy.contig_data_layout.
+       * cbn. lia.
+       * intros i s Hi. exact (concretize_data_addrs ι <x>_data_q I (init_addr + doff) i s Hi).
+     + cbn. lia.
+     + solve_valid valid_<x>_cfg_contract_param.
+   ```
+   Register-only (`data = []`, the Countdown `_param` form): `(cs := [])`,
+   both `≡ₚ` bullets `reflexivity`, `data_ok` is `exact I`, the layout
+   bullet `split; constructor`, the fit bullet `exact (fits_nil Hbound)`.
+   `Adequacy.contig_data_layout` is written with the short path (EndToEnd
+   does not re-export Adequacy; import rule 4).
+3. Check: TIMED `make -j1` of `<x>.vo` and `<x>Result.vo` under the RSS
+   watchdog, the statement-only diff of `<x>Result.v` against the
+   pre-migration commit, and the VC's `Time`d cost against its old
+   contract in ONE process, both orders (warm-up skews the first VC).
+
+Step 6 result (2026-11-19, phase check of steps 1-5, on `4f0b67fe`). Route:
+`-vos` of `Results.vos` + the six `Rsa*Valid.vos` (one `make -j1`, 1124.6 s
+user, 7.46 GB peak, exit 0; the framework files GenSegment, Prelude,
+Validity, EndToEnd, GenCompose, GenProg had been full-checked in step 4),
+then each file's `.vok` alone under the 12 GB watchdog (never fired). All 26
+green, 473.6 s user in total:
+
+- changed files / users of removed names: SetX2 6.9 s, Precompute 8.0,
+  MvSwap 7.2 (4.7 GB each); JumpsResult 12.4 (7.16 GB); CountdownRecResult
+  20.0, PaddedLoopResult 20.3, SwapComposedResult 20.1,
+  CountdownComposedResult 20.1, TwoLoopsComposedResult 23.1,
+  MuladdParamResult 21.2, CheckScalarParamResult 16.0,
+  CheckScalarPtrResult 17.2, RsaSpikeSub2Result 21.2, RsaCcopyGateResult
+  21.0, RsaFmontValid 12.5, RsaMontymulSqValid 17.6, RsaMontymulValid 17.8,
+  RsaTmontValid 12.6, RsaSpikeNestValid 12.1, RsaMuladdValid 17.8, Results
+  11.3 (all 7.46 GB, the Result-file load floor).
+- sentinels:
+
+| Sentinel | user s (§0a) | user s now | peak GB (§0a) | peak GB now |
+|---|---|---|---|---|
+| `CheckScalarParamLoop2` | 19.5 | 12.2 | 4.76 | 4.76 |
+| `Cmovznz4` | 15.0 | 17.3 | 4.82 | 4.90 |
+| `MuladdParamLoopI` | 38.1 | 38.8 | 5.39 | 5.38 |
+| `RsaCcopy` | 51.2 | 50.3 | 5.51 | 5.50 |
+| `RsaSpikeSubResult` | 18.6 | 18.6 | 7.46 | 7.46 |
+
+Cmovznz4 is 1.16x: its VC moved to `gen_prog_contract` in step 3 (the
+accepted 1.64x VC slowdown, Emiel 2026-11-19), so this is expected, not a
+regression of steps 4-5. CheckScalarParamLoop2 as in Phase 3 (§0a included a
+Loop1 `-vos`). Files outside `Results.vo`'s closure other than the six
+`Rsa*Valid` were not `-vos`'d (none uses a removed name); Phase 6's closure
+restore covers them.
 
 ### Phase 5 — `theories/`
 
@@ -414,7 +937,9 @@ only through `make` (about 6 minutes).
    `Adequacy.v` the `intro_ptstomem_word` twins (L788–907) and the three
    copies of the `Htrip` discharge; `SpecIris.v` a prologue tactic for the
    19 `clem_arrv_*_sound` lemmas.
-6. [Opus, with Emiel] The merge gate, once, then the merge into
+6. [Sonnet] Full closure restore: `-j1`, RSS watchdog, pre-approved (Emiel,
+   2026-11-18); stop on failure or >1.5x baseline.
+7. [Opus, with Emiel] The merge gate, once, then the merge into
    `KatamaranRel` (`branch-workflow`; comprehension check first).
 
 ## 4. Documentation that names removed code

@@ -11,196 +11,162 @@ description: >
   memory resources (cfgver-memory).
 ---
 
-# Specifying a program with `gen_contract`
+# Specifying a program with `gen_prog_contract`
 
-Everything you *write* to put a new program through the verifier using the
+Everything you *write* to put a whole program through the verifier using the
 generator. What a contract *is* (the record, hand-writing one) is
 **cfgver-contracts**; how the generator works inside is
 **cfgver-gen-contract-internals**; the full new-example workflow is
-**cfgver-new-example**.
+**cfgver-new-example**; loop blocks and segments (`gen_seg_contract`,
+`SegSpec`) are **cfgver-loop-vc**.
 
-## Register specs
+There is ONE generator family: `gen_prog_contract` (`GenSegment.v`) with the
+bridge `gen_prog_noninterferent` (`GenProg.v`). The older `gen_contract` /
+`gen_contract_param` / `gen_contract_rel_classed` / `gen_contract_rel_bytes` /
+`gen_contract_u` builders and their `gen_contract_noninterferent_*` bridges
+were deleted in PLAN-cleanup Phase 4 (code:
+`.claude/archive/cleanup-older-generator-family-2026-11-19.md`; this skill's
+old text: `.claude/archive/cleanup-skills-generator-family-2026-11-19.md`).
+Every example was migrated by the recipe in `plans/PLAN-cleanup.md`,
+"Pilot result".
+
+## Two register vocabularies
+
+The trusted STATEMENT speaks the kernel's (`Noninterference.v`):
 
 ```coq
-Inductive val_spec (V : Type) := Secret | Public | Known (v : V).   (* Noninterference.v *)
+Inductive val_spec (V : Type) := Secret | Public | Known (v : V).
 Definition reg_spec : Type := gpr * val_spec (Val ty_xlenbits).
 ```
 
-Per register `(r, s)` (`r : gpr` is x1–x31 —
-`A0`, `T1`, `S0`… from `Tables.v`; `X0` cannot be written as a key):
-- `Known v` — the register is **pinned**: it holds exactly `v` in both runs.
-- `Public` — arbitrary value, the same in both runs (attacker-visible / allowed to
-  influence leakage).
-- `Secret` — arbitrary, may differ between the runs; must NOT influence leakage —
-  that is what the verifier checks.
+Per register `(r, s)` (`r : gpr` is x1–x31: `A0`, `T1`, `S0`… from
+`Tables.v`; `X0` cannot be a key):
+- `Known v`: the register is **pinned**, it holds exactly `v` in both runs.
+- `Public`: arbitrary value, the same in both runs (attacker-visible, allowed
+  to influence leakage).
+- `Secret`: arbitrary, may differ between the runs; must NOT influence leakage.
+  That is what the verifier checks.
 
-You never write assertions here — the generator emits them (public compiles to a
-`secLeakvar` conjunct under the hood). For the assertion-level vocabulary — needed
-only for hand-written contracts — see **cfgver-contracts**.
-
-## Memory-word specs (contract side)
+The GENERATOR speaks base-relative values over its logic context `R`
+(`GenSegment.v`):
 
 ```coq
-Definition mem_cell : Type := N * val_spec (Val ty_word).   (* SpecLists.v, proof side *)
+Definition reg_spec_q (Σ : LCtx) : Type := gpr * val_spec (param_val_q Σ).
+(* Known (PQConst v)      a constant
+   Known (PVVar "x")      holds logic variable x       (PVVar = PQAt x 0)
+   Known (PVOff "x" k)    holds x + k                   (PVOff = PQAt x k) *)
 ```
 
-Same three cases for the data word at the given (N) address; this is the
-concrete-level type, which the base-relative generators reach through
-`concretize_mem`. These become the
-contract's memory precondition (assembled for you). Data words must sit
-**contiguously right after the instruction region** (see the `HDataAddrs` premise
-below and **cfgver-memory** for the proof-time counterpart).
+A Known register is PUBLIC (its value is `secLeak`'d). The code base is the
+variable `"p"`: a register pointing at the data is `Known (PVOff "p" doff)`,
+and `ra` at the fall-through is `Known (PVOff "p" (4*|instrs|))`. The two
+vocabularies meet through `concretize_reg_q ι` (`ι` sends `"p"` to the load
+address), and the Result file proves them `≡ₚ` (see "The end theorem").
 
-### Byte-granular cells, for `lbu` programs (`gen_contract_rel_bytes`)
+You never write assertions here: the generator emits them (Public compiles to
+a `secLeak` conjunct). The assertion vocabulary, needed only for hand-written
+contracts, is **cfgver-contracts**.
 
-A byte load calls `mem_read 1` and so consumes a `ptstomem 1` chunk. Width is part
-of the predicate index (`Sig.v`), so `ptstomem 1` and `ptstomem 4` are DIFFERENT
-predicates and a resident word chunk cannot discharge a byte consume — the chunk
-matcher has no split rule. Use `gen_contract_rel_bytes`, which takes a THIRD
-data list whose entries are read byte-wise:
+## Data specs
 
-```coq
-gen_contract_rel_bytes (reg_specs) (mem_specs)
-                       (byte_mem_specs)      (* <-- these get 4 x ptstomem 1 each *)
-                       (instrs) (bound) (fl)
-```
+`data : list (data_spec R)` is laid out from `p + doff` (terms over the
+contract's own `R`, NOT `R ▻ "a"`):
 
-Both data lists are `list mem_spec_rel` — same type, same `Secret`/`Public`/
-`Known (PVConst v)`/`Known (PVBaseOff k)` vocabulary. **Byte expansion is opt-in PER ENTRY** so the 4× chunk
-multiplier is paid only where a byte access needs it, and **the declaration unit
-stays a WORD**: a byte-expanded entry still describes the 4 bytes at a word-aligned
-address, so stride stays 4, `HDataAddrs` is unchanged, and on the concrete side
-the two lists are just concatenated, `mem_specs ++ byte_mem_specs` (keep
-`mem_specs` first and both blocks contiguous). So 32 secret bytes are **8 spec
-entries**, not 32.
+- `DCell (Secret | Public | Known t)`: one word (a Known cell is public; a
+  pinned word is `Known (term_val ty_xlenbits (bv.of_N v))`).
+- `DArr pub ArrUp|ArrDown count "v"`: an `arrv 4 (±4)` of `count` words holding
+  the list `v` (count is a TERM, so sizes may be symbolic; ArrDown's list
+  starts at the TOP word), `∗ secLeak v` when `pub`. **cfgver-arrays**.
+- `DBytes pub count "v"`: an `arrv 1 1` of `count` bytes holding `v`, stored
+  as ⌈count/4⌉ statement words.
+- `DAt x`: pure fact "the next word is at x" (contiguous).
+- `DPtr x`: the following data lives AT x, anywhere (a pointer argument).
 
-An existential (`Secret`/`Public`) entry costs **one** logic variable, not four: the entry
-declares one `ty_xlenbits` variable and the four chunks are byte projections
-(`term_word_byte j`) of it. Keep it so: `|Σ|` feeds the `Sub`/`Valuation` rebuilt
-at every world extension, so prefer fewer, larger symbolic objects. Don't
-speed up heap LOOKUP instead: it is a dead end (archive/skill-history-cfgver-gen-contract-2026-11-10.md, "Memory-word specs (contract side) / Byte-granular cells").
+**Array values are contract variables** (PLAN-arrv D9–D12): each `DArr` /
+`DBytes` names ONE variable of `data_vctx data` (the first array is the LAST
+variable), and the contract is `@CFGVerifierContract (R ▻▻ data_vctx data)`,
+so the `post` (over `R ▻▻ data_vctx data ▻ "a" ▻ "an"`) can say an array comes
+back with its own value. That is how a caller keeps what it knew (publicness
+included) across a callee. Define `Ctx' := R ▻▻ data_vctx data` and type the
+post with it; `term_var "v"` resolves by name. The bridge CHOOSES the values
+itself after the runs (`EndToEnd.data_vals`): no premise mentions them, and
+`gen_data_at` in a block takes `ζ`/`ν` explicitly (`gen_data_at (sub_id Σ) a
+cells [env]` for cells only).
 
-Public existential entries are fine to byte-expand: the precondition asks for
-`secLeakvar` on the *word* variable, which is exactly the SyncVal word
-`interp_mem_with_public_memory` provides.
+**Cost: one existential per `DCell Secret`/`Public`.** `|Σ|` feeds the
+`Sub`/`Valuation` rebuilt at every world extension, so N secret words as N
+`DCell`s cost more than one grouped variable: the cmovznz4 VC went 1.64x and
+BearSSLModpowFull's 1.93x when migrated off the (removed) classed generator,
+which grouped them (accepted by Emiel, 2026-11-19). A `DArr` is ONE variable
+for the whole array: the likely fix if a VC with many secret words matters.
+Don't speed up heap LOOKUP instead: a dead end
+(`.claude/archive/skill-history-cfgver-gen-contract-2026-11-10.md`).
 
-Don't make `gen_contract_rel` delegate to the bytes variant: nine `vm_compute` VC proofs reduce through it (archive/skill-history-cfgver-gen-contract-2026-11-10.md, "Memory-word specs (contract side) / Byte-granular cells").
+### Byte loads (`lbu`): `DBytes`
 
-`Tables.v` supplies `LBU rd rs imm` (= `LOAD imm rs rd true BYTE`; the `true` is
-the zero-extend flag, and `LW` passes `false`). Byte programs DO have end
-theorems: the whole `check_scalar` at every klen, via `DBytes` data and ONE
-`GenProg.gen_prog_noninterferent` application each
-(`CheckScalarParamResult.check_scalar_param_noninterferent` with `DAt`,
-`CheckScalarPtrResult.check_scalar_ptr_noninterferent` with `DPtr`; both
-contracts are `gen_prog_contract`, no hand-written ImplPre).
+A byte load calls `mem_read 1` and so consumes a `ptstomem 1` chunk. Width is
+part of the predicate index (`Sig.v`), so `ptstomem 1` and `ptstomem 4` are
+DIFFERENT predicates and a resident word chunk cannot discharge a byte consume:
+the chunk matcher has no split rule. Data a program reads byte-wise is a
+`DBytes` entry. `Tables.v` supplies `LBU rd rs imm` (= `LOAD imm rs rd true
+BYTE`; the `true` is the zero-extend flag, `LW` passes `false`). Worked:
+`CheckScalarParamResult.check_scalar_param_noninterferent` (with `DAt`),
+`CheckScalarPtrResult.check_scalar_ptr_noninterferent` (with `DPtr`).
 Residual shapes a byte program leaves → **cfgver-solve-vc**.
 
 ## The generator call
 
 ```coq
-gen_contract (init_addr : N)
-             (reg_specs : list reg_spec)
-             (mem_specs : list mem_cell)
-             (instrs : list AnnotInstr)
-             (fl : nat) : CFGVerifierContract
+gen_prog_contract {R} (pb : string) (pIn : pb∷ty_xlenbits ∈ R)
+  (regs : list (reg_spec_q R)) (facts : Assertion (R ▻ "a"∷ty_xlenbits))
+  (doff : N) (data : list (data_spec R)) (instrs : list AST) (fuel : nat)
+  (post : Assertion (R ▻▻ data_vctx data ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
+  : @CFGVerifierContract (R ▻▻ data_vctx data)
 ```
 
-The exit is always the fall-through `base + 4*|instrs|` (`cfg_exit :=
-exit_of_off base (4 * |instrs|)`); no generator takes an exit argument.
+The usual call is `gen_prog_contract "p" _ <x>_regs_q (asn.formula
+formula_true) doff <x>_data_q <x>_instrs fuel (asn.formula formula_true)` with
+`R = ["p"∷ty_xlenbits]` and `doff = 4 * length instrs` (data right after the
+code; any value when `data = []`).
 
-`instrs : list AnnotInstr`. A plain `_instrs : list AST` value (e.g.
-`cmovznz4_instrs`) passes straight in, via non-Local `Coercion`s in `Verifier.v`
-(`AST -> AnnotInstr` per element, and `list AST -> list AnnotInstr` wholesale;
-both needed, see **cfgver-executor**). Builders that compute an exit offset or
-bound use `length (strip instrs)`, since ghost entries occupy no address.
+- **Parametric base.** The placement is the TERM `term_var "p"`, so the VC is
+  proved once for every load address. The contract takes no load address (no
+  `cfg_init_addr` field): `<x>_cfg_contract_param` and its `valid_…` lemma are
+  closed terms, and only the BRIDGE takes `init_addr`.
+- **One exit only:** the fall-through `p + 4*|instrs|` (it is
+  `gen_seg_contract` with the target `4 * length instrs`). A program that
+  leaves other than by falling off the end is a SEGMENT: `gen_seg_contract_at`
+  takes any exit term (**cfgver-loop-vc**). Cut at the join point so there is
+  one exit (`jump_if_zero` got a trailing `NOP` for this). History:
+  `plans/PLAN-exit-targets.md`.
+- `facts`: any extra precondition the caller proves at the valuation
+  (`asn.formula formula_true` when none).
+- `fuel` must exceed the number of instruction steps actually executed, with
+  slack (→ **cfgver-solve-vc** for the tight-fuel failure mode).
 
-- **One exit only.** A program whose control flow leaves other than by falling
-  off the end is a SEGMENT: use `gen_seg_contract` (`GenSegment.v`), which takes
-  its one `target : N`. Recommended discipline: cut at the join point so there is
-  one exit (`jump_if_zero` got a trailing `NOP` for this). History (the removed
-  `extra_exit_offs`/`ec` arguments): `plans/PLAN-exit-targets.md`.
-- `fl` (fuel) must exceed the number of instruction steps actually executed —
-  with slack (→ **cfgver-solve-vc** for the tight-fuel failure mode).
+The full contract record is assembled for you; to inspect it, see
+**cfgver-contracts**.
 
-The full contract record (placement, exit terms, precondition assertion) is
-assembled for you; to inspect or understand it, see **cfgver-contracts**.
-
-## The end lemma
-
-The VC is one line (`vm_compute. solve_vc.` for a concrete base, or
-`intros; vm_compute; solve_vc; solve_symbase_fetch.` for a parametric base —
-residuals in **cfgver-solve-vc**).
-
-### Common case: the `_simple` bridges (prefer these)
-
-Every generator contract exits at the fall-through, and the bridges in
-`EndToEnd.v` conclude `ni_cells init_addr instrs (init_addr + 4 * N.of_nat
-(length instrs)) regs cells` — the kernel statement's ∀-part over a cell LIST —
-discharging the exit fact internally. The end theorem itself is reached through
-`ni_of_cells` (see "The end theorem" below):
-
-- **`gen_contract_noninterferent_param_simple`** (register-only, `mem_specs = []`):
-  premises are just `HND` (`apply Prelude.nodup_fixed; reflexivity`), a
-  simplified `Hlen` (`cbn; lia`), and the VC.
-- **`gen_contract_noninterferent_rel_classed_simple`** (base-relative, possibly
-  with data memory, data block in CLASSED form — the default for new work): for a
-  contract built with `gen_contract_rel_classed` (see below). Premises `HND`,
-  `HDataAddrs`, `Hlen`, `Hbound`, and the VC.
-- **`gen_contract_noninterferent_rel_bytes_simple`** — the same premises for a
-  BYTE-granular data block (`gen_contract_rel_bytes`).
-
-`gen_contract_noninterferent_rel_simple` (over `gen_contract_rel`) is deleted. The
-builder `gen_contract_rel` stays (rig users; unclassed control arm for `|Σ|` cost
-measurements).
-
-For these three the **"discharge valid_contract FIRST" ordering hazard below
-cannot arise** (only `fuel` floats, and it appears only in the VC premise — so
-premises may be discharged in any order). Typical proof:
+## The VC
 
 ```coq
-Proof.
-  intros Hbound.
-  apply (ni_of_cells (regs' := <regs>) (cs := []));
-    [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
-  - exact (fits_nil Hbound).
-  - solve_valid valid_<prog>_cfg_contract_param.
-Qed.
+Lemma valid_<x>_cfg_contract_param :
+  cfg_vc <x>_cfg_contract_param (cfg_instrs <x>_cfg_contract_param).
+Proof. solve_param_vc. Qed.
 ```
 
-**For the `_rel_*` bridges name the bound:** `eapply
-(gen_contract_noninterferent_rel_classed_simple (bound := 164))`. Without it
-`?bound` floats until `solve_valid` (last bullet) and the `Hbound` bullet sees an
-evar.
+`solve_param_vc` (`Contracts.v`) is `intros; vm_compute; solve_vc;
+solve_symbase_fetch`. Arrays and pointer arguments: `solve_mb_vc`
+(`Example/Muladd/MuladdParamClose.v`), which also handles angelic array
+matches on pointer variables. Residuals → **cfgver-solve-vc**.
 
-`_param_simple` / `_u_simple` are aliases of `_param` / `_u`, and the
-`_rel_*_simple` ones are thin delegations onto `_u`.
-
-### General bridges: premises
-
-The general bridges are `gen_contract_noninterferent_param` (register-only) and
-`gen_contract_noninterferent_u` (base-relative data, word + byte lists). Their
-premises:
-
-| Premise | What it demands | Typical discharge |
-|---|---|---|
-| `HND` | `NoDup (map reg_spec_idx reg_specs)` | `repeat constructor` / `vm_compute`-style |
-| `HDataAddrs` | data word i sits at `(init_addr + 4*|instrs| + 4*i)%N` | case split per entry; `inversion H; subst; cbn; lia` |
-| `Hlen` | `init_addr + 4*|instrs| + 4*|mem_specs| < lenAddr` | `unfold lenAddr; lia` |
-| *(`_u` / `_rel_*` only)* `Hbound` | `init_addr + bound < lenAddr` | `exact` the premise you were given |
-| `valid_contract` | the `ValidCFGVerifierContract` VC | the one-line VC lemma — **discharge this ONE FIRST, see below** |
-
-Conclusion: `ni_cells init_addr instrs (init_addr + 4 * N.of_nat (length
-instrs)) reg_specs cells` (for `_u`, over `map (concretize_reg/mem init_addr)
-specs_rel`). There is no exit premise: the exit fact is discharged inside the
-bridge.
-
-### The end theorem (statement side)
+## The end theorem
 
 A Result file states its own SHALLOW data, not the generator's specs: a region
 list (`Layout.v`: `Word s | Array n s | Bytes n s | Gap n`) and a register list
-over `gpr` keys, then
+over `gpr` keys. The proof goes through `ni_of_cells` (`EndToEnd.v`) and ONE
+`GenProg.gen_prog_noninterferent` application (worked:
+`Example/Cmovznz4Result.v`):
 
 ```coq
 Lemma <x>_noninterferent_param (init_addr : N) :
@@ -208,184 +174,79 @@ Lemma <x>_noninterferent_param (init_addr : N) :
   noninterferent_strong init_addr <x>_instrs (init_addr + 4 * N.of_nat (length <x>_instrs))
     (<x>_regs init_addr) (compile (init_addr + 4 * N.of_nat (length <x>_instrs)) <x>_data).
 Proof.
-  intros Hfit.
-  apply (ni_of_cells (regs' := map (concretize_reg init_addr) <x>_reg_specs_rel)
-                     (cs := map (concretize_mem init_addr) <x>_mem_specs_rel)).
-  - apply compile_clear; lia.                         (* clear of the code, D19 *)
-  - apply compile_in_range; [lia | assumption].      (* in range: from fits *)
-  - reflexivity.                                      (* regs: definitional *)
-  - apply perm_of_eq. cbn. simpl. solve_cells_eq.     (* D12: cells agree *)
-  - unfold fits, layout_size in Hfit. simpl in Hfit.
-    eapply (gen_contract_noninterferent_rel_classed_simple (bound := <b>)). …
+  intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)]
+         : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) <x>_regs_q)
+                     (cs := concretize_data ι (init_addr + doff) <x>_data_q)).
+  - apply compile_clear; lia.                          (* clear of the code, D19 *)
+  - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
+  - reflexivity.                (* regs; with PVOff: perm_of_eq. cbn. rewrite !bv.of_N_add. reflexivity. *)
+  - apply perm_of_eq. cbn. simpl. solve_cells_eq.      (* D12: cells agree *)
+  - apply (gen_prog_noninterferent "p" _ <x>_regs_q (asn.formula formula_true) doff
+             <x>_data_q <x>_instrs fuel (asn.formula formula_true) ι init_addr).
+    + reflexivity.                                     (* base lookup *)
+    + repeat constructor.                              (* PVVar/PVOff vars are sync *)
+    + apply Prelude.nodup_fixed. reflexivity.          (* register keys distinct *)
+    + intros Σ' H'. iPureIntro. split; exact I.        (* facts *)
+    + cbn. repeat split; unfold maxAddr, minAddr; lia. (* data_ok *)
+    + apply Adequacy.contig_data_layout.               (* data_layout_ok *)
+      * cbn. lia.
+      * intros i s Hi. exact (concretize_data_addrs ι <x>_data_q I (init_addr + doff) i s Hi).
+    + cbn. lia.                                        (* length bound *)
+    + solve_valid valid_<x>_cfg_contract_param.
 Qed.
 ```
 
-`ni_of_cells` needs `clear_of_code`, `in_range` (both from `Layout.v`: `compile_clear`,
-`compile_in_range` with the `fits` hypothesis), `regs ≡ₚ regs'` and `cells m ≡ₚ cs`.
-`solve_cells_eq` (`EndToEnd.v`) closes cell-list equalities address by address
-with `lia`; at SYMBOLIC sizes rewrite with `words_at_repeat` / `words_at_app`
-first (worked: `CheckScalarParamResult.check_scalar_cells`,
-`MuladdParamResult.muladd_cells`). A layout the region front-end cannot express
-is written as a `mem_layout` directly, with its own disjointness proof
-(`CheckScalarPtrResult.check_scalar_ptr_mem`). The fixed-address corollaries are
-SANITY CHECKS: `apply <x>_noninterferent_param. unfold fits; vm_compute;
-reflexivity.` (`cbn; lia` fails: `lenAddr` stays `2 ^ 12`).
+Variants:
 
-### CRITICAL — discharge `valid_contract` FIRST, not last
+- **Register-only** (`data = []`): `(cs := [])`, both `≡ₚ` bullets
+  `reflexivity`, `data_ok` is `exact I`, the layout bullet `split;
+  constructor`, the length bullet `exact (fits_nil Hbound)`.
+- **A pinned data word**: `data_ok` is `cbn. repeat split; try reflexivity.
+  unfold maxAddr, minAddr. lia.`
+- **`DPtr` / arrays**: `data_layout_ok` via `GenProg.data_layout_runs` (see
+  **cfgver-memory**); `data_ok` after rewriting counts. Worked:
+  `Example/CheckScalar/CheckScalarPtr{,VC,Result}.v`,
+  `Example/Muladd/MuladdParamResult.v`.
+- `Adequacy.contig_data_layout` is written with that short path: `EndToEnd`
+  does not re-export `Adequacy` (import rule 4 in `CFGVer/CLAUDE.md`).
 
-Applies only to a direct `eapply gen_contract_noninterferent_u` whose data lists /
-`bound` / `fuel` are not pinned by name (`_param` and the `_simple` bridges leave
-only `fuel` floating, in the VC premise).
+Every argument of the bridge is given by name, so no evar floats between the
+bullets and they may be discharged in any order. (The old "discharge
+`valid_contract` FIRST" hazard belonged to an `eapply` of the removed
+`gen_contract_noninterferent_*` bridges; `.claude/archive/cleanup-skills-generator-family-2026-11-19.md`.)
 
-An `eapply` can leave existential metavariables shared across ALL the goals
-(from unifying spec lists / `bound` / `fuel` against the conclusion). Solving the OTHER bullets
-first lets their tactics (especially `constructor`) resolve those shared
-metavariables to the WRONG instantiation. The symptom is NOT a clean tactic
-failure — it's a `Qed` that either **hangs indefinitely** or fails with a
-bizarre, import-dependent error (a "no subterm found" without the project's
-Iris/Equations imports). It looks like a memory/OOM problem (**rocq-compile-oom**) but is this.
+`ni_of_cells` needs `clear_of_code`, `in_range` (both from `Layout.v`:
+`compile_clear`, `compile_in_range` with the `fits` hypothesis), `regs ≡ₚ
+regs'` and `cells m ≡ₚ cs`, and concludes `noninterferent_strong` from the
+bridge's `ni_cells init_addr instrs (init_addr + 4 * N.of_nat (length instrs))
+regs cells` (the kernel statement's ∀-part over a cell LIST; the exit fact is
+discharged inside the bridge). `solve_cells_eq` closes cell-list equalities
+address by address with `lia`; at SYMBOLIC sizes rewrite with
+`words_at_repeat` first (worked: `CheckScalarParamResult.check_scalar_cells`,
+`MuladdParamResult.muladd_cells`). A layout the region front-end cannot
+express is written as a `mem_layout` directly, with its own disjointness proof
+(`CheckScalarPtrResult.check_scalar_ptr_mem`).
 
-**Fix: always discharge the LAST premise (`valid_contract`) by explicit goal
-number, before any bullet:**
-```coq
-eapply gen_contract_noninterferent_u.
-5: exact valid_<x>_cfg_contract_param.                  (* MUST come first *)
-- ...                                                            (* HND *)
-- ...                                                            (* HDataAddrs *)
-- ...                                                            (* Hlen *)
-- ...                                                            (* Hbound *)
-Qed.
-```
-## Whole-program generator form: `gen_prog_contract` + data specs
-
-The most general form, for programs with pointer arguments,
-symbolic sizes, or arrays (`GenSegment.v` defs, `GenProg.v` bridge):
-
-```coq
-gen_prog_contract "p" _ regs facts doff data instrs fuel post
-```
-- `regs : list (reg_spec_q Σ)` — `(r, Secret | Public)`, `(r, Known (PQConst v))`,
-  `(r, Known (PVVar "x"))` (register holds logic variable x), `(r, Known (PVOff "x"
-  k))` (x + k; ra = `PVOff "p" (4*|instrs|)`). A Known register is public.
-- `facts` — any extra precondition the caller proves at the valuation.
-- `data : list (data_spec R)` (terms over the contract's own R, NOT `R ▻ "a"`)
-  laid out from `p + doff`:
-  `DCell (Secret | Public | Known t)` one word (a Known cell is public);
-  `DArr pub ArrUp|ArrDown count "v"` an `arrv 4 (±4)` of `count` words holding
-  the list `v` (count a TERM — symbolic sizes; ArrDown's list starts at the TOP
-  word), `∗ secLeak v` when pub; `DBytes pub count "v"` an `arrv 1 1` of
-  `count` bytes holding `v`, (both TAGGED `"v"`, PLAN-arrv D15 — a loop or
-  ghost that touches the array names that tag), stored as ⌈count/4⌉ statement words; `DAt x` pure
-  fact "next word is at x" (contiguous); `DPtr x` the following data lives AT
-  x, anywhere (pointer argument).
-- **Array values are contract variables** (PLAN-arrv D9–D12): each `DArr`/
-  `DBytes` names ONE variable of `data_vctx data` (the first array is the
-  LAST variable), and the contract is `@CFGVerifierContract (R ▻▻ data_vctx
-  data)`, so the `post` (over `R ▻▻ data_vctx data ▻ "a" ▻ "an"`) can say an
-  array comes back with its own value — that is how a caller keeps what it
-  knew (publicness included) across a callee. Define `Ctx' := R ▻▻ data_vctx
-  data` and type the post with it; `term_var "v"` resolves by name. The bridge
-  CHOOSES the values itself after the runs (`EndToEnd.data_vals`): no premise
-  mentions them, and `gen_data_at` in a block takes `ζ`/`ν` explicitly
-  (`gen_data_at (sub_id Σ) a cells [env]` for cells only).
-- Generator side of the D12 correspondence: `concretize_reg_q ι regs` and
-  `concretize_data ι off data` with `ι : Valuation R` (a `list mem_cell`; the
-  values do not occur); the statement states its own shallow data and proves
-  the cells equal (see "The end theorem").
-
-End theorem: `apply (gen_prog_noninterferent "p" _ regs facts doff data
-instrs fuel post ι init_addr)`; premises `reflexivity` (base lookup),
-`repeat constructor` (sync of PVVar vars), `Prelude.nodup_fixed`, facts,
-`data_ok` (`repeat split; lia` after rewriting counts), `data_layout_ok`
-(via `GenProg.data_layout_runs`, see **cfgver-memory**), length bound, validity.
-Worked example: `Example/CheckScalar/CheckScalarPtr{,VC,Result}.v`. Discharge
-the VC with `solve_mb_vc` (`Example/Muladd/MuladdParamClose.v`), which handles
-angelic array matches on pointer variables.
-
-The older `gen_contract*` builders and their bridges stay available.
-
-## Parametric base
-
-These variants build a contract over a *symbolic* placement term
-`term_var "p"` (`Σ = ["p"∷ty_xlenbits]`) instead of a concrete
-`term_val (bv.of_N init_addr)` — the base stays a genuine variable, so the VC is
-proved ONCE for `∀ init_addr`, not per concrete address. **The contract takes no
-load address at all** (no `cfg_init_addr` field): `<prog>_cfg_contract_param` and its
-`valid_…` lemma are closed terms, and only the BRIDGE takes `init_addr`, for
-the placement valuation and the trusted statement.
-
-There is only ONE real implementation, `gen_contract_u`; everything below it is a
-one-line wrapper. Which name you *call* is an ergonomics choice, but a change to
-the contract record touches `gen_contract_u` alone.
-
-- **`gen_contract_u`** — the unified builder:
-  `reg_specs word_data byte_data instrs bound fl`,
-  all over the base-relative `param_val` vocabulary, classing by default.
-  **Granularity is carried by WHICH LIST an entry is in** — `word_data` gets one
-  `ptstomem 4` chunk per key, `byte_data` gets four `ptstomem 1`. There is
-  deliberately no `gran` field on entries: a class's grouped existential width
-  must be computable from a list you induct on directly, and a
-  filtered-and-projected list needs a dependent transport across a type index (the
-  width-index trap, **core-solver**, "Adding a NEW solver rule" step 6). Keep word cells first; the
-  trusted side sees `word_data ++ byte_data`.
-- **`gen_contract_param`** — wrapper for a **register-only** program whose register
-  values are BASE-INDEPENDENT, keeping the plain `reg_spec` (`Secret` / `Public` /
-  `Known v`) vocabulary rather than making you write `Known (PVConst v)`. It absorbs the
-  `reg_spec_to_rel` translation *and* fixes `bound = 4·|instrs|`, which is why it
-  is worth keeping. **Three arguments** — `reg_specs instrs fl`. It takes no
-  memory list: data memory → call `gen_contract_u`.
-- **`gen_contract_rel`** — for reg/mem specs whose values are BASE-RELATIVE:
-  entries `(x, val_spec param_val)` with `param_val = PVConst v | PVBaseOff k`
-  (meaning `p+k`) under `Known`, needed when a
-  register holds a base-relative address (e.g. cmovznz4's `A1 = p+116`) or a
-  data word's OWN address shifts with the base (e.g. countdown_mem's counter at
-  `p+16`). Takes an extra `bound : N` param (≥ max accessed byte offset + 4) and
-  builds `reg_spec_rel`/`mem_spec_rel` lists instead of the plain ones.
-- **`gen_contract_rel_classed`** — same signature and same statement strength as
-  `gen_contract_rel`, but the data block emits **one existential per publicness
-  class** instead of one per `Secret`/`Public` entry: an N-cell class becomes a single
-  `bv (xlenbits * N)` variable whose cells are `bvtake`/`bvdrop` slices. This is
-  *equivalent*, not weaker, and it exists because `|Σ|` is the dominant VC cost
-  driver. **This is the default choice for a new base-relative example with data
-  memory.** Its bridge is `gen_contract_noninterferent_rel_classed_simple` (above).
-
-  Two things to know. The win scales with declared cell count (close to a wash
-  for a handful of cells). And **the heap order changes** to pinned, then public,
-  then private, rather than spec order; `consume` is order-sensitive, so a VC
-  residual shape can move. Look only when a data block MIXES pinned/public/private
-  cells (homogeneous blocks keep their order).
-
-  There is **no classed counterpart of `gen_contract_rel_bytes`**.
-  `gen_contract_param` is itself classed (delegates to `gen_contract_rel_classed`
-  at `mem_specs = []`). Don't class a **non-empty concrete `mem_cell` block**: the
-  two sides' existential widths (`mem_class_width (mem_rel_keys L)` vs
-  `mem_class_width (mem_full_keys (map (concretize_mem ia) L))`) are equal only
-  propositionally (dependent transport across a type index, **core-solver**
-  "Adding a NEW solver rule" step 6; note at `GenContract.v:536`), and a `mem_cell` carries ABSOLUTE addresses
-  where the classed block needs base-relative offsets.
-
-**Bridges**: `gen_contract_noninterferent_param`/`_rel` (in `EndToEnd.v`) take the
-premises in the table above and instantiate the
-placement valuation at `ι = ["p" ↦ SyncVal (bv.of_N init_addr)]`. For `_rel`, the
-conclusion is stated over `map (concretize_reg/concretize_mem init_addr)
-specs_rel` (`concretize_*` = `val_spec_map (pv_at init_addr)`, sending
-`Known (PVBaseOff k)` to `Known (bv.of_N (init_addr+k))`; Secret/Public stay).
-
-**Concrete corollaries are free once the parametric lemma is proved** — no new
-`vm_compute` of the VC; they are SANITY CHECKS that the `fits` premise is
+**Concrete corollaries are free once the parametric lemma is proved** (no new
+`vm_compute` of the VC); they are SANITY CHECKS that the `fits` premise is
 satisfiable (PLAN-spec-layer D20):
 ```coq
 apply <x>_noninterferent_param.
 unfold fits; vm_compute; reflexivity.
 ```
-**Register choice for base-relative memory addressing.** RISC-V's `X0` is
-architecturally hardwired to the constant `0` (`Machine.v`'s `rX`/`wX` special-
-case register index `00000` to `[bv 0]` / a no-op write) — a `LOAD`/`STORE`
-computing its address via `X0 + imm` is an ABSOLUTE address `imm`, regardless of
-where the program is loaded, and CANNOT be made base-relative by any contract-
-level trick. To make a data word move WITH the base (so `gen_contract_rel`'s
-contiguous-layout `HDataAddrs` premise can hold at any base), the address must
-instead be computed off a general register pre-initialized to the base
-(`reg_spec_rel` entry `Known (PVBaseOff 0)`) — a genuine INSTRUCTION-STREAM change
-(not just a contract/proof-layer one) when migrating a program originally
-written against `X0` (done for `countdown_mem`: `X0` → a dedicated `X2`).
+(`cbn; lia` fails: `lenAddr` stays `2 ^ 12`.)
+## Register choice for base-relative memory addressing
+
+RISC-V's `X0` is architecturally hardwired to the constant `0` (`Machine.v`'s
+`rX`/`wX` special-case register index `00000` to `[bv 0]` / a no-op write): a
+`LOAD`/`STORE` computing its address via `X0 + imm` is an ABSOLUTE address
+`imm`, regardless of where the program is loaded, and CANNOT be made
+base-relative by any contract-level trick. To make a data word move WITH the
+base (so the data can sit at `p + doff` for every base), the address must
+instead be computed off a general register pre-initialized to the base (`(r,
+Known (PVVar "p"))`, or `Known (PVOff "p" doff)` pointing straight at the
+data): a genuine INSTRUCTION-STREAM change, not just a contract/proof-layer
+one, when migrating a program originally written against `X0` (done for
+`countdown_mem`: `X0` → a dedicated `X2`).

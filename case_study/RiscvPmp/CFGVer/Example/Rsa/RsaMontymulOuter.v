@@ -329,7 +329,7 @@ Definition mmbSpec : SegSpec mmbCtx [ctx] :=
 Definition mmbRec : @CFGVerifierContract mmbCtx := ss_contract mmbSpec.
 Definition mmbBlk : BlkAnnot := ss_blk mmbSpec.
 
-(* d's split (ZZMmD.v): d[0] off the front into the window, the rest
+(* d's split: d[0] off the front into the window, the rest
    retagged "dr", an empty done array at d *)
 Definition d_split : list Annot :=
   [ cl (clem_arrv_take_first 4 4 "dd")
@@ -412,7 +412,7 @@ Definition mmoBlk : BlkAnnot := ss_blk mmoSpec.
 
 (* after the latch's `sw` to d[n] (auto-open took the window cell "dw"):
    the cell onto "dd", the emptied window and the two emptied rest pieces
-   eliminated (ZZMmD.v's merge); y and m joined back (Emiel "Latch joins") *)
+   eliminated; y and m joined back (Emiel "Latch joins") *)
 Definition mmo_merge : list Annot :=
   [ cl (clem_arrv_add_last 4 4 "dd")
   ; cl (clem_arrv_empty_elim 4 4 "dw")

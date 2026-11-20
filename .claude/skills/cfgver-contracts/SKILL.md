@@ -17,8 +17,8 @@ description: >
 
 # CFGVer contracts in general
 
-What a contract *is*, independent of the `gen_contract` generator
-(**cfgver-gen-contract**). Definitions in `CFGVer/Contracts.v`. Related:
+What a contract *is*, independent of the generator (`gen_prog_contract` /
+`gen_seg_contract`, **cfgver-gen-contract**). Definitions in `CFGVer/Contracts.v`. Related:
 loop contracts and blocks **cfgver-loop-vc**; arrays (`arrv`) **cfgver-arrays**;
 annotations **cfgver-ghosts**. History:
 `.claude/archive/skill-history-cfgver-contracts-2026-11-10.md`.
@@ -78,8 +78,7 @@ Definition ValidCFGVerifierContract {R} (c : @CFGVerifierContract R) : Prop :=
 (* The witness is TYPED: each block carries its blkValid proof (vb_ok). *)
 ```
 
-Every bridge takes this (`EndToEnd.v`, `GenCompose.contract_run` / `seg_run` /
-`loop_*`). A loop's own VC is `cfg_vc_loop` (**cfgver-loop-vc**).
+Every bridge takes this (`EndToEnd.v`, `GenCompose.contract_run`). A loop's own VC is `cfg_vc_loop` (**cfgver-loop-vc**).
 
 - **Block-free program:** `solve_valid <VC>`.
 - **Program with blocks:** write its `LV` in the heavy Result file (blocks as
@@ -118,8 +117,8 @@ subset of the program (checked by `blk_code_in`) needs no hand-written Iris:
 **When you do compose by hand:** the caller owns `ptsto_instrs P` of the WHOLE
 program and runs the segment with **`GenCompose.contract_run`**. Its table-side
 premises are the placement, a no-wrap fit, and `instrs_of_list pbase
-(cfg_instrs c) ⊆ P` (typically `Tables.instrs_of_list_segment` lifted by
-`map_fmap_mono`). It derives table faithfulness itself and hands the
+(cfg_instrs c) ⊆ P` (a sub-map of `instrs_of_list` at the
+program's base, lifted by `map_fmap_mono`). It derives table faithfulness itself and hands the
 instruction ownership back. Users: `SwapComposedResult`,
 `CountdownComposedResult`, `TwoLoopsComposedResult`. Two traps:
 
@@ -127,12 +126,12 @@ instruction ownership back. Users: `SwapComposedResult`,
   record field coerces a `list AST`; `ptsto_instrs` and `itable_rel` do not.
   Symptom: "Cannot infer the implicit parameter M of fmap" on `<$>`.
 - **Define the program AS the decomposition** (`padded_annot := pl_pre ++
-  pl_seg ++ pl_post`, all three named), so `instrs_of_list_segment`'s
-  `pre ++ seg ++ post` matches syntactically.
+  pl_seg ++ pl_post`, all three named), so the `pre ++ seg ++ post`
+  split matches syntactically.
 
 ## Hand-writing a contract: the assertion vocabulary
 
-The same vocabulary the generator emits (`gen_reg_asn`/`gen_mem_asn`,
+The same vocabulary the generator emits (`gen_reg_asn_at`/`gen_regs_at`,
 **cfgver-gen-contract-internals**):
 
 | Assertion | Meaning |
@@ -160,8 +159,8 @@ term, precondition with the base bound plus register/memory assertions.
 
 Since PLAN-consume-scheduler (2026-11-15) the written order of `∗` no longer
 decides whether ANY consumed assertion goes through: `SepContract`s
-(`Spec.v`), lemma contracts, `gen_contract*` outputs and generated segment
-contracts alike. `consume` defers a pure atom that mentions an unpinned evar,
+(`Spec.v`), lemma contracts and generated program/segment contracts
+alike. `consume` defers a pure atom that mentions an unpinned evar,
 asserts the pins of each spine first, and retries the deferred atoms after
 every chunk, pin and pattern match (mechanism: **core-monads**, "Consume
 scheduler"). Chunks have been order-free since PLAN-order-free-consume T1.
@@ -213,8 +212,8 @@ count; `bv_lin` reads any ones-mask (`rw_land_ones`, `MuladdParamClose.v`).
 
 ## Consuming a contract
 
-Generator contracts: `gen_contract_noninterferent_param` / `_rel*`
-(**cfgver-gen-contract**). Hand-written: `cfg_instrs_endToEnd`
+Generator contracts: `ni_of_cells` + the whole-program bridge
+`gen_prog_noninterferent` (`GenProg.v`, **cfgver-gen-contract**). Hand-written: `cfg_instrs_endToEnd`
 (**cfgver-endtoend**).
 
 ## DON'Ts

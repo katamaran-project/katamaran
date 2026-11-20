@@ -909,40 +909,6 @@ End CanonTerm.
         end
       else peval_bvadd_val_default t v.
 
-    (* ---- SELF-TESTS for the mask rules ------------------------------------
-       A peval rule whose pattern never matches is INVISIBLE: the file still
-       compiles and the rule silently does nothing.  These are conversion
-       checks (`reflexivity`, no proof search) pinning each rule's firing AND
-       non-firing shapes, so that a later edit to a pattern — or to what
-       peval_bvadd normalizes its arguments to — breaks the build instead of
-       quietly disabling the rule.  Written after the corresponding rule 1-4
-       were each found, by dumping a real VC, to fire on executor output;
-       these keep that true.  See Example/ZZExpandDump.v and
-       Example/ZZMaskAlgebra.v for the dumps themselves. *)
-
-    (* FIRES: `<compare> ; addi -1` over a widened 1-bit comparison result. *)
-    Lemma selftest_bvadd_mask_fires (b : Term Σ ty.bool) :
-      peval_bvadd_mask
-        (term_unop (uop.zext (m := 1) (n := 32))
-           (term_binop bop.bvcons b (term_val (ty.bvec 0) bv.nil)))
-        (bv.ones 32)
-      = term_unop uop.expand (term_unop uop.not b).
-    Proof. reflexivity. Qed.
-
-    (* INERT unless the constant is all-ones (guard 1).  `t` is never inspected
-       here, which is exactly the point: the constant is checked first. *)
-    Lemma selftest_bvadd_mask_needs_ones (t : Term Σ (ty.bvec 32)) :
-      peval_bvadd_mask t bv.zero
-      = term_binop bop.bvadd (term_val (ty.bvec 32) bv.zero) t.
-    Proof. reflexivity. Qed.
-
-    (* INERT unless the operand is the indicator shape (guard 2). *)
-    Lemma selftest_bvadd_mask_needs_indicator (t : Term Σ (ty.bvec 32)) :
-      peval_bvadd_mask (term_unop uop.bvnot t) (bv.ones 32)
-      = term_binop bop.bvadd (term_val (ty.bvec 32) (bv.ones 32))
-          (term_unop uop.bvnot t).
-    Proof. reflexivity. Qed.
-
     (* The folded constant of the two clauses below can come out ZERO, as in
        (x ⊕ 4) ⊕ -4.  Without this check that gave `0 ⊕ x`, which is not
        canonical: the direct `0 ⊕ t` clause already returns `t`, so the same
@@ -1545,211 +1511,6 @@ End CanonTerm.
       | _ , _             => peval_bvxor_id t1 t2
       end.
 
-    (* SELF-TESTS (see the block above peval_bvadd for why these exist).  These
-       three rules have no customer in any current example — nothing in the
-       corpus composes two masks — so without them the patterns are entirely
-       unexercised by the build. *)
-    Lemma selftest_bvand_mask_fires {n} (b1 b2 : Term Σ ty.bool) :
-      peval_bvand_mask (term_unop (uop.expand (n := n)) b1) (term_unop uop.expand b2)
-      = term_unop uop.expand (peval_and b1 b2).
-    Proof. reflexivity. Qed.
-
-    Lemma selftest_bvor_mask_fires {n} (b1 b2 : Term Σ ty.bool) :
-      peval_bvor_mask (term_unop (uop.expand (n := n)) b1) (term_unop uop.expand b2)
-      = term_unop uop.expand (peval_or b1 b2).
-    Proof. reflexivity. Qed.
-
-    (* bop.relop bop.neq at sigma = ty.bool is xor; a positive relop, not an
-       and/or/not encoding. *)
-    Lemma selftest_bvxor_mask_fires {n} (b1 b2 : Term Σ ty.bool) :
-      peval_bvxor_mask (term_unop (uop.expand (n := n)) b1) (term_unop uop.expand b2)
-      = term_unop uop.expand (term_binop (bop.relop bop.neq) b1 b2).
-    Proof. reflexivity. Qed.
-
-    (* INERT on non-masks: constant folding still reaches peval_binop'. *)
-    Lemma selftest_bvand_mask_inert {n} (v1 v2 : Val (ty.bvec n)) :
-      peval_bvand_mask (term_val (ty.bvec n) v1) (term_val (ty.bvec n) v2)
-      = term_val (ty.bvec n) (bv.land v1 v2).
-    Proof. reflexivity. Qed.
-
-    Lemma selftest_bvor_mask_inert {n} (v1 v2 : Val (ty.bvec n)) :
-      peval_bvor_mask (term_val (ty.bvec n) v1) (term_val (ty.bvec n) v2)
-      = term_val (ty.bvec n) (bv.lor v1 v2).
-    Proof. reflexivity. Qed.
-
-    Lemma selftest_bvxor_mask_inert {n} (v1 v2 : Val (ty.bvec n)) :
-      peval_bvxor_mask (term_val (ty.bvec n) v1) (term_val (ty.bvec n) v2)
-      = term_val (ty.bvec n) (bv.lxor v1 v2).
-    Proof. reflexivity. Qed.
-
-    (* Only ONE side being a mask must not fire.  A concrete NONZERO literal:
-       against 0 the result is 0 (peval_bvand_id). *)
-    Lemma selftest_bvand_mask_needs_both (b : Term Σ ty.bool) :
-      peval_bvand_mask (term_unop (uop.expand (n := 32)) b) (term_val (ty.bvec 32) (bv.ones 32))
-      = term_binop bop.bvand (term_unop uop.expand b) (term_val (ty.bvec 32) (bv.ones 32)).
-    Proof. reflexivity. Qed.
-
-    (* ---- SELF-TESTS for the coalesce recognizer ---------------------------
-       Both operands are CONCRETE here, unavoidably: the recognizer decides
-       "same C on both sides" with Term_eqb and asks bvmask_try_expand about the
-       other bvand operand, and neither can reduce on an opaque term variable.
-       So these are conversion tests of the PATTERN only — that the rule fires
-       on a real term_var-headed VC is what Example/ZZCsRun1.v measures.
-       (`selftest_bvor_mask_fires` above doubles as the pin that the rule-3 mask
-       homomorphism still wins when BOTH operands are masks: the coalesce
-       attempt is grafted after it, not in front of it.) *)
-    #[local] Notation zzC := (term_val (ty.bvec 32) (bv.ones 32)).
-    #[local] Notation zzS := (term_val (ty.bvec 32) bv.one).
-    #[local] Notation zzMask :=
-      (term_unop uop.expand
-         (term_binop (bop.relop bop.bvule) zzC (term_val (ty.bvec 32) bv.zero))).
-
-    (* FIRES on the shape the executor actually dumps for clang's
-       `snez; addi -1; and; or` (PLAN-coalesce.md §3): the mask is ONE node over
-       ONE POSITIVE relop, `C ≤ᵘ 0`, because peval_bvnot negates the relop
-       rather than leaving a bvnot — see selftest_bvnot_expand_negates_relop. *)
-    Lemma selftest_coalesce_fires :
-      peval_bvor_mask (term_binop bop.bvand zzMask zzS) zzC
-      = term_binop bop.coalesce zzC zzS.
-    Proof. reflexivity. Qed.
-
-    (* All three commuted spellings, since bvand/bvor are commutative and
-       nothing upstream normalizes their operand order. *)
-    Lemma selftest_coalesce_fires_andr :
-      peval_bvor_mask (term_binop bop.bvand zzS zzMask) zzC
-      = term_binop bop.coalesce zzC zzS.
-    Proof. reflexivity. Qed.
-
-    Lemma selftest_coalesce_fires_orl :
-      peval_bvor_mask zzC (term_binop bop.bvand zzMask zzS)
-      = term_binop bop.coalesce zzC zzS.
-    Proof. reflexivity. Qed.
-
-    Lemma selftest_coalesce_fires_orl_andr :
-      peval_bvor_mask zzC (term_binop bop.bvand zzS zzMask)
-      = term_binop bop.coalesce zzC zzS.
-    Proof. reflexivity. Qed.
-
-    (* INERT when the mask tests a DIFFERENT term than the one being OR'd in.
-       This is the guard that makes the rule sound rather than merely plausible:
-       `c | (m & s)` is NOT a select in general — with c = 1, m = ~0, s = 0 the
-       OR gives 1 while coalesce would give 0.  It is only equal because the
-       mask is derived from c itself. *)
-    Lemma selftest_coalesce_needs_same_operand :
-      peval_bvor_mask (term_binop bop.bvand zzMask zzS) (term_val (ty.bvec 32) bv.zero)
-      = term_binop bop.bvor (term_binop bop.bvand zzMask zzS)
-          (term_val (ty.bvec 32) bv.zero).
-    Proof. reflexivity. Qed.
-
-    (* INERT when the predicate is not the zero test — here `C ≤ᵘ C`. *)
-    Lemma selftest_coalesce_needs_zero_test :
-      peval_bvor_mask
-        (term_binop bop.bvand
-           (term_unop uop.expand (term_binop (bop.relop bop.bvule) zzC zzC)) zzS)
-        zzC
-      = term_binop bop.bvor
-          (term_binop bop.bvand
-             (term_unop uop.expand (term_binop (bop.relop bop.bvule) zzC zzC)) zzS)
-          zzC.
-    Proof. reflexivity. Qed.
-
-    (* ---- SELF-TESTS for the mulx recognizer -------------------------------
-       FIRES on the raw shape a real `andi;xori;addi;and;srli;addi;srli;xor`
-       key-schedule step reduces to, given concrete operands (Term_eqb can't
-       reduce on an opaque term_var -- same caveat as the coalesce
-       self-tests above; that this reaches a real term_var-headed VC is
-       what a genuine key_schedule_loop2 dump would measure, not pinned
-       here). *)
-    Lemma selftest_mulx_fires :
-      peval_bvxor_mulx
-        (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
-        (term_binop bop.bvand
-           (term_unop uop.negate (term_binop bop.bvand zzC (term_val (ty.bvec 32) bv.one)))
-           zzS)
-      = term_binop bop.mulx zzC zzS.
-    Proof. reflexivity. Qed.
-
-    (* Commuted outer xor order and commuted inner bvand order both fire too --
-       neither the outer bvxor nor the mask's bvand is normalized upstream. *)
-    Lemma selftest_mulx_fires_xor_comm :
-      peval_bvxor_mulx
-        (term_binop bop.bvand
-           (term_unop uop.negate (term_binop bop.bvand zzC (term_val (ty.bvec 32) bv.one)))
-           zzS)
-        (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
-      = term_binop bop.mulx zzC zzS.
-    Proof. reflexivity. Qed.
-
-    (* INERT when the two `bvand h one` occurrences reference DIFFERENT h's --
-       the same-operand discipline that makes the rule sound rather than
-       merely plausible. *)
-    Lemma selftest_mulx_needs_same_operand :
-      peval_bvxor_mulx
-        (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
-        (term_binop bop.bvand
-           (term_unop uop.negate (term_binop bop.bvand zzS (term_val (ty.bvec 32) bv.one)))
-           zzS)
-      = term_binop bop.bvxor
-          (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
-          (term_binop bop.bvand
-             (term_unop uop.negate (term_binop bop.bvand zzS (term_val (ty.bvec 32) bv.one)))
-             zzS).
-    Proof. reflexivity. Qed.
-
-    (* ---- REAL-SHAPE self-tests --------------------------------------------
-       Everything above tests the SIMPLE `negate (bvand h one)` mask.  A dump
-       of the actual executor against the real key_schedule_loop2 instruction
-       sequence (Example/ZZMulxDump.v) showed the compiler does NOT emit that:
-       it emits a SIX-node sign-extraction idiom referencing `h` THREE times,
-
-         mask := ones + ((ones + (h & 1)) & ((h & 1) ^ ones)) >> 31
-         step := (mask & r) ^ (h >> 1)
-
-       which is the whole reason bvmulx_mask_arg has a second clause.  Without
-       these two lemmas that clause is entirely unexercised by the build --
-       the same gap the coalesce/mask self-tests above exist to close for
-       their own rules, and the more important one here, since this is the
-       shape the corpus actually contains.
-
-       Note the operand order: the real dump puts the masked-r term FIRST and
-       `h >> 1` second, i.e. this exercises bvmulx_try's t2-shift branch,
-       whereas selftest_mulx_fires above exercises t1-shift.
-
-       `zzH` is deliberately NOT zzC (= ones 32): the recognizer's guard
-       checks o1/o2/o3 against `bv.ones n`, so reusing an all-ones value for
-       `h` would let a positional mix-up pass unnoticed. `bv.zero` cannot
-       satisfy that guard, so the test discriminates. *)
-    #[local] Notation zzH     := (term_val (ty.bvec 32) bv.zero).
-    #[local] Notation zzOnes  := (term_val (ty.bvec 32) (bv.ones 32)).
-    #[local] Notation zzOne   := (term_val (ty.bvec 32) bv.one).
-    #[local] Notation zzSh31  := (term_val (ty.bvec 32) (bv.of_N (N.of_nat 31))).
-
-    #[local] Notation zzRealMask h :=
-      (term_binop bop.bvadd zzOnes
-         (term_binop bop.shiftr
-            (term_binop bop.bvand
-               (term_binop bop.bvadd zzOnes (term_binop bop.bvand h zzOne))
-               (term_binop bop.bvxor (term_binop bop.bvand h zzOne) zzOnes))
-            zzSh31)).
-
-    Lemma selftest_mulx_fires_real_shape :
-      peval_bvxor_mulx
-        (term_binop bop.bvand (zzRealMask zzH) zzS)
-        (term_binop bop.shiftr zzH zzOne)
-      = term_binop bop.mulx zzH zzS.
-    Proof. reflexivity. Qed.
-
-    (* Same same-operand discipline as the simple shape: the mask's two
-       `bvand h one` occurrences must reference the SAME h as the shift. *)
-    Lemma selftest_mulx_real_shape_needs_same_operand :
-      peval_bvxor_mulx
-        (term_binop bop.bvand (zzRealMask zzS) zzS)
-        (term_binop bop.shiftr zzH zzOne)
-      = term_binop bop.bvxor
-          (term_binop bop.bvand (zzRealMask zzS) zzS)
-          (term_binop bop.shiftr zzH zzOne).
-    Proof. reflexivity. Qed.
-
     (* DISTRIBUTE a constant-shift over a constant-headed sum:
        (c ⊕ t) << k  ~>  (c << k) ⊕ (t << k).  Unconditional mod 2^m (a left
        shift is a multiplication by 2^k), pure on both sides, so sound over
@@ -1875,27 +1636,22 @@ End CanonTerm.
       - depelim t2... apply peval_or_val_sound.
     Qed.
 
+    (* Shared closer of peval_plus_sound / peval_minus_sound: after funelim,
+       split the one RelVal operand left in the goal and close by lia. *)
+    #[local] Ltac int_binop_close :=
+      lsolve; intros ι; cbn;
+      match goal with
+      | |- context[bop.evalRel ?op ?a ?b] =>
+          (destruct a; cbn; (f_equal; lia)) || (destruct b; cbn; (f_equal; lia))
+      end.
+
     Lemma peval_plus_sound (t1 t2 : Term Σ ty.int) :
       peval_plus t1 t2 ≡ term_binop bop.plus t1 t2.
-    Proof. funelim (peval_plus t1 t2); lsolve; intros ι; cbn;
-           match goal with
-           | |- context[bop.evalRel ?op ?a ?b] =>
-               (destruct a; cbn; (f_equal; lia))
-                                 ||
-                                 (destruct b; cbn; (f_equal; lia))
-           end.
-    Qed.
+    Proof. funelim (peval_plus t1 t2); int_binop_close. Qed.
 
     Lemma peval_minus_sound (t1 t2 : Term Σ ty.int) :
       peval_minus t1 t2 ≡ term_binop bop.minus t1 t2.
-    Proof. funelim (peval_minus t1 t2); lsolve; intros ι; cbn;
-             match goal with
-             | |- context[bop.evalRel ?op ?a ?b] =>
-                 (destruct a; cbn; (f_equal; lia))
-                 ||
-                 (destruct b; cbn; (f_equal; lia))
-             end.
-    Qed.
+    Proof. funelim (peval_minus t1 t2); int_binop_close. Qed.
 
     (* Inversion for the mask recognizer.  NOTE the shape of this statement:
        it returns the EQUATION linking t to the recognized shape.  The removed
@@ -2040,309 +1796,7 @@ End CanonTerm.
                  | now apply bv.add_comm
                  | rewrite <- !bv.add_assoc; reflexivity
                  | rewrite <- !bv.add_assoc; f_equal; apply bv.add_comm ].
-        (* first *)
-        (*   [ symmetry; apply bv.add_zero_l *)
-        (*   | symmetry; apply bv.add_zero_r *)
-        (*   | now apply bv.add_comm *)
-        (*   ]. *)
     Qed.
-
-    (* Lemma peval_bvand_val_default_sound {n} (t : Term Σ (ty.bvec n)) *)
-    (*   (v : Val (ty.bvec n)) : *)
-    (*   peval_bvand_val_default t v ≡ *)
-    (*   term_binop bop.bvand t (term_val (ty.bvec n) v). *)
-    (* Proof. *)
-    (*   unfold peval_bvand_val_default. *)
-    (*   destruct (eq_dec bv.zero v). *)
-    (*   { subst. intros ι; cbn. now rewrite bv.land_zero_r. } *)
-    (*   destruct (eq_dec (bv.ones n) v). *)
-    (*   { subst. intros ι; cbn. now rewrite bv.land_ones_r. } *)
-    (*   { reflexivity. } *)
-    (* Qed. *)
-
-    (* Hint Resolve peval_bvand_val_default_sound : core. *)
-
-    (* Fixpoint peval_bvand_val_sound {n} (t : Term Σ (ty.bvec n)) *)
-    (*   (v : Val (ty.bvec n)) {struct t} : *)
-    (*   peval_bvand_val t v ≡ term_binop bop.bvand t (term_val (ty.bvec n) v). *)
-    (* Proof. *)
-    (*   destruct n, t using Term_bvec_case; cbn - [bv.cons]; lsolve. *)
-    (*   - unfold peval_bvand_bvapp_val. destruct bv.appView. *)
-    (*     rewrite !peval_bvand_val_sound. *)
-    (*     intros ι. cbn. now rewrite bv.land_app. *)
-    (*   - unfold peval_bvand_bvcons_val. destruct bv.view. *)
-    (*     rewrite peval_and_val_sound, peval_bvand_val_sound. *)
-    (*     intros ι. cbn - [bv.cons]. now rewrite bv.land_cons. *)
-    (* Qed. *)
-
-    (* Lemma peval_bvand_sound {n} (t1 t2 : Term Σ (ty.bvec n)) : *)
-    (*   peval_bvand t1 t2 ≡ term_binop bop.bvand t1 t2. *)
-    (* Proof. *)
-    (*   funelim (peval_bvand t1 t2); lsolve. *)
-    (*   - unfold peval_bvand_bvapp_val. destruct bv.appView. *)
-    (*     rewrite !peval_bvand_val_sound. *)
-    (*     intros ι. cbn. rewrite bv.land_app. *)
-    (*     f_equal; now rewrite bv.land_comm. *)
-    (*   - unfold peval_bvand_bvcons_val. destruct bv.view. *)
-    (*     rewrite peval_and_val_sound, peval_bvand_val_sound. *)
-    (*     intros ι. cbn - [bv.cons]. rewrite bv.land_cons. *)
-    (*     f_equal. now rewrite andb_comm. *)
-    (*     now rewrite bv.land_comm. *)
-    (*   - unfold peval_bvand_bvapp_val. destruct bv.appView. *)
-    (*     rewrite !peval_bvand_val_sound. *)
-    (*     intros ι. cbn. now rewrite bv.land_app. *)
-    (*   - unfold peval_bvand_bvcons_val. destruct bv.view. *)
-    (*     rewrite peval_and_val_sound, peval_bvand_val_sound. *)
-    (*     intros ι. cbn - [bv.cons]. now rewrite bv.land_cons. *)
-    (* Qed. *)
-
-    (* Lemma peval_bvor_val_default_sound {n} (t : Term Σ (ty.bvec n)) *)
-    (*   (v : Val (ty.bvec n)) : *)
-    (*   peval_bvor_val_default t v ≡ *)
-    (*   term_binop bop.bvor t (term_val (ty.bvec n) v). *)
-    (* Proof. *)
-    (*   unfold peval_bvor_val_default. *)
-    (*   destruct (eq_dec (bv.ones n) v). *)
-    (*   { subst. intros ι; cbn. now rewrite bv.lor_ones_r. } *)
-    (*   destruct (eq_dec bv.zero v). *)
-    (*   { subst. intros ι; cbn. now rewrite bv.lor_zero_r. } *)
-    (*   { reflexivity. } *)
-    (* Qed. *)
-
-    (* Hint Resolve peval_bvor_val_default_sound : core. *)
-
-    (* Fixpoint peval_bvor_val_sound {n} (t : Term Σ (ty.bvec n)) *)
-    (*   (v : Val (ty.bvec n)) {struct t} : *)
-    (*   peval_bvor_val t v ≡ term_binop bop.bvor t (term_val (ty.bvec n) v). *)
-    (* Proof. *)
-    (*   destruct n, t using Term_bvec_case; cbn - [bv.cons]; lsolve. *)
-    (*   - unfold peval_bvor_bvapp_val. destruct bv.appView. *)
-    (*     rewrite !peval_bvor_val_sound. *)
-    (*     intros ι. cbn. now rewrite bv.lor_app. *)
-    (*   - unfold peval_bvor_bvcons_val. destruct bv.view. *)
-    (*     rewrite peval_or_val_sound, peval_bvor_val_sound. *)
-    (*     intros ι. cbn - [bv.cons]. now rewrite bv.lor_cons. *)
-    (* Qed. *)
-
-    (* Lemma peval_bvor_sound {n} (t1 t2 : Term Σ (ty.bvec n)) : *)
-    (*   peval_bvor t1 t2 ≡ term_binop bop.bvor t1 t2. *)
-    (* Proof. *)
-    (*   funelim (peval_bvor t1 t2); lsolve. *)
-    (*   - unfold peval_bvor_bvapp_val. destruct bv.appView. *)
-    (*     rewrite !peval_bvor_val_sound. *)
-    (*     intros ι. cbn. rewrite bv.lor_app. *)
-    (*     f_equal; now rewrite bv.lor_comm. *)
-    (*   - unfold peval_bvor_bvcons_val. destruct bv.view. *)
-    (*     rewrite peval_or_val_sound, peval_bvor_val_sound. *)
-    (*     intros ι. cbn - [bv.cons]. rewrite bv.lor_cons. *)
-    (*     f_equal. now rewrite orb_comm. *)
-    (*     now rewrite bv.lor_comm. *)
-    (*   - unfold peval_bvor_bvapp_val. destruct bv.appView. *)
-    (*     rewrite !peval_bvor_val_sound. *)
-    (*     intros ι. cbn. now rewrite bv.lor_app. *)
-    (*   - unfold peval_bvor_bvcons_val. destruct bv.view. *)
-    (*     rewrite peval_or_val_sound, peval_bvor_val_sound. *)
-    (*     intros ι. cbn - [bv.cons]. now rewrite bv.lor_cons. *)
-    (* Qed. *)
-
-    (* Lemma peval_bvapp_val_r_sound [m n] (t1 : Term Σ (ty.bvec m)) *)
-    (*   (v : Val (ty.bvec n)) : *)
-    (*   peval_bvapp_val_r t1 v ≡ term_bvapp t1 (term_val (ty.bvec n) v). *)
-    (* Proof. *)
-    (*   unfold peval_bvapp_val_r. destruct eq_dec. *)
-    (*   - intros ι. cbn. subst. rewrite eq_trans_refl_l. *)
-    (*     rewrite (inst_eq_rect_indexed_r *)
-    (*                (instTA := fun l => @inst_term (ty.bvec l))). *)
-    (*     destruct (bv.view v). now rewrite bv.app_nil_r. *)
-    (*   - reflexivity. *)
-    (* Qed. *)
-
-    (* #[local] Hint Resolve peval_bvapp_val_r_sound : core. *)
-
-    (* Lemma peval_bvapp_sound {m n} (t1 : Term Σ (ty.bvec m)) (t2 : Term Σ (ty.bvec n)) : *)
-    (*   peval_bvapp t1 t2 ≡ term_bvapp t1 t2. *)
-    (* Proof. *)
-    (*   funelim (peval_bvapp t1 t2); lsolve; *)
-    (*     try now rewrite peval_bvapp_val_r_sound. *)
-    (*   - try clear Heqcall. (* equations >= 1.3.1 *) *)
-    (*     intros ι. cbn. rewrite bv.app_app. *)
-    (*     now destruct transparent.nat_add_assoc. *)
-    (* Qed. *)
-
-    (* Lemma peval_bvdrop_default_sound {m n mn} (t : Term Σ (ty.bvec mn)) *)
-    (*   (e : m + n = mn) : *)
-    (*   peval_bvdrop_default m t e ≡ *)
-    (*   term_bvdrop m (eq_rect_r (fun l => Term Σ (ty.bvec l)) t e). *)
-    (* Proof. *)
-    (*   unfold peval_bvdrop_default. *)
-    (*   destruct eq_dec. *)
-    (*    { now subst. } *)
-    (*   destruct eq_dec. *)
-    (*   { subst; intros ι; cbn - [Val]. *)
-    (*     now destruct (bv.view (bv.drop m (inst (Inst := inst_term) t ι))). } *)
-    (*   reflexivity. *)
-    (* Qed. *)
-
-    (* #[local] Hint Resolve peval_bvdrop_default_sound : core. *)
-
-    (* Lemma peval_bvdrop_eq_sound [mn : nat] (t : Term Σ (ty.bvec mn)) : *)
-    (*   ∀ m n (e : m + n = mn), *)
-    (*     peval_bvdrop_eq m t e ≡ *)
-    (*     term_bvdrop m (eq_rect_r (fun l => Term Σ (ty.bvec l)) t e). *)
-    (* Proof. *)
-    (*   induction mn , t using Term_bvec_rect; cbn - [Val]; intros m0 n0 e; auto. *)
-    (*   - (*val*) *)
-    (*     now subst. *)
-    (*   - (*bvapp*) *)
-    (*     unfold peval_bvdrop_bvapp. destruct nat_compare. *)
-    (*     + pose proof (transparent.nat_add_cancel_l _ _ _ e). subst. *)
-    (*       destruct (uip eq_refl (transparent.nat_add_cancel_l n n n1 e)). *)
-    (*       destruct (uip eq_refl e); cbn. *)
-    (*       intros ι. cbn - [Val]. now rewrite bv.drop_app. *)
-    (*     + revert t1 IHt1 e. generalize (S m). clear m. intros m t1 IHt1 e. *)
-    (*       assert (n0 = m + n) as ->. *)
-    (*       { rewrite <- transparent.nat_add_assoc in e. *)
-    (*         now apply transparent.nat_add_cancel_l in e. } *)
-    (*       destruct (uip (transparent.nat_add_assoc n1 m n) e). *)
-    (*       rewrite eq_trans_sym_inv_r. *)
-    (*       destruct (uip eq_refl (transparent.nat_add_cancel_l (m + n) (m + n) n1 eq_refl)). *)
-    (*       cbn. rewrite IHt1. intros ι; cbn - [Val]. clear. *)
-    (*       rewrite (inst_eq_rect_indexed_r *)
-    (*                  (instTA := fun l => @inst_term (ty.bvec l))). *)
-    (*       cbn - [Val]. generalize (inst t2 ι). generalize (inst t1 ι). *)
-    (*       intros y z. clear. destruct (bv.appView n1 m y) as [x y]. *)
-    (*       rewrite bv.app_app. rewrite rew_opp_l. now rewrite !bv.drop_app. *)
-    (*     + revert e. generalize (S m). clear m. intros m e. *)
-    (*       assert (m + n0 = n) as <-. *)
-    (*       { rewrite <- transparent.nat_add_assoc in e. *)
-    (*         now apply transparent.nat_add_cancel_l in e. } *)
-    (*       destruct (uip (eq_sym (transparent.nat_add_assoc n1 m n0)) e). *)
-    (*       rewrite eq_trans_sym_inv_r. *)
-    (*       destruct (uip eq_refl (transparent.nat_add_cancel_l (m + n0) (m + n0) n1 eq_refl)). *)
-    (*       cbn. rewrite IHt2. cbn. intros ι. cbn - [Val]. *)
-    (*       rewrite !(inst_eq_rect_indexed_r *)
-    (*                   (instTA := fun l => @inst_term (ty.bvec l))). *)
-    (*       cbn - [Val]. generalize (inst t2 ι). generalize (inst t1 ι). clear. *)
-    (*       intros x y. *)
-    (*       destruct (bv.appView m n0 y) as [y z]. *)
-    (*       rewrite !bv.drop_app. *)
-    (*       rewrite <- (bv.drop_app (bv.app x y) z) at 1. f_equal. *)
-    (*       rewrite bv.app_app. *)
-    (*       unfold eq_rect_r. now rewrite eq_sym_involutive. *)
-    (*   - (*bvcons*) *)
-    (*     destruct m0; cbn. *)
-    (*     + easy. *)
-    (*     + rewrite IHt1. clear IHt1. *)
-    (*       assert (f_equal S (eq_add_S (m0 + n0) n e) = e) by apply uip. *)
-    (*       rewrite <- H at 2. *)
-    (*       destruct (eq_add_S (m0 + n0) n e). cbn. *)
-    (*       intros ι; cbn. now rewrite bv.drop_cons. *)
-    (*   - (*bvdrop*) *)
-    (*     unfold peval_bvdrop_bvdrop. rewrite IHt. clear IHt. subst. cbn. *)
-    (*     intros ι; cbn - [Val]. *)
-    (*     rewrite !(inst_eq_rect_indexed_r *)
-    (*                 (instTA := fun l => @inst_term (ty.bvec l))). *)
-    (*     rewrite bv.drop_drop. f_equal. *)
-    (*     unfold eq_rect_r. now rewrite eq_sym_involutive. *)
-    (* Qed. *)
-
-    (* Lemma peval_bvdrop_sound {m n} (t : Term Σ (ty.bvec (m + n))) : *)
-    (*   peval_bvdrop m t ≡ term_bvdrop m t. *)
-    (* Proof. unfold peval_bvdrop. apply peval_bvdrop_eq_sound. Qed. *)
-
-    (* Lemma peval_bvtake_default_sound {m n mn} (t : Term Σ (ty.bvec mn)) : *)
-    (*   forall (e : m + n = mn), *)
-    (*     peval_bvtake_default m t e ≡ *)
-    (*     term_bvtake m (eq_rect_r (fun l => Term Σ (ty.bvec l)) t e). *)
-    (* Proof. *)
-    (*   unfold peval_bvtake_default. intros e. *)
-    (*   destruct eq_dec. *)
-    (*   { now subst. } *)
-    (*   destruct eq_dec. *)
-    (*   { subst; intros ι; cbn. rewrite bv.take_full. *)
-    (*     generalize (transparent.nat_add_0_r m). revert t. *)
-    (*     generalize (m+0). now intros; subst. } *)
-    (*   reflexivity. *)
-    (* Qed. *)
-
-    (* #[local] Hint Resolve peval_bvtake_default_sound : core. *)
-
-    (* Lemma peval_bvtake_eq_sound {mn} (t : Term Σ (ty.bvec mn)) : *)
-    (*   forall m n (e : m + n = mn), *)
-    (*     peval_bvtake_eq m t e ≡ *)
-    (*     term_bvtake m (eq_rect_r (fun l => Term Σ (ty.bvec l)) t e). *)
-    (* Proof. *)
-    (*   induction mn ,t using Term_bvec_rect; cbn - [Val]; intros m0 n0 e; auto. *)
-    (*   - (*val*) *)
-    (*     now subst. *)
-    (*   - (*bvapp*) *)
-    (*     unfold peval_bvtake_bvapp. destruct nat_compare. *)
-    (*     + pose proof (transparent.nat_add_cancel_l _ _ _ e). subst. *)
-    (*       destruct (uip eq_refl e); cbn. *)
-    (*       intros ι. cbn - [Val]. now rewrite bv.take_app. *)
-    (*     + rewrite IHt1. clear IHt1 IHt2. *)
-    (*       assert (n0 = S m + n) as ->. *)
-    (*       { rewrite <- transparent.nat_add_assoc in e. *)
-    (*         now apply transparent.nat_add_cancel_l in e. } *)
-    (*       destruct (uip (transparent.nat_add_assoc n1 (S m) n) e). *)
-    (*       intros ι. cbn - [Val]. *)
-    (*       rewrite (inst_eq_rect_indexed_r *)
-    (*                  (instTA := fun l => @inst_term (ty.bvec l))). *)
-    (*       cbn - [Val]. generalize (inst t2 ι). generalize (inst t1 ι). *)
-    (*       intros v1 v2. *)
-    (*       rewrite <- (bv.take_app v1 v2) at 1. now rewrite bv.take_take. *)
-    (*     + rewrite IHt2. clear IHt1 IHt2. *)
-    (*       revert e. generalize (S m). clear m. intros m e. *)
-    (*       assert (m + n0 = n) as <-. *)
-    (*       { rewrite <- transparent.nat_add_assoc in e. *)
-    (*         now apply transparent.nat_add_cancel_l in e. } *)
-    (*       destruct (uip (eq_sym (transparent.nat_add_assoc n1 m n0)) e). *)
-    (*       rewrite eq_trans_sym_inv_r. *)
-    (*       destruct (uip eq_refl (transparent.nat_add_cancel_l (m + n0) (m + n0) n1 eq_refl)). *)
-    (*       intros ι. cbn - [Val]. *)
-    (*       rewrite !(inst_eq_rect_indexed_r *)
-    (*                   (instTA := fun l => @inst_term (ty.bvec l))). *)
-    (*       cbn - [Val]. generalize (inst t2 ι). generalize (inst t1 ι). clear. *)
-    (*       intros x y. *)
-    (*       destruct (bv.appView m n0 y) as [y z]. *)
-    (*       rewrite bv.take_app. *)
-    (*       rewrite <- (bv.take_app (bv.app x y) z). f_equal. *)
-    (*       rewrite bv.app_app. *)
-    (*       unfold eq_rect_r. now rewrite eq_sym_involutive. *)
-    (*   - (*bvcons*) *)
-    (*     destruct m0; cbn. *)
-    (*     + easy. *)
-    (*     + rewrite IHt1. clear IHt1. *)
-    (*       assert (f_equal S (eq_add_S (m0 + n0) n e) = e) by apply uip. *)
-    (*       rewrite <- H at 2. *)
-    (*       destruct (eq_add_S (m0 + n0) n e). cbn. *)
-    (*       intros ι; cbn. now rewrite bv.take_cons. *)
-    (*   - (*bvtake*) *)
-    (*     unfold peval_bvtake_bvtake. rewrite IHt. clear IHt. subst. cbn. *)
-    (*     intros ι; cbn - [Val]. rewrite bv.take_take. f_equal. *)
-    (*     now rewrite !(inst_eq_rect_indexed_r *)
-    (*                 (instTA := fun l => @inst_term (ty.bvec l))). *)
-    (* Qed. *)
-
-    (* Lemma peval_bvtake_sound {m n} (t : Term Σ (ty.bvec (m + n))) : *)
-    (*   peval_bvtake m t ≡ term_bvtake m t. *)
-    (* Proof. unfold peval_bvtake. apply peval_bvtake_eq_sound. Qed. *)
-
-    (* Lemma peval_update_vector_subrange_sound {n s l} (p : IsTrue (s + l <=? n)) *)
-    (*   (t1 : Term Σ (ty.bvec n)) (t2 : Term Σ (ty.bvec l)) : *)
-    (*   peval_update_vector_subrange s l t1 t2 ≡ *)
-    (*   term_binop (bop.update_vector_subrange s l) t1 t2. *)
-    (* Proof. *)
-    (*   intros ι. cbn - [Val]. *)
-    (*   unfold peval_update_vector_subrange, bv.update_vector_subrange. *)
-    (*   destruct bv.leview; cbn - [Val]. *)
-    (*   repeat *)
-    (*     (rewrite ?peval_bvapp_sound, ?peval_bvtake_sound, *)
-    (*        ?peval_bvdrop_sound; cbn - [Val]). *)
-    (*   destruct bv.appView. *)
-    (*   destruct bv.appView. *)
-    (*   now rewrite ?bv.take_app, ?bv.drop_app. *)
-    (* Qed. *)
 
     Lemma peval_binop'_sound {σ1 σ2 σ} (op : BinOp σ1 σ2 σ) (t1 : Term Σ σ1) (t2 : Term Σ σ2) :
       peval_binop' op t1 t2 ≡ term_binop op t1 t2.
@@ -2797,31 +2251,6 @@ End CanonTerm.
       | None   => peval_unop' uop.bvnot t
       end.
 
-    (* SELF-TESTS (see the block above peval_bvadd for why these exist). *)
-    Lemma selftest_bvnot_expand_fires {n} (b : Term Σ ty.bool) :
-      peval_bvnot (term_unop (uop.expand (n := n)) b)
-      = term_unop uop.expand (peval_not b).
-    Proof. reflexivity. Qed.
-
-    (* The composition that matters, and the one I initially predicted WRONG:
-       for a relop predicate, peval_not does not leave a `not` node — it negates
-       the relop (term_relop_neg).  So clang's `snez ; addi -1` mask ends up as
-       `expand (C <=u 0)`, one node over one POSITIVE relop, which is what
-       Example/ZZExpandDump.v dumps.  If this test ever fails, that dump has
-       changed shape and any recognizer written against it (e.g. coalesce) needs
-       re-checking. *)
-    Lemma selftest_bvnot_expand_negates_relop {n} (t : Term Σ (ty.bvec n)) :
-      peval_bvnot
-        (term_unop (uop.expand (n := n))
-           (term_binop (bop.relop bop.bvult) (term_val (ty.bvec n) bv.zero) t))
-      = term_unop (uop.expand (n := n))
-          (term_relop_neg bop.bvult (term_val (ty.bvec n) bv.zero) t).
-    Proof. reflexivity. Qed.
-
-    Lemma selftest_bvnot_inert {n} (v : Val (ty.bvec n)) :
-      peval_bvnot (term_val (ty.bvec n) v) = term_val (ty.bvec n) (bv.not v).
-    Proof. reflexivity. Qed.
-
     (* A same-width sign extension is the identity (bv.sext_same).  A RISC-V
        `lw` on RV32 produces one on every load (Machine.v's extend_value widens
        4 bytes to xlenbytes = 4), so without this rule a return address saved
@@ -2833,10 +2262,6 @@ End CanonTerm.
       | Some f => f (fun k => Term Σ (ty.bvec k)) t
       | None   => peval_unop' (uop.sext (m := m) (n := n) (p := p)) t
       end.
-
-    Lemma selftest_sext_same (t : Term Σ (ty.bvec 32)) p :
-      peval_sext (m := 32) (n := 32) (p := p) t = t.
-    Proof. reflexivity. Qed.
 
     (* Truncating a zero extension back to its source width is the identity
        (bv.take_zext).  A RISC-V `lbu` widens the byte with zext 8 -> 32 and
@@ -2860,10 +2285,6 @@ End CanonTerm.
           end
       | None => peval_unop' (uop.bvtake m) t
       end.
-
-    Lemma selftest_bvtake_zext (x : Term Σ (ty.bvec 8)) :
-      peval_bvtake_zext 8 (n := 24) (term_unop (uop.zext (m := 8) (n := 32)) x) = x.
-    Proof. reflexivity. Qed.
 
     (* List reversal pushed to the leaves, in peval_append's snoc form:
          rev (x :: t) ~> rev t ++ [x],  rev (a ++ b) ~> rev b ++ rev a,
@@ -3308,6 +2729,287 @@ End CanonTerm.
       induction ts; [reflexivity|]; cbn.
       apply proper_env_snoc; auto using peval_sound.
     Qed.
+    (* ==== SELF-TESTS ==================================================
+       Tests, nothing uses them: `reflexivity` conversion checks pinning the
+       firing and non-firing shapes of the peval rules defined above, so that
+       an edit that silently disables a rule breaks the build.  Collected
+       here from beside their rules (PLAN-cleanup Phase 5, decision 6). *)
+    Section SelfTests.
+
+    (* ---- SELF-TESTS for the mask rules ------------------------------------
+       A peval rule whose pattern never matches is INVISIBLE: the file still
+       compiles and the rule silently does nothing.  These are conversion
+       checks (`reflexivity`, no proof search) pinning each rule's firing AND
+       non-firing shapes, so that a later edit to a pattern — or to what
+       peval_bvadd normalizes its arguments to — breaks the build instead of
+       quietly disabling the rule.  Written after the corresponding rule 1-4
+       were each found, by dumping a real VC, to fire on executor output;
+       these keep that true.  See Example/ZZExpandDump.v and
+       Example/ZZMaskAlgebra.v for the dumps themselves. *)
+
+    (* FIRES: `<compare> ; addi -1` over a widened 1-bit comparison result. *)
+    Lemma selftest_bvadd_mask_fires (b : Term Σ ty.bool) :
+      peval_bvadd_mask
+        (term_unop (uop.zext (m := 1) (n := 32))
+           (term_binop bop.bvcons b (term_val (ty.bvec 0) bv.nil)))
+        (bv.ones 32)
+      = term_unop uop.expand (term_unop uop.not b).
+    Proof. reflexivity. Qed.
+
+    (* INERT unless the constant is all-ones (guard 1).  `t` is never inspected
+       here, which is exactly the point: the constant is checked first. *)
+    Lemma selftest_bvadd_mask_needs_ones (t : Term Σ (ty.bvec 32)) :
+      peval_bvadd_mask t bv.zero
+      = term_binop bop.bvadd (term_val (ty.bvec 32) bv.zero) t.
+    Proof. reflexivity. Qed.
+
+    (* INERT unless the operand is the indicator shape (guard 2). *)
+    Lemma selftest_bvadd_mask_needs_indicator (t : Term Σ (ty.bvec 32)) :
+      peval_bvadd_mask (term_unop uop.bvnot t) (bv.ones 32)
+      = term_binop bop.bvadd (term_val (ty.bvec 32) (bv.ones 32))
+          (term_unop uop.bvnot t).
+    Proof. reflexivity. Qed.
+
+    (* SELF-TESTS (see the mask-rule block at the start of this section for
+       why these exist).  These three rules have no customer in any current example — nothing in the
+       corpus composes two masks — so without them the patterns are entirely
+       unexercised by the build. *)
+    Lemma selftest_bvand_mask_fires {n} (b1 b2 : Term Σ ty.bool) :
+      peval_bvand_mask (term_unop (uop.expand (n := n)) b1) (term_unop uop.expand b2)
+      = term_unop uop.expand (peval_and b1 b2).
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_bvor_mask_fires {n} (b1 b2 : Term Σ ty.bool) :
+      peval_bvor_mask (term_unop (uop.expand (n := n)) b1) (term_unop uop.expand b2)
+      = term_unop uop.expand (peval_or b1 b2).
+    Proof. reflexivity. Qed.
+
+    (* bop.relop bop.neq at sigma = ty.bool is xor; a positive relop, not an
+       and/or/not encoding. *)
+    Lemma selftest_bvxor_mask_fires {n} (b1 b2 : Term Σ ty.bool) :
+      peval_bvxor_mask (term_unop (uop.expand (n := n)) b1) (term_unop uop.expand b2)
+      = term_unop uop.expand (term_binop (bop.relop bop.neq) b1 b2).
+    Proof. reflexivity. Qed.
+
+    (* INERT on non-masks: constant folding still reaches peval_binop'. *)
+    Lemma selftest_bvand_mask_inert {n} (v1 v2 : Val (ty.bvec n)) :
+      peval_bvand_mask (term_val (ty.bvec n) v1) (term_val (ty.bvec n) v2)
+      = term_val (ty.bvec n) (bv.land v1 v2).
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_bvor_mask_inert {n} (v1 v2 : Val (ty.bvec n)) :
+      peval_bvor_mask (term_val (ty.bvec n) v1) (term_val (ty.bvec n) v2)
+      = term_val (ty.bvec n) (bv.lor v1 v2).
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_bvxor_mask_inert {n} (v1 v2 : Val (ty.bvec n)) :
+      peval_bvxor_mask (term_val (ty.bvec n) v1) (term_val (ty.bvec n) v2)
+      = term_val (ty.bvec n) (bv.lxor v1 v2).
+    Proof. reflexivity. Qed.
+
+    (* Only ONE side being a mask must not fire.  A concrete NONZERO literal:
+       against 0 the result is 0 (peval_bvand_id). *)
+    Lemma selftest_bvand_mask_needs_both (b : Term Σ ty.bool) :
+      peval_bvand_mask (term_unop (uop.expand (n := 32)) b) (term_val (ty.bvec 32) (bv.ones 32))
+      = term_binop bop.bvand (term_unop uop.expand b) (term_val (ty.bvec 32) (bv.ones 32)).
+    Proof. reflexivity. Qed.
+
+    (* ---- SELF-TESTS for the coalesce recognizer ---------------------------
+       Both operands are CONCRETE here, unavoidably: the recognizer decides
+       "same C on both sides" with Term_eqb and asks bvmask_try_expand about the
+       other bvand operand, and neither can reduce on an opaque term variable.
+       So these are conversion tests of the PATTERN only — that the rule fires
+       on a real term_var-headed VC is what Example/ZZCsRun1.v measures.
+       (`selftest_bvor_mask_fires` above doubles as the pin that the rule-3 mask
+       homomorphism still wins when BOTH operands are masks: the coalesce
+       attempt is grafted after it, not in front of it.) *)
+    #[local] Notation zzC := (term_val (ty.bvec 32) (bv.ones 32)).
+    #[local] Notation zzS := (term_val (ty.bvec 32) bv.one).
+    #[local] Notation zzMask :=
+      (term_unop uop.expand
+         (term_binop (bop.relop bop.bvule) zzC (term_val (ty.bvec 32) bv.zero))).
+
+    (* FIRES on the shape the executor actually dumps for clang's
+       `snez; addi -1; and; or` (PLAN-coalesce.md §3): the mask is ONE node over
+       ONE POSITIVE relop, `C ≤ᵘ 0`, because peval_bvnot negates the relop
+       rather than leaving a bvnot — see selftest_bvnot_expand_negates_relop. *)
+    Lemma selftest_coalesce_fires :
+      peval_bvor_mask (term_binop bop.bvand zzMask zzS) zzC
+      = term_binop bop.coalesce zzC zzS.
+    Proof. reflexivity. Qed.
+
+    (* All three commuted spellings, since bvand/bvor are commutative and
+       nothing upstream normalizes their operand order. *)
+    Lemma selftest_coalesce_fires_andr :
+      peval_bvor_mask (term_binop bop.bvand zzS zzMask) zzC
+      = term_binop bop.coalesce zzC zzS.
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_coalesce_fires_orl :
+      peval_bvor_mask zzC (term_binop bop.bvand zzMask zzS)
+      = term_binop bop.coalesce zzC zzS.
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_coalesce_fires_orl_andr :
+      peval_bvor_mask zzC (term_binop bop.bvand zzS zzMask)
+      = term_binop bop.coalesce zzC zzS.
+    Proof. reflexivity. Qed.
+
+    (* INERT when the mask tests a DIFFERENT term than the one being OR'd in.
+       This is the guard that makes the rule sound rather than merely plausible:
+       `c | (m & s)` is NOT a select in general — with c = 1, m = ~0, s = 0 the
+       OR gives 1 while coalesce would give 0.  It is only equal because the
+       mask is derived from c itself. *)
+    Lemma selftest_coalesce_needs_same_operand :
+      peval_bvor_mask (term_binop bop.bvand zzMask zzS) (term_val (ty.bvec 32) bv.zero)
+      = term_binop bop.bvor (term_binop bop.bvand zzMask zzS)
+          (term_val (ty.bvec 32) bv.zero).
+    Proof. reflexivity. Qed.
+
+    (* INERT when the predicate is not the zero test — here `C ≤ᵘ C`. *)
+    Lemma selftest_coalesce_needs_zero_test :
+      peval_bvor_mask
+        (term_binop bop.bvand
+           (term_unop uop.expand (term_binop (bop.relop bop.bvule) zzC zzC)) zzS)
+        zzC
+      = term_binop bop.bvor
+          (term_binop bop.bvand
+             (term_unop uop.expand (term_binop (bop.relop bop.bvule) zzC zzC)) zzS)
+          zzC.
+    Proof. reflexivity. Qed.
+
+    (* ---- SELF-TESTS for the mulx recognizer -------------------------------
+       FIRES on the raw shape a real `andi;xori;addi;and;srli;addi;srli;xor`
+       key-schedule step reduces to, given concrete operands (Term_eqb can't
+       reduce on an opaque term_var -- same caveat as the coalesce
+       self-tests above; that this reaches a real term_var-headed VC is
+       what a genuine key_schedule_loop2 dump would measure, not pinned
+       here). *)
+    Lemma selftest_mulx_fires :
+      peval_bvxor_mulx
+        (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
+        (term_binop bop.bvand
+           (term_unop uop.negate (term_binop bop.bvand zzC (term_val (ty.bvec 32) bv.one)))
+           zzS)
+      = term_binop bop.mulx zzC zzS.
+    Proof. reflexivity. Qed.
+
+    (* Commuted outer xor order and commuted inner bvand order both fire too --
+       neither the outer bvxor nor the mask's bvand is normalized upstream. *)
+    Lemma selftest_mulx_fires_xor_comm :
+      peval_bvxor_mulx
+        (term_binop bop.bvand
+           (term_unop uop.negate (term_binop bop.bvand zzC (term_val (ty.bvec 32) bv.one)))
+           zzS)
+        (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
+      = term_binop bop.mulx zzC zzS.
+    Proof. reflexivity. Qed.
+
+    (* INERT when the two `bvand h one` occurrences reference DIFFERENT h's --
+       the same-operand discipline that makes the rule sound rather than
+       merely plausible. *)
+    Lemma selftest_mulx_needs_same_operand :
+      peval_bvxor_mulx
+        (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
+        (term_binop bop.bvand
+           (term_unop uop.negate (term_binop bop.bvand zzS (term_val (ty.bvec 32) bv.one)))
+           zzS)
+      = term_binop bop.bvxor
+          (term_binop bop.shiftr zzC (term_val (ty.bvec 32) bv.one))
+          (term_binop bop.bvand
+             (term_unop uop.negate (term_binop bop.bvand zzS (term_val (ty.bvec 32) bv.one)))
+             zzS).
+    Proof. reflexivity. Qed.
+
+    (* ---- REAL-SHAPE self-tests --------------------------------------------
+       Everything above tests the SIMPLE `negate (bvand h one)` mask.  A dump
+       of the actual executor against the real key_schedule_loop2 instruction
+       sequence (Example/ZZMulxDump.v) showed the compiler does NOT emit that:
+       it emits a SIX-node sign-extraction idiom referencing `h` THREE times,
+
+         mask := ones + ((ones + (h & 1)) & ((h & 1) ^ ones)) >> 31
+         step := (mask & r) ^ (h >> 1)
+
+       which is the whole reason bvmulx_mask_arg has a second clause.  Without
+       these two lemmas that clause is entirely unexercised by the build --
+       the same gap the coalesce/mask self-tests above exist to close for
+       their own rules, and the more important one here, since this is the
+       shape the corpus actually contains.
+
+       Note the operand order: the real dump puts the masked-r term FIRST and
+       `h >> 1` second, i.e. this exercises bvmulx_try's t2-shift branch,
+       whereas selftest_mulx_fires above exercises t1-shift.
+
+       `zzH` is deliberately NOT zzC (= ones 32): the recognizer's guard
+       checks o1/o2/o3 against `bv.ones n`, so reusing an all-ones value for
+       `h` would let a positional mix-up pass unnoticed. `bv.zero` cannot
+       satisfy that guard, so the test discriminates. *)
+    #[local] Notation zzH     := (term_val (ty.bvec 32) bv.zero).
+    #[local] Notation zzOnes  := (term_val (ty.bvec 32) (bv.ones 32)).
+    #[local] Notation zzOne   := (term_val (ty.bvec 32) bv.one).
+    #[local] Notation zzSh31  := (term_val (ty.bvec 32) (bv.of_N (N.of_nat 31))).
+
+    #[local] Notation zzRealMask h :=
+      (term_binop bop.bvadd zzOnes
+         (term_binop bop.shiftr
+            (term_binop bop.bvand
+               (term_binop bop.bvadd zzOnes (term_binop bop.bvand h zzOne))
+               (term_binop bop.bvxor (term_binop bop.bvand h zzOne) zzOnes))
+            zzSh31)).
+
+    Lemma selftest_mulx_fires_real_shape :
+      peval_bvxor_mulx
+        (term_binop bop.bvand (zzRealMask zzH) zzS)
+        (term_binop bop.shiftr zzH zzOne)
+      = term_binop bop.mulx zzH zzS.
+    Proof. reflexivity. Qed.
+
+    (* Same same-operand discipline as the simple shape: the mask's two
+       `bvand h one` occurrences must reference the SAME h as the shift. *)
+    Lemma selftest_mulx_real_shape_needs_same_operand :
+      peval_bvxor_mulx
+        (term_binop bop.bvand (zzRealMask zzS) zzS)
+        (term_binop bop.shiftr zzH zzOne)
+      = term_binop bop.bvxor
+          (term_binop bop.bvand (zzRealMask zzS) zzS)
+          (term_binop bop.shiftr zzH zzOne).
+    Proof. reflexivity. Qed.
+
+    (* SELF-TESTS (see the mask-rule block at the start of this section for why these exist). *)
+    Lemma selftest_bvnot_expand_fires {n} (b : Term Σ ty.bool) :
+      peval_bvnot (term_unop (uop.expand (n := n)) b)
+      = term_unop uop.expand (peval_not b).
+    Proof. reflexivity. Qed.
+
+    (* The composition that matters, and the one I initially predicted WRONG:
+       for a relop predicate, peval_not does not leave a `not` node — it negates
+       the relop (term_relop_neg).  So clang's `snez ; addi -1` mask ends up as
+       `expand (C <=u 0)`, one node over one POSITIVE relop, which is what
+       Example/ZZExpandDump.v dumps.  If this test ever fails, that dump has
+       changed shape and any recognizer written against it (e.g. coalesce) needs
+       re-checking. *)
+    Lemma selftest_bvnot_expand_negates_relop {n} (t : Term Σ (ty.bvec n)) :
+      peval_bvnot
+        (term_unop (uop.expand (n := n))
+           (term_binop (bop.relop bop.bvult) (term_val (ty.bvec n) bv.zero) t))
+      = term_unop (uop.expand (n := n))
+          (term_relop_neg bop.bvult (term_val (ty.bvec n) bv.zero) t).
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_bvnot_inert {n} (v : Val (ty.bvec n)) :
+      peval_bvnot (term_val (ty.bvec n) v) = term_val (ty.bvec n) (bv.not v).
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_sext_same (t : Term Σ (ty.bvec 32)) p :
+      peval_sext (m := 32) (n := 32) (p := p) t = t.
+    Proof. reflexivity. Qed.
+
+    Lemma selftest_bvtake_zext (x : Term Σ (ty.bvec 8)) :
+      peval_bvtake_zext 8 (n := 24) (term_unop (uop.zext (m := 8) (n := 32)) x) = x.
+    Proof. reflexivity. Qed.
+
+    End SelfTests.
+
   End WithLCtx.
 End PartialEvaluationOn.
 

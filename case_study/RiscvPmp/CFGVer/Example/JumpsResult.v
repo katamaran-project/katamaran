@@ -46,6 +46,8 @@
 From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Prelude
      RiscvPmp.CFGVer.EndToEnd
+     RiscvPmp.CFGVer.GenSegment
+     RiscvPmp.CFGVer.GenProg
      RiscvPmp.CFGVer.Example.Jumps.
 
 (* The program, named once so the statements below read as text. *)
@@ -58,7 +60,8 @@ Definition jmp_fwd_instrs : list AST := [JAL X0 jmp_offset; NOP].
 
    Since 2026-09-25 the program is [BEQ; NOP] with ONE exit, at +8, which is
    also its fall-through (see Jumps.v / plans/PLAN-exit-targets.md §4a).  So it
-   goes through the `_simple` bridge like jmp_fwd, and the two-element
+   went through the `_simple` bridge like jmp_fwd (gen_prog_noninterferent
+   since PLAN-cleanup Phase 4), and the two-element
    HexitOffs proof (the fall-through +4 plus the branch target +8) it used to
    need is gone.  It was the last tracked user of a non-empty extra_exit_offs
    and of the general gen_contract_noninterferent_param bridge. *)
@@ -68,10 +71,18 @@ Lemma jumpIfZero_noninterferent_param (init_addr : N) :
     [(X1, Public)] (compile (init_addr + 4 * N.of_nat (length jumpIfZero_instrs)) []).
 Proof.
   intros Hbound.
-  apply (ni_of_cells (regs' := [(X1, Public)]) (cs := []));
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) jump_if_zero_regs_q) (cs := []));
     [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
+  (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
+  apply (gen_prog_noninterferent "p" _ jump_if_zero_regs_q (asn.formula formula_true) 8 []
+           jumpIfZero_instrs 5 (asn.formula formula_true) ι init_addr).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - exact I.
+  - split; constructor.
   - exact (fits_nil Hbound).
   - solve_valid valid_jump_if_zero_cfg_contract_param.
 Qed.
@@ -95,10 +106,18 @@ Lemma jmp_fwd_noninterferent_param (init_addr : N) :
     [] (compile (init_addr + 4 * N.of_nat (length jmp_fwd_instrs)) []).
 Proof.
   intros Hbound.
-  apply (ni_of_cells (regs' := []) (cs := []));
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) jmp_fwd_regs_q) (cs := []));
     [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
+  (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
+  apply (gen_prog_noninterferent "p" _ jmp_fwd_regs_q (asn.formula formula_true) 8 []
+           jmp_fwd_instrs 5 (asn.formula formula_true) ι init_addr).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - exact I.
+  - split; constructor.
   - exact (fits_nil Hbound).
   - solve_valid valid_jmp_fwd_cfg_contract_param.
 Qed.

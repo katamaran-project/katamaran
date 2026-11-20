@@ -26,7 +26,6 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.SpecLists
      RiscvPmp.CFGVer.Tables
      RiscvPmp.CFGVer.Contracts
-     RiscvPmp.CFGVer.GenContract
      RiscvPmp.CFGVer.GenSegment
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.GenCompose
@@ -35,40 +34,8 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSub.
-From iris.base_logic Require Import lib.gen_heap lib.iprop invariants.
-From iris.bi Require interface big_op.
-From iris.algebra Require dfrac big_op.
-From iris.program_logic Require weakestpre adequacy.
-From iris.proofmode Require string_ident tactics.
-From stdpp Require namespaces.
-From Equations Require Import Equations.
-
-Import RiscvPmpProgram.
-
-Import ctx.resolution.
-Import ctx.notations.
-Import bv.notations.
-Import env.notations.
-Import ListNotations.
-
-Import RiscvPmpCFGVerifExecutor.
-Import Assembly.
-Import RiscvPmp.Sig.
-Import iris.proofmode.tactics.
-Import IrisInstanceBinary.
-Import RiscvPmpIrisInstance2.
-Import RiscvPmpSemantics.
-Import RiscvPmpIrisAdeqParams2.
-Import SmallStepNotations.
-Import IrisModelBinary.RiscvPmpIrisBase2.
-
-(* A block-free annotation as a typed list; erases back by conversion. *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
-
-Lemma map_snd_combine_seq {A} (l : list A) k :
-  List.map snd (List.combine (List.seq k (length l)) l) = l.
-Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* Steps 1-2 are GENERIC in the tags (ta, tb) of a's and b's limb arrays,
    given the two VCs at those tags: a caller (PLAN-rsa 3c, br_i31_montymul)

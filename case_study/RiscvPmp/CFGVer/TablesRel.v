@@ -191,20 +191,6 @@ Import RiscvPmp.Sig.
     rewrite (peval_eqb_inst apc exits ι Hex). exact Hv.
   Qed.
 
-  Lemma forgetting_itable_rel {w1 w2} (θ : Acc w1 w2)
-      (instrs : gmap (bv xlenbits) AnnotInstr) (tbl : SInstrTable w1) :
-    (forgetting θ (itable_rel instrs tbl) ⊣⊢ itable_rel instrs (persist_itable θ tbl))%I.
-  Proof.
-    constructor.
-    intros ι.
-    unfold forgetting, itable_rel, persist_itable.
-    rewrite List.Forall_map.
-    cbn.
-    split; apply List.Forall_impl; intros [t i] (v & Hv & Hm);
-      exists v; (split; [|exact Hm]); cbn in *;
-      rewrite inst_persist in Hv + rewrite inst_persist; exact Hv.
-  Qed.
-
   Lemma forgetting_itable_relW {w1 w2} (θ : Acc w1 w2)
       (instrs : gmap (bv xlenbits) AnnotInstr) (words : bv xlenbits -> bv word)
       (tbl : SInstrTableW w1) :
@@ -253,30 +239,10 @@ Import RiscvPmp.Sig.
     cbn. now rewrite inst_persist.
   Qed.
 
-  Lemma persist_itable_refl {w} (tbl : SInstrTable w) :
-    persist_itable acc_refl tbl = tbl.
-  Proof.
-    unfold persist_itable.
-    induction tbl as [|[t i] tbl' IH]; cbn; [reflexivity|].
-    cbn in IH.
-    f_equal.
-    exact IH.
-  Qed.
-
   Lemma persist_etable_refl {w} (exits : SExitTable w) :
     persist_etable acc_refl exits = exits.
   Proof.
     unfold persist_etable. reflexivity.
-  Qed.
-
-  Lemma persist_itable_trans {w1 w2 w3} (θ12 : Acc w1 w2) (θ23 : Acc w2 w3) (tbl : SInstrTable w1) :
-    persist_itable θ23 (persist_itable θ12 tbl) = persist_itable (acc_trans θ12 θ23) tbl.
-  Proof.
-    unfold persist_itable.
-    rewrite List.map_map.
-    apply List.map_ext.
-    intros [t i].
-    now rewrite persist_trans.
   Qed.
 
   Lemma persist_etable_trans {w1 w2 w3} (θ12 : Acc w1 w2) (θ23 : Acc w2 w3) (exits : SExitTable w1) :

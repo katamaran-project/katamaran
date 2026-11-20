@@ -1,5 +1,7 @@
 # PLAN — `dropk`: drop dead logical variables with a projecting SymProp node
 
+(Removed 2026-11-19, PLAN-cleanup Phase 3: the drop (`drop_dead`, `drop_fuel`, `cdrop_dead`, the Factors framework, `rdrop_dead*`, `OmegaIndep`, `rbind_at` …) is gone from `Verifier.v`/`VerifierRel.v`; the code is archived verbatim in `.claude/archive/cleanup-dropk-2026-11-19.md`; also in git history. Phase 5 removed the framework half: `SymProp.dropk`, `wdrop`/`acc_forget`/`acc_drop`, and the PExt/CExt/SExt lemmas, archived in `.claude/archive/cleanup-dropk-plumbing-2026-11-19.md`. This plan is SUPERSEDED.)
+
 Successor to `PLAN-lvar-drop-build.md`, which is now the *investigation record*
 and stays that. This is the executable build plan.
 

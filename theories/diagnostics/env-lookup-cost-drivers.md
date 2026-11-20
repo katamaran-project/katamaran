@@ -283,6 +283,8 @@ below is worthless without it. It defines every arm over a toy
 `env.Env`, `ctx.nth_is`, `ctx.in_at`, `ctx.in_valid`**, so the candidate
 definitions transplant verbatim.
 
+(Archived 2026-11-18, PLAN-cleanup Phase 1, and deleted from the tree: see `.claude/archive/orphaned-probes-2026-11-18.md`; also in git history.)
+
 ```bash
 for n in 100 200 400 1600; do r=$((9600/n)); for arm in BASE NULL SLOW IDX IDX2 WALK BARE; do
   f=ZZU_${n}_${arm}
@@ -474,6 +476,8 @@ OCAMLRUNPARAM='v=0x400' coqc -q -w none -Q case_study/RiscvPmp Katamaran.RiscvPm
 
 `ZZDS*.v` are gitignored throwaways derived from `Example/ZZMuladdFullN2.v`;
 see `muladd-full-cost-drivers.md` §5 for how that root artifact is produced.
+
+(Archived 2026-11-18, PLAN-cleanup Phase 1, and deleted from the tree: see `.claude/archive/orphaned-probes-2026-11-18.md`; also in git history.)
 
 ---
 

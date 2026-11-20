@@ -375,7 +375,7 @@ the notes below are its source material:**
   `gen_full_public_addrs` can drop `mem_full_spec`'s init field and call the
   old `gen_public_addrs` (`:179`). WIDER reach than the register side: the
   proof chain is stated in `mem_spec` (`EndToEnd.v`, `Adequacy.v`,
-  `GenProg.v`, `GenContract.v`, `Example/BearSSLCheckScalarLoop1.v`, and the
+  `GenProg.v`, `GenContract.v` (BearSSLCheckScalarLoop1 deleted 2026-11-19), and the
   proof bodies of `MuladdParamResult`/`CheckScalarParamResult` pass
   `map mem_full_to_spec`).
 - **Shared implications** (decide whether to bundle): both change the trusted

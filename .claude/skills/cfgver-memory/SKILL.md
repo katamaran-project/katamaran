@@ -18,7 +18,7 @@ Data-memory extension of the end-to-end wiring. This is the register-machinery
 (→ **cfgver-gen-contract** / **cfgver-endtoend**) mirrored for programs that also access
 data memory. Read **cfgver-endtoend** first for the register-only base lemma.
 
-`instrsAndDataMemory` / `intro_ptsto_instrs` produce the instruction-memory
+`instrsAndDataMemory_at` / `intro_ptsto_instrs` produce the instruction-memory
 ownership (`ptsto_instrs`) plus the data-word ownership for you (their proof
 mechanics: → **cfgver-endtoend-internals**).
 
@@ -65,11 +65,11 @@ Definition interp_mem_with_public_memory `{sailGS2 Σ} (μ1 μ2 : Memory)
            (NonSyncVal (get_word μ1 a) (get_word μ2 a)).
 ```
 
-Note this body **ignores the list index** (and, in the public branch, `μ2`). Both
-facts are load-bearing for the classed-existential path: index-independence is what
-lets `big_opL_permutation` re-associate the resource list by publicness class, and
-publicness-only dependence is why a per-group conversion needs no hypothesis about
-the value slot. See `gen_implpre_mem_class` in **cfgver-endtoend-internals**.
+Note this body **ignores the list index** (and, in the public branch, `μ2`), so
+Iris's `big_opL_permutation` can re-order the resource list freely and a
+conversion depends only on the publicness bit, not the value slot. (The
+classed-existential `ImplPre` that relied on this was removed with the older
+generator family in PLAN-cleanup Phase 4.)
 
 ## `something_memory` equivalence
 
@@ -84,15 +84,14 @@ Usage: `rewrite (something_memory data_specs HpubMem)` rewrites `interp_mem_with
 to `interp_mem_with_public_memory` in the current Iris proof state (including hypothesis
 types, since Iris environments are Coq terms).
 
-## `instrsAndDataMemory_at` (data ANYWHERE) and `instrsAndDataMemory`
+## `instrsAndDataMemory_at` (data ANYWHERE)
 
 `instrsAndDataMemory_at` is the general form: its data premise is
 `data_layout_ok start (length instrs) data_specs` — every cell in range, clear
 of the code `[start, start+4|instrs|)`, cells pairwise disjoint
 (`ForallOrdPairs data_cell_sep`). Proof: code bytes ++ data bytes are NoDup and
 live, so a sub-multiset of `liveAddrs`; `big_sepL_submseteq` peels them off.
-`contig_data_layout` derives `data_layout_ok` from the old contiguous premise,
-and `instrsAndDataMemory` (below) is now that corollary. To prove
+`contig_data_layout` derives `data_layout_ok` from a contiguous premise. To prove
 `data_layout_ok` for a layout of contiguous RUNS (e.g. code-adjacent data plus
 an array behind a pointer), rewrite the cells to `GenProg.data_runs` with
 `concretize_run_map` and apply `GenProg.data_layout_runs` — interval
@@ -100,21 +99,6 @@ conditions, closed by `lia` (worked example: `CheckScalarPtrResult.v`).
 
 The trusted statement never required contiguity (`noninterferent_strong` takes a
 `mem_layout` of blocks at arbitrary addresses).
-
-The contiguous form: data words occupy the `4*|data_specs|` bytes immediately
-following the instruction region.
-
-```coq
-Lemma instrsAndDataMemory `{sailGS2 Σ} {μ1 μ2} ws_instrs data_specs instrs :
-  (4 * N.of_nat (length instrs) + 4 * N.of_nat (length data_specs) < lenAddr)%N →
-  mem_has_instrs μ1 (bv.of_N init_addr) ws_instrs instrs →
-  mem_has_instrs μ2 (bv.of_N init_addr) ws_instrs instrs →
-  (∀ i spec, data_specs !! i = Some spec →
-    spec.1 = (init_addr + 4 * N.of_nat (length instrs) + 4 * N.of_nat i)%N) →
-  mem_res2_without_leak μ1 μ2 ⊢ |={⊤}=>
-    ptsto_instrs (SyncVal (bv.of_N init_addr)) instrs ∗
-    interp_mem_with_memory μ1 μ2 data_specs.
-```
 
 ## `cfg_instrs_verified_with_mem` / `cfg_instrs_safe_with_mem`
 
@@ -126,18 +110,19 @@ must be threaded through as a conjunct rather than framed from outside.
 Their call patterns, implicit-argument asymmetry, and proof-body idioms are in the
 **cfgver-endtoend-internals** skill (needed only when modifying the wiring lemmas).
 
-## `cfg_instrs_endToEnd_with_memory`
+## `cfg_instrs_endToEnd_gen`
 
-Extension of `cfg_instrs_endToEnd` (→ **cfgver-endtoend** skill) for programs with data
-memory. Requires:
+The one core end-to-end theorem for programs with data memory (its register-only
+corollary `cfg_instrs_endToEnd` is in **cfgver-endtoend**). Beyond the register
+premises it takes:
 - `data_specs : list mem_cell`
 - `HpubMem : declare_public_memory μ1 μ2 (gen_public_addrs data_specs)`
-- `HDataAddrs` mapping spec indices to concrete addresses (contiguous after instruction region)
-- `ImplPre` now also takes `interp_mem_with_public_memory μ1 μ2 data_specs`
+- `HLayout : data_layout_ok init_addr (length instrs) data_specs` (above;
+  `Adequacy.contig_data_layout` for data contiguous after the code)
+- `ImplPre` also receives `interp_mem_with_public_memory μ1 μ2 data_specs`
 
-The length bound is `4 * |instrs| + 4 * |data_specs| < lenAddr` (combined).
-
-It is a corollary of **`cfg_instrs_endToEnd_gen`**, the one core end-to-end
-theorem: same shape, but `HLayout : data_layout_ok init_addr (length instrs)
-data_specs` instead of `HDataAddrs`, and the length bound covers the code only.
-Use `_gen` directly for data that is not contiguous after the code.
+The length bound covers the code only. For a `gen_prog_contract`, the bridge
+`GenProg.gen_prog_noninterferent` calls it for you with `data_specs :=
+concretize_data ι (init_addr + doff) data` (→ **cfgver-gen-contract**).
+(`cfg_instrs_endToEnd_with_memory`, its contiguous-data corollary with an
+`HDataAddrs` premise, was removed in PLAN-cleanup Phase 4.)

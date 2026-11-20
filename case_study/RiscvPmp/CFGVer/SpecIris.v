@@ -35,7 +35,7 @@
 (* RiscvPmpIrisInstanceWithContracts (ProgramLogicOn +                       *)
 (* IrisInstanceWithContracts2 + ShallowSoundness + RefineExecOn).            *)
 (*                                                                           *)
-(* Kept OUT of Spec.v so that Contracts.v, GenContract.v and the examples —  *)
+(* Kept OUT of Spec.v so that Contracts.v, GenSegment.v and the examples —   *)
 (* which only vm_compute the symbolic executor — do not pay ~1.3 GB of peak  *)
 (* RSS for machinery they never reduce. Required by the soundness chain      *)
 (* (VerifierRel.v, Adequacy.v, EndToEnd.v).                                  *)
@@ -190,32 +190,6 @@ Module RiscvPmpIrisInstanceWithContracts.
     iExists (SyncVal true). iSplitR; first auto. by iFrame "HL HR".
  Qed.
 
-  (* Important sanity condition on mmio predicates - NOTE: could be in typeclass, together with the condition that reads are either all accepted, or none of them are *)
-  Lemma mmio_pred_cons {bytes : nat} t e: event_pred bytes e → mmio_pred bytes t → mmio_pred bytes (cons e t).
-  Proof. now apply List.Forall_cons. Qed.
-
-  (* Lemma mmio_write_sound `{!sailGS Σ} `(H: restrict_bytes bytes) : *)
-  (*   TValidContractForeign (@RiscvPmpCFGVerifSpec.sep_contract_mmio_write _ H) (mmio_write H). *)
-  (* Proof. *)
-  (*   intros Γ es δ ι Heq. destruct_syminstance ι. cbn in *. *)
-  (*   iIntros "([%Hmmio _] & #Hinv & [-> ->])". iApply semTWP_foreign. *)
-  (*   iIntros (? ?) "[Hregs [% (Hmem & %Hmap & Htr)]]". *)
-  (*   iInv "Hinv" as (t) " [>Htrf >%Hpred]" "Hclose". *)
-  (*   iDestruct (trace.trace_full_frag_eq with "Htr Htrf") as "%Heqt". subst t. *)
-  (*   iMod (trace.trace_update _ _ (cons _ _) with "[$Htr $Htrf]") as "[Htr Htrf]". *)
-  (*   iMod ("Hclose" with "[Htrf]") as "_". *)
-  (*   {(* Instantiate evars *) *)
-  (*     iExists _; iFrame. iPureIntro. *)
-  (*     apply mmio_pred_cons; [|eauto]. *)
-  (*     constructor. } *)
-  (*   iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro. *)
-  (*   iIntros (res ? ? Hf). rewrite Heq in Hf. cbn in Hf. inversion Hf; subst. *)
-  (*   iMod "Hclose" as "_". rewrite semTWP_val. *)
-  (*   destruct bytes; first contradiction. *)
-  (*   unfold mem_inv, fun_write_mmio; cbn. *)
-  (*   now iFrame "Hregs Hmem Htr". *)
-  (* Qed. *)
-
   Lemma decode_sound `{sailGS2 Σ} :
     ValidContractForeign RiscvPmpCFGVerifSpec.sep_contract_decode RiscvPmpProgram.decode.
   Proof.
@@ -239,39 +213,6 @@ Module RiscvPmpIrisInstanceWithContracts.
       iSplitR; first auto.
       iSplitR; first (by subst). auto.
   Qed.
-
-  (* Lemma within_mmio_sound `{!sailGS Σ} `(H: restrict_bytes bytes): *)
-  (*   TValidContractForeign (RiscvPmpCFGVerifSpec.sep_contract_within_mmio H) (RiscvPmpProgram.within_mmio H). *)
-  (* Proof. *)
-  (*   intros Γ es δ ι Heq. destruct_syminstance ι. cbn in *. *)
-  (*   iIntros "Hpre". iApply semTWP_foreign. *)
-  (*   iIntros (? ?) "(Hregs & Hmem)". *)
-  (*   iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro. *)
-  (*   iIntros (? ? ? Hf). rewrite Heq in Hf. cbn in Hf. inversion Hf; subst. *)
-  (*   rewrite semTWP_val. iMod "Hclose" as "_". iFrame "Hregs Hmem". *)
-  (*   repeat iModIntro. *)
-  (*   rewrite /fun_within_mmio bool_decide_and. *)
-  (*   destruct inv; cbn; iDestruct "Hpre" as "([%Hlft _] & [%Hrght _])". *)
-  (*   - iPureIntro; repeat split; auto. *)
-  (*     rewrite -bool_decide_and bool_decide_true //. *)
-  (*     split; [auto| solve_bv]. *)
-  (*   - iPureIntro; repeat split; auto. *)
-  (*     assert (bool_decide (withinMMIO paddr bytes) = false) as ->. *)
-  (*     { rewrite bool_decide_eq_false. *)
-  (*       destruct bytes; first easy. *)
-  (*       assert (paddr ∈ liveAddrs)%stdpp. *)
-  (*       { apply bv.in_seqBv. *)
-  (*         - change (bv.of_N minAddr) with (@bv.zero xlenbits); cbn. (* TODO: add simplifying `xlenbits` to solve_bv *) solve_bv. *)
-  (*         - rewrite N2Z.inj_add in Hrght. *)
-  (*           change minAddr with 0%N in *; cbn in *. *)
-  (*           assert (bv.unsigned paddr < Z.of_N lenAddr)%Z by Lia.lia. cbn. *)
-  (*           cbv [bv.ult]. now zify. (* `solve_bv` fails because knowledge of concrete `minAddr`, `lenAddr` needed *)} *)
-  (*       intros HFalse; cbn in HFalse. *)
-  (*       assert (paddr ∈ mmioAddrs)%stdpp by (destruct bytes; intuition). *)
-  (*       eapply mmio_ram_False; eauto. *)
-  (*     } *)
-  (*     auto. *)
-  (* Qed. *)
 
     Lemma leak_sound `{sailGS2 Σ} :
     ValidContractForeign RiscvPmpCFGVerifSpec.sep_contract_leak RiscvPmpProgram.leak.
@@ -307,9 +248,6 @@ Module RiscvPmpIrisInstanceWithContracts.
         eauto using read_ram_sound, write_ram_sound, (* RiscvPmpModel2.mmio_read_sound, mmio_write_sound, within_mmio_sound, *) decode_sound, leak_sound.
   Qed.
 
-  (* Lemma foreignSemCFGVerif `{sailGS Σ} : ForeignSem. *)
-  (* Proof. apply (TForeignSem_ForeignSem TforeignSemCFGVerif). Qed. *)
-
   Ltac destruct_syminstance ι :=
     repeat
       match type of ι with
@@ -342,17 +280,6 @@ Module RiscvPmpIrisInstanceWithContracts.
     iIntros "(Hptsto & Henc & HsL & _)".
     now iFrame.
   Qed.
-
-  (* Lemma close_mmio_write_sound `{sailGS Σ} (imm : bv 12) (width : WordWidth): *)
-  (*   ValidLemma (RiscvPmpCFGVerifSpec.lemma_close_mmio_write imm width). *)
-  (* Proof. *)
-  (*   intros ι; destruct_syminstance ι; cbn. *)
-  (*   iIntros "([<- _] & [-> _])". *)
-  (*   unfold interp_mmio_checked_write. *)
-  (*   iPureIntro. *)
-  (*   split; auto. *)
-  (*   destruct width; now compute. *)
-  (* Qed. *)
 
   (* Phase 4's abstraction lemma.  Its precondition and postcondition are the
      SAME assertion — `∃v, r ↦ v` for each register — so the semantic
@@ -1430,16 +1357,9 @@ Module RiscvPmpIrisInstanceWithContracts.
   Import RiscvPmpCFGVerifSpec.
   Import RiscvPmpCFGVerifExecutor.Symbolic.
 
-  (* Lemma TcontractsSound `{sailGS Σ} : ⊢ TValidContractEnvSem RiscvPmpCFGVerifSpec.CEnv. *)
-  (* Proof. *)
-  (*   apply (tsound TforeignSemCFGVerif lemSemCFGVerif). *)
-  (*   intros Γ τ f c Heq. *)
-  (*   pose proof (RiscvPmpSpecVerif.ValidContracts f Heq) as [fuel Hvc]. *)
-  (*   eapply shallow_vcgen_fuel_soundness, symbolic_vcgen_fuel_soundness. *)
-  (*   eauto. *)
-  (* Qed. *)
-
-  (* TODO: prove this lemma as: apply (TValidContractEnvSem_ValidContractEnvSem TcontractsSound). *)
+  (* TODO: prove this lemma as: apply (TValidContractEnvSem_ValidContractEnvSem TcontractsSound).
+     The commented-out TcontractsSound is in
+     .claude/archive/cleanup-history-comments-2026-11-19.md. *)
   Lemma contractsSound `{sailGS2 Σ} : ⊢ ValidContractEnvSem RiscvPmpCFGVerifSpec.CEnv.
   Proof.
     apply (sound foreignSemCFGVerif lemSemCFGVerif).

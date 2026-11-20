@@ -1,5 +1,7 @@
 # Byte-granular classed data block — measured payoff
 
+(Removed 2026-11-19, PLAN-cleanup Phase 4: `Example/BearSSLCheckScalarLoop1{,Result}.v` (`check_scalar_loop1`), a twin of `Example/CheckScalar/CheckScalarParamLoop1.v`, was deleted; archived verbatim in `.claude/archive/cleanup-twin-checkscalarloop1-2026-11-19.md`; also in git history.)
+
 Status: **Diagnostic record, 2026-08-19.** Measures the block added by
 `plans/PLAN-unify-generators.md` stage 2, and re-runs the `check_scalar_loop1`
 diagnostics it invalidates (that plan's G4).

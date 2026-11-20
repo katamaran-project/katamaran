@@ -34,7 +34,7 @@
 (* minimal_pre, the assertion vocabulary for hand-written contracts          *)
 (* (r ↦ᵣ v, a ↦ₘ t, asn_init_pc / asn_pc_eq), the Phase-0 symbolic-base      *)
 (* helper lemmas, and the solve_vc tactic that discharges example VCs.       *)
-(* The gen_contract generator machinery lives in GenContract.v.              *)
+(* The contract generators live in GenSegment.v and GenProg.v.               *)
 (* ========================================================================= *)
 
 From Coq Require Import
@@ -794,7 +794,7 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
           end ].
 
     (* THE PARAMETRIC-BASE DISCHARGE, once.  Every contract whose base is a
-       TERM rather than a literal -- which is every `gen_contract_param` and
+       TERM rather than a literal -- which is every `gen_prog_contract` and
        every mid-program segment, since a segment is by construction cut at a
        symbolic base -- is discharged by exactly these four steps.  It lived in
        GenSegment.v as `solve_param_vc` and was ALSO written out at 154 sites, so
@@ -826,12 +826,6 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
 
     Notation "r '↦ᵣ' v" := (asn_regidx_pts r v) (at level 70) : asn_scope.
 
-    Ltac unfold_asn_regidx_pts :=
-      match goal with
-      | |- context[asn.interpret (asn_regidx_pts ?r ?v) ?ι] =>
-          change (asn.interpret (asn_regidx_pts ?r ?v) ?ι) with
-          (lptsreg r (inst_term v ι))
-      end.
     Notation "a '↦ₘ' t" := (asn.chunk (chunk_user (@ptstomem bytes_per_word) [a; t])) (at level 70).
 
     Definition asn_init_pc {Σ} (start : Val ty_xlenbits) : Assertion (Σ ▻ "a" :: ty_xlenbits) :=
@@ -841,9 +835,6 @@ Notation "e1 ',ₜ' e2" := (term_binop bop.pair e1 e2) (at level 100).
       term_var "a" = t.
 
     Local Notation term_pc_val := (term_var "a").
-
-    Definition asn_next_pc_eq {Σ} (t : Term (Σ ▻ "an" :: ty_xlenbits) ty_xlenbits) : Assertion (Σ ▻ "an" :: ty_xlenbits) :=
-      term_var "an" = t.
 
     Import SymProp.notations.
     Import Erasure.notations.

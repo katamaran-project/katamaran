@@ -37,7 +37,9 @@
 (* them by name.  The contract and valid_* VC proofs are not.                *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
     (* ------------------------------------------------------------------ *)
     (* 32-bit-word analogue of Botan's GHASH::key_schedule inner masking    *)
@@ -84,12 +86,18 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
       [(A0, Secret); (A1, Secret); (A2, Secret)].
 
     (* Parametric-base headline (∀ init_addr), same shape as set_X2_to_42_param:
-       no memory in this program, so gen_contract_param (not _rel) suffices --
-       there is nothing base-relative to concretize.
+       no memory in this program, so there is nothing base-relative to
+       concretize.
        Supersedes the removed concrete-base pair precompute_cfg_contract /
        valid_precompute_cfg_contract (see MvSwap.v for the rationale). *)
-    Definition precompute_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      gen_contract_param precompute_reg_specs precompute_instrs 16.
+    Definition precompute_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+      [(A0, Secret); (A1, Secret); (A2, Secret)].
+
+    (* Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (base
+       variable "p", no data, so doff is unused). *)
+    Definition precompute_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+      gen_prog_contract "p" _ precompute_regs_q (asn.formula formula_true) 40 []
+        precompute_instrs 16 (asn.formula formula_true).
 
     (* TRUSTED-SURFACE ANCHOR (AnnotInstr migration, PLAN-annotinstr.md).
        The end theorem states noninterferent_strong over `precompute_instrs` while the

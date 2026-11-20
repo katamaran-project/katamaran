@@ -22,7 +22,6 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.SpecLists
      RiscvPmp.CFGVer.Tables
      RiscvPmp.CFGVer.Contracts
-     RiscvPmp.CFGVer.GenContract
      RiscvPmp.CFGVer.GenSegment
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.GenCompose
@@ -32,39 +31,11 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.CheckScalar.CheckScalarParamLoop2
      RiscvPmp.CFGVer.Example.CheckScalar.CheckScalarParam
      RiscvPmp.CFGVer.GenProg.
-From iris.base_logic Require Import lib.gen_heap lib.iprop invariants.
-From iris.bi Require interface big_op.
-From iris.algebra Require dfrac big_op.
-From iris.program_logic Require weakestpre adequacy.
-From iris.proofmode Require string_ident tactics.
-From stdpp Require namespaces.
-From Equations Require Import Equations.
-
-Import RiscvPmpProgram.
-
-Import ctx.resolution.
-Import ctx.notations.
-Import bv.notations.
-Import env.notations.
-Import ListNotations.
-
-Import RiscvPmpCFGVerifExecutor.
-Import Assembly.
-Import RiscvPmp.Sig.
-Import iris.proofmode.tactics.
-Import IrisInstanceBinary.
-Import RiscvPmpIrisInstance2.
-Import RiscvPmpSemantics.
-Import RiscvPmpIrisAdeqParams2.
-Import SmallStepNotations.
-Import IrisModelBinary.RiscvPmpIrisBase2.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 Import iris.algebra.excl.
 Import iris.algebra.gmap.
 From Katamaran Require RiscvPmp.CFGVer.Example.CheckScalar.CheckScalarParamVC.
-
-(* A block-free annotation (a loop body) as a typed list *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
 
 (* ---- 1. THE LOOP BLOCKS ARE VALID ---------------------------------------- *)
 
@@ -90,10 +61,6 @@ Definition cs_blockV (i : nat) : option (BlkAnnotV blkValid) :=
 Definition cs_annotV : list (AnnotInstrV blkValid) :=
   List.map (fun '(i, ins) => MkAnnotInstrV (cs_before i) ins (cs_after i) (cs_blockV i))
     (List.combine (List.seq 0 (length cs_instrs)) cs_instrs).
-
-Lemma map_snd_combine_seq {A} (l : list A) k :
-  List.map snd (List.combine (List.seq k (length l)) l) = l.
-Proof. revert k; induction l as [|x l IH]; intros k; cbn; [reflexivity | f_equal; apply IH]. Qed.
 
 Lemma cs_erase : List.map eraseV cs_annotV = cs_annot.
 Proof.

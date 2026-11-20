@@ -266,6 +266,9 @@ x-free data*, since `subst (subst a (sub_shift xIn)) (sub_single xIn t) = a`
 applies the technique above to the design that does not (`dropk`). The contrast
 between the two is the practical lesson: *keep witnesses out of the trusted
 semantics and in the accessibility, where a proof may still choose them.*
+(`SymProp.dropk`, `wdrop`/`acc_forget`/`acc_drop` and the PExt/CExt/SExt lemmas
+were removed in PLAN-cleanup Phase 5; the code is in
+`.claude/archive/cleanup-dropk-plumbing-2026-11-19.md` and git history.)
 
 ## 8. Where `assuming` reaches you: `□ᵣ`
 

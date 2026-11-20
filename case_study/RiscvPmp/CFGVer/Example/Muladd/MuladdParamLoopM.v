@@ -1,5 +1,4 @@
-(* Example/Muladd/MuladdParamLoopM.v -- loop M (ZZArrMA.v), via the template -- must agree with ZZArrMN.v on the n-only template MuladdParamLoopN.v
-   (promoted 2026-10-02 from the ZZ probes, 2026-09-30).  Instructions and scratch copied from ZZArrMA.v. *)
+(* Example/Muladd/MuladdParamLoopM.v -- loop M on the n-only template MuladdParamLoopN.v. *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.

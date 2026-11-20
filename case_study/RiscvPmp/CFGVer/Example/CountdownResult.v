@@ -46,6 +46,8 @@
 From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Prelude
      RiscvPmp.CFGVer.EndToEnd
+     RiscvPmp.CFGVer.GenSegment
+     RiscvPmp.CFGVer.GenProg
      RiscvPmp.CFGVer.Example.Countdown.
 
 (* The program, named once so the statements below read as text. *)
@@ -61,23 +63,23 @@ Lemma countdown_noninterferent_param (init_addr : N) :
     [(X1, Known (bv.of_N 2))] (compile (init_addr + 4 * N.of_nat (length countdown_instrs)) []).
 Proof.
   intros Hbound.
-  apply (ni_of_cells (regs' := [(X1, Known (bv.of_N 2))]) (cs := []));
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) countdown_regs_q) (cs := []));
     [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  (* The `strip` restatement this proof used to open with is GONE: the
-     EndToEnd bridges now conclude over `instrs` itself, not `strip
-     instrs`, because cfg_instrs is a `list AST` (PLAN-contract-ast
-     Phase 3).  And since 2026-09-23 the annotated list does not enter HERE
-     at all: the hint list, the strip equation and the block obligations are
-     sealed inside ValidCFGVerifierContract, which `solve_valid` supplies from
-     this example's own VC.  No statement in this file names an annotation. *)
-  (* This theorem's program is an INLINE literal (countdown_mem_instrs belongs
-     to countdown_mem_noninterferent_param below -- CountdownResult.v is the one
-     MIXED file, and a script that assumed one program per Result file put the
-     wrong rewrite here).  Same job done locally: restate over `strip <literal>`,
-     the form the EndToEnd bridges now conclude, reflexivity-equal so the
-     theorem above is unchanged. *)
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
+  (* Since PLAN-cleanup Phase 4: the whole-program bridge
+     GenProg.gen_prog_noninterferent (the contract is a gen_prog_contract).
+     Its program is the INLINE literal of countdown_cfg_contract_param,
+     reflexivity-equal to countdown_instrs above.  The annotated list does
+     not enter here: solve_valid supplies ValidCFGVerifierContract from this
+     example's own VC. *)
+  apply (gen_prog_noninterferent "p" _ countdown_regs_q (asn.formula formula_true) 8 []
+           countdown_instrs 5 (asn.formula formula_true) ι init_addr).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - exact I.
+  - split; constructor.
   - exact (fits_nil Hbound).
   - solve_valid valid_countdown_cfg_contract_param.
 Qed.
@@ -108,20 +110,27 @@ Lemma countdown_mem_noninterferent_param (init_addr : N) :
     (countdown_mem_regs init_addr)
     (compile (init_addr + 4 * N.of_nat (length countdown_mem_instrs)) countdown_mem_data).
 Proof.
-  intros Hfit.
-  apply (ni_of_cells (regs' := map (concretize_reg init_addr) countdown_mem_reg_specs_rel)
-                     (cs := map (concretize_mem init_addr) countdown_mem_mem_specs_rel)).
+  intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) countdown_mem_regs_q)
+                     (cs := concretize_data ι (init_addr + 16) countdown_mem_data_q)).
   - apply compile_clear; lia.
-  - apply compile_in_range; [lia | assumption].
-  - apply perm_of_eq; cbn; rewrite N.add_0_r; reflexivity.
+  - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
+  - reflexivity.
   - apply perm_of_eq. cbn. simpl. solve_cells_eq.
-  - unfold fits, layout_size in Hfit. simpl in Hfit.
-    eapply (gen_contract_noninterferent_rel_classed_simple (bound := 20)).
-    + apply Prelude.nodup_fixed; reflexivity.
-    + intros [|i] spec H; cbn in H;
-        try (inversion H; subst; cbn; lia); try discriminate.
-    + simpl. lia.
-    + simpl. lia.
+  - (* the counter word is one contiguous DCell at init_addr + 16 *)
+    apply (gen_prog_noninterferent "p" _ countdown_mem_regs_q (asn.formula formula_true) 16
+             countdown_mem_data_q countdown_mem_instrs 10 (asn.formula formula_true) ι init_addr).
+    + reflexivity.
+    + repeat constructor.
+    + apply Prelude.nodup_fixed. reflexivity.
+    + intros Σ' H'. iPureIntro. split; exact I.
+    + cbn. repeat split; try reflexivity. unfold maxAddr, minAddr. lia.
+    + apply Adequacy.contig_data_layout.
+      * cbn. lia.
+      * intros i s Hi.
+        exact (concretize_data_addrs ι countdown_mem_data_q I (init_addr + 16) i s Hi).
+    + cbn. lia.
     + solve_valid valid_countdown_mem_cfg_contract_param.
 Qed.
 

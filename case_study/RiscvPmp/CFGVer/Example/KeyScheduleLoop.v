@@ -58,7 +58,9 @@
 (* them by name.  The contract and valid_* VC proofs are not.                *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
     (* -52 in 13-bit two's complement: branch immediates are relative to the
        BNE instruction's OWN address (pc 52, the 14th instruction), not the
@@ -102,23 +104,26 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
        and may legitimately differ between worlds), addresses are fixed. *)
 
     (* Parametric-base version: the table is base-relative (p+56/p+60), so
-       this needs gen_contract_rel_classed (like cmovznz4_param /
-       countdown_mem_param),
-       not the memory-less gen_contract_param.
+       this needs the data-aware generator (like cmovznz4_param /
+       countdown_mem_param).
        Supersedes the removed concrete-base pair key_schedule_loop2_cfg_contract
        / valid_key_schedule_loop2_cfg_contract (see MvSwap.v for the
        rationale). *)
-    Definition key_schedule_loop2_reg_specs_rel : list reg_spec_rel :=
+    Definition key_schedule_loop2_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
       [(A0, Secret); (A1, Secret); (A2, Secret);
-       (A3, Known (PVBaseOff 56));
-       (A4, Known (PVConst (bv.of_N 2)))].
+       (A3, Known (PVOff "p" 56));
+       (A4, Known (PQConst (bv.of_N 2)))].
 
-    Definition key_schedule_loop2_mem_specs_rel : list mem_spec_rel :=
-      [(56%N, Secret); (60%N, Secret)].
+    (* table[0..1] at p+56, p+60 (right after the code) *)
+    Definition key_schedule_loop2_data_q : list (data_spec ["p"∷ty_xlenbits]) :=
+      [DCell Secret; DCell Secret].
 
-    Definition key_schedule_loop2_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      gen_contract_rel_classed key_schedule_loop2_reg_specs_rel key_schedule_loop2_mem_specs_rel
-        key_schedule_loop2_instrs 64 40.
+    (* Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (was
+       gen_contract_rel_classed key_schedule_loop2_reg_specs_rel
+       [(56, Secret); (60, Secret)] ... 64 40). *)
+    Definition key_schedule_loop2_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+      gen_prog_contract "p" _ key_schedule_loop2_regs_q (asn.formula formula_true) 56
+        key_schedule_loop2_data_q key_schedule_loop2_instrs 64 (asn.formula formula_true).
 
     (* TRUSTED-SURFACE ANCHOR (AnnotInstr migration, PLAN-annotinstr.md).
        The end theorem states noninterferent_strong over `key_schedule_loop2_instrs` while the

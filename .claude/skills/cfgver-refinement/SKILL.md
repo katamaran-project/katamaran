@@ -35,7 +35,7 @@ symbolic VC  --(refinement: rexec_cfg_addr, this skill)-->  concrete execution
 | self-call (loop VC) | DECIDES: `is_head tbl apc` (not at `first`) fires the loop's own block, then a demonic nextpc | ANGELIC second disjunct: `cexec_block_at b fx v`, `error` if `first` |
 | dispatch | `lookup_instr tbl apc` (peval/`Term_eqb`) → (word term, `ai`) | `instrs !! v` → `ai`; the word is `words v` (a TOTAL function) |
 | block | rigid match on `ai_block ai` | identical (the same `ai`, by `itable_rel`) |
-| step | `chunk_gc`, ghosts, `sexec_instruction`, ghosts, recurse with persisted `tbl`/`exits` | `cchunk_gc`, `cdrop_dead`, `cexec_ghosts`, `cexec_instruction … (SyncVal (words v))`, ghosts, recurse |
+| step | `chunk_gc`, ghosts, `sexec_instruction`, ghosts, recurse with persisted `tbl`/`exits` | `cchunk_gc`, `cexec_ghosts`, `cexec_instruction … (SyncVal (words v))`, ghosts, recurse |
 
 **Why the asymmetry is sound.** `is_exit_sound` and the `is_head` test hold one
 way only (`is_exit ex apc = true -> etable_rel cexit ex ι -> ∃ v, inst apc ι =
@@ -50,14 +50,13 @@ symbolic-only bookkeeping: world-indexed binds (`⟨θ⟩`), `persist_itableW`/
 bare `error`).
 
 The pc probe has no symbolic counterpart: it is a requirement of the two-world
-model, discharged by case analysis inside the proof. That is why
-`rexec_cfg_addr` is hand-written rather than `rsolve`-style.
+model, discharged by case analysis inside the proof. So `rexec_cfg_addr` cannot
+be one `RefineCompat` instance; its cases are case analysis, then `rsolve`.
 
 Above the executors sits `cexec_triple_addr`: demonic Σ/pc intro → ASSUME
 `itable_faith`/`etable_faith` at the chosen valuation → `produce req` → run →
 `consume ens`. `run` performs **no leakcheck**. The guard makes the triple hold
-vacuously except at the one valuation the end-to-end proof discharges it at
-(`refine_guard`).
+vacuously except at the one valuation the end-to-end proof discharges it at.
 
 ## `RefineCompat` — the relation structure
 
@@ -74,14 +73,19 @@ the generic `SPureSpec`/`CPureSpec` monad (`theories/Refinement/Monads.v`), are
 
 ## `rexec_cfg_addr`
 
-Proved by `iInduction` on fuel (`rexF0` / `rexFS` carry the cases), given
+Proved by `induction` on fuel (`rexF0` / `rexFS` carry the cases), given
 `itable_relW instrs words tbl` and `etable_rel cexit ex`
 (`:= fun ι => ∃ v, inst ex ι = SyncVal v ∧ cexit = SyncVal v`;
 `etable_faith_exit_of_off` in `TablesRel.v` proves it for `exit_of_off p off`).
 
 - The symbolic side is always ONE branch, so each case walks into the concrete
-  nested disjunction with `rprop_left`/`rprop_right`: stop = `rprop_left`;
-  self-call = `rprop_right; rprop_left`; dispatch = `rprop_right; rprop_right`.
+  nested disjunction with `refine_angelic_binary_left`/`_right` (`rprop_left`/
+  `rprop_right` one level down): stop = left; self-call = right, left;
+  dispatch = right, right. Then `rsolve`, with the IH posed as a LOCAL
+  `RefineCompat` instance (a hypothesis of class type is an instance) and
+  `rexec_block_chk_sep` likewise (its `words` is in neither executor, so it
+  cannot be a global instance). `rexF_close` closes what is left: the threaded
+  hypotheses transported along the run's worlds (PLAN-cleanup Phase 3).
   `rprop_and` supplies a concrete-only conjunct (the block's `blk_code_in`
   fact, via `blk_code_in_sound_repₚ` in `rexec_block_chk`).
 - `rexec_block`'s exit-pc goal closes with `refine_inst_subst` +

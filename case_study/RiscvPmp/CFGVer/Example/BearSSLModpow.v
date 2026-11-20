@@ -37,7 +37,9 @@
 (* references them by name.  The contract and valid_* VC proof are not.      *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
 (* ------------------------------------------------------------------------ *)
 (* ORIGINAL C — BearSSL src/int/i31_modpow2.c (commit 79c060e), inside       *)
@@ -58,7 +60,14 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 (*         }                                                                 *)
 (*     }                                                                     *)
 (*                                                                           *)
-(* with EQ/NOT from src/inner.h (see BearSSLMuladd.v for their bodies).      *)
+(* with, from src/inner.h:                                                   *)
+(*                                                                           *)
+(*     static inline uint32_t NOT(uint32_t ctl) { return ctl ^ 1; }          *)
+(*     static inline uint32_t EQ(uint32_t x, uint32_t y) {                   *)
+(*         uint32_t q = x ^ y;                                               *)
+(*         return NOT((q | -q) >> 31);                                       *)
+(*     }                                                                     *)
+(*                                                                           *)
 (* `bits` is the secret exponent window; `u` is the public loop index.       *)
 (*                                                                           *)
 (* The paper (Table 10) reports LLVM 13/14/15 on x86-64, x86-i386, aarch64   *)
@@ -106,8 +115,14 @@ Definition modpow_win_reg_specs : list reg_spec :=
 
 (* Base-parametric contract (Σ = ["p"]): arbitrary 4-aligned load address.
    Fuel 12 comfortably exceeds the 5 instruction steps plus the exit step. *)
-Definition modpow_win_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-  gen_contract_param modpow_win_reg_specs modpow_win_instrs 12.
+Definition modpow_win_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+  [(A0, Secret); (A1, Secret); (A2, Secret); (A3, Secret)].
+
+(* Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (base
+   variable "p", no data, so doff is unused). *)
+Definition modpow_win_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+  gen_prog_contract "p" _ modpow_win_regs_q (asn.formula formula_true) 20 []
+    modpow_win_instrs 12 (asn.formula formula_true).
 
 (* TRUSTED-SURFACE ANCHOR (AnnotInstr migration, PLAN-annotinstr.md).
    The end theorem states noninterferent_strong over `modpow_win_instrs` while the

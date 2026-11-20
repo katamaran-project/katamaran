@@ -35,10 +35,13 @@
 (* them by name.  The contracts and valid_* VC proofs are not.               *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
     (* ===== Phase 4.2 proof-of-concept — genuine symbolic placement term_var "p" =====
-       Unlike gen_contract (which hardwires cfg_placement := term_val (bv.of_N
+       Unlike the removed gen_contract (GenContract.v, PLAN-cleanup Phase 4;
+       it hardwired cfg_placement := term_val (bv.of_N
        init_addr) and Σ := [ctx]), this contract lives at Σ = ["p"∷ty_xlenbits]
        and uses the *term variable* term_var "p" as the base — the only base
        formulation the VC can discharge, because it keeps every bv.of_N applied
@@ -59,9 +62,14 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
            run after `solve_vc` — solve_vc itself stays a general VC solver, so
            every parametric VC in every example is just
            `intros; vm_compute; solve_vc; solve_symbase_fetch`. *)
-    Definition set_X2_to_42_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      gen_contract_param [(X2, Secret)]
-        [ADDI X2 X0 (bv.of_N 42)] 3.
+    Definition set_X2_to_42_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+      [(X2, Secret)].
+
+    (* Since PLAN-cleanup Phase 4: a whole-program gen_prog_contract (base
+       variable "p", no data, so doff is unused). *)
+    Definition set_X2_to_42_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+      gen_prog_contract "p" _ set_X2_to_42_regs_q (asn.formula formula_true) 4 []
+        [ADDI X2 X0 (bv.of_N 42)] 3 (asn.formula formula_true).
 
     Lemma valid_set_X2_to_42_param :
       cfg_vc set_X2_to_42_param (cfg_instrs set_X2_to_42_param).

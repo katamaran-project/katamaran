@@ -81,7 +81,9 @@ loaded (Emiel, 2026-11-03).
    skipping unrelated files active in `_CoqProject` (e.g. `theories/Staging/`).
 2. **Proof holes** — greps `SCOPE_DIRS` (default `case_study/RiscvPmp/CFGVer`) for
    `Admitted.` / `Axiom` / `Conjecture` / `Parameter`, ignoring single-line
-   `(* … *)` comments.
+   `(* … *)` comments; and the `theories/` files LISTED in `_CoqProject` (not
+   the directory) for `Admitted.` / `Admit Obligations` only (theories/ has
+   legitimate Module Type `Parameter`s; added 2026-11-19, PLAN-cleanup).
 3. **Axiom hygiene** — compiles a throwaway probe that runs `Print Assumptions` on
    each theorem in `AXIOM_CLEAN_THMS`; fails if any assumption appears beyond the
    `ALLOWED_AXIOMS` whitelist (`Machine.pure_decode`, `Base.mmioenv` — the two

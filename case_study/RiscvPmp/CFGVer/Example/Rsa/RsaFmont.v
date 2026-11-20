@@ -492,7 +492,7 @@ Local Notation fm_saved :=
     ∗ S2 ↦ᵣ term_var "v2" ∗ S3 ↦ᵣ term_var "v3" )%asn.
 
 (* an operand's limbs, in br_i31_sub's spelling; the loops' n = (h+31)>>5 /
-   t_off spelling is bridged by the closer (ZZMontymulFnEqs.v (A)/(B)) *)
+   t_off spelling is bridged by the closer (the Eqs probe's (A)/(B)) *)
 Definition fm_limbs {Σ} (t : string) (p h : Term Σ ty_xlenbits) (v : Term Σ (clemv_ty 4))
     : Assertion Σ :=
   clem_arrv 4 4 t (t_off4 p) (t_limbs h) (t_end p h) v.

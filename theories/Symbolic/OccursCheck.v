@@ -56,11 +56,6 @@ Module Type OccursCheckOn
   Class OccursCheck (T : LCtx -> Type) : Type :=
     occurs_check : forall {Σ x} (xIn : x ∈ Σ) (t : T Σ), option (T (Σ - x)).
 
-  (* Ported from main:theories/Symbolic/OccursCheck.v (aaabac4a) — unrelated
-     to our GenOccursCheck patches, main added it in the same commit. *)
-  #[export] Instance OccursCheck_Const {A} : OccursCheck (Const A) :=
-    fun Σ x xIn v => Some v.
-
   #[export] Instance occurs_check_env {I : Set} {T : LCtx -> I -> Set}
          {OCT : forall i, OccursCheck (fun Σ => T Σ i)} :
     forall {Γ : Ctx I}, OccursCheck (fun Σ => Env (T Σ) Γ) :=
@@ -242,16 +237,6 @@ Module Type OccursCheckOn
 
   #[export] Instance occurs_check_laws_unit : OccursCheckLaws Unit.
   Proof. derive. Qed.
-
-  (* `OccursCheck_Const` (:61) has existed without a laws instance.  Nothing
-     needed it until the dead-logical-variable drop had to occurs-check an
-     instruction table, whose payload column is a `Const AnnotInstr`; with this
-     instance the whole table shape resolves by `typeclasses eauto`
-     (PLAN-dropk.md §4bis).  `derive` does not apply — `occurs_check` on a
-     `Const` returns its argument unchanged rather than recursing — but both
-     obligations are immediate. *)
-  #[export] Instance occurs_check_laws_const {A} : OccursCheckLaws (Const A).
-  Proof. constructor; intros; now constructor. Qed.
 
   #[export] Instance occurscheck_ctx `{OccursCheck A} : OccursCheck (fun Σ => Ctx (A Σ)) :=
     fix oc {Σ x} xIn ys {struct ys} :=

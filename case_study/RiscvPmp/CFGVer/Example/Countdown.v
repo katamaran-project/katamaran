@@ -35,7 +35,9 @@
 (* them by name.  The contracts and valid_* VC proofs are not.               *)
 (* ========================================================================= *)
 
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
+From Katamaran Require Import
+     RiscvPmp.CFGVer.Example.Prelude
+     RiscvPmp.CFGVer.GenSegment.
 
     (* -4 in 13-bit two's complement: branches jump back 4 bytes (one instruction) *)
     Definition back_offset : bv 13 := bv.of_N 8188.
@@ -58,10 +60,15 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
        (peval_bvadd) still collapses the backward jump's next-pc term down to
        the canonical offset-0 key `p` the same way it collapses forward jumps
        to `c ⊕ p` -- CONFIRMED: the existing offset-agnostic tail closes the
-       VC with zero changes. *)
-    Definition countdown_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      gen_contract_param [(X1, Known (bv.of_N 2))]
-        [ADDI X1 X1 neg_one_12; BNE X1 X0 back_offset] 5.
+       VC with zero changes.
+       Since PLAN-cleanup Phase 4 the contract is a whole-program
+       gen_prog_contract (base variable "p", no data, so doff is unused). *)
+    Definition countdown_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+      [(X1, Known (PQConst (bv.of_N 2)))].
+
+    Definition countdown_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+      gen_prog_contract "p" _ countdown_regs_q (asn.formula formula_true) 8 []
+        [ADDI X1 X1 neg_one_12; BNE X1 X0 back_offset] 5 (asn.formula formula_true).
 
     Lemma valid_countdown_cfg_contract_param :
       cfg_vc countdown_cfg_contract_param (cfg_instrs countdown_cfg_contract_param).
@@ -78,8 +85,8 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
        Two iterations: 2→1 (branch), 1→0 (fall-through); exit at pc=16.
 
        X2 is a dedicated base-holding register (pre-initialized to the
-       program's own load address, see countdown_mem_reg_specs_rel's
-       PVBaseOff 0 below), NOT X0 (RISC-V's architecturally hardwired-zero
+       program's own load address, see countdown_mem_regs_q's
+       PVVar "p" below), NOT X0 (RISC-V's architecturally hardwired-zero
        register, per Machine.v's rX/wX special-casing of index 0). The
        original version used X0 + imm=16, giving an ABSOLUTE address 16
        regardless of where the code is loaded -- that cannot be made
@@ -100,21 +107,19 @@ From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
     (* ===== Phase 4.2: base-parametric countdown_mem VC ======================
        Supersedes the removed concrete-base pair countdown_mem_cfg_contract /
        valid_countdown_mem_cfg_contract (see MvSwap.v for the rationale).
-       X2 holds the base (PVBaseOff 0 = p+0 = p), so the counter word's
-       address (via LOAD/STORE off X2, imm 16) is genuinely p+16 --
-       base-RELATIVE, needing gen_contract_rel_classed/mem_spec_rel like
-       cmovznz4's
-       data pointers, not the constant-only gen_contract_param. Bound = 20
-       (last accessed byte offset 16 + 4 = the data word's own width). *)
-    Definition countdown_mem_reg_specs_rel : list reg_spec_rel :=
-      [(X1, Secret); (X2, Known (PVBaseOff 0))].
+       X2 holds the base (PVVar "p"), so the counter word's address (via
+       LOAD/STORE off X2, imm 16) is genuinely p+16 -- base-RELATIVE.  The
+       word is one DCell right after the code (doff 16 = 4 * 4 instructions),
+       pinned to 2. *)
+    Definition countdown_mem_regs_q : list (reg_spec_q ["p"∷ty_xlenbits]) :=
+      [(X1, Secret); (X2, Known (PVVar "p"))].
 
-    Definition countdown_mem_mem_specs_rel : list mem_spec_rel :=
-      [(16%N, Known (PVConst (bv.of_N 2)))].
+    Definition countdown_mem_data_q : list (data_spec ["p"∷ty_xlenbits]) :=
+      [DCell (Known (term_val ty_xlenbits (bv.of_N 2)))].
 
-    Definition countdown_mem_cfg_contract_param : @CFGVerifierContract ["p" :: ty_xlenbits] :=
-      gen_contract_rel_classed countdown_mem_reg_specs_rel countdown_mem_mem_specs_rel
-        countdown_mem_instrs 20 10.
+    Definition countdown_mem_cfg_contract_param : @CFGVerifierContract ["p"∷ty_xlenbits] :=
+      gen_prog_contract "p" _ countdown_mem_regs_q (asn.formula formula_true) 16
+        countdown_mem_data_q countdown_mem_instrs 10 (asn.formula formula_true).
 
     (* TRUSTED-SURFACE ANCHOR (AnnotInstr migration, PLAN-annotinstr.md).
        The end theorem states noninterferent_strong over `countdown_mem_instrs` while the

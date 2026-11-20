@@ -43,6 +43,8 @@
 From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Prelude
      RiscvPmp.CFGVer.EndToEnd
+     RiscvPmp.CFGVer.GenSegment
+     RiscvPmp.CFGVer.GenProg
      RiscvPmp.CFGVer.Example.Aes.InvMixColumns.
 
 (* Linux master inv_mix_columns: 38 instructions = 152 bytes. *)
@@ -52,10 +54,19 @@ Lemma imc_linux_noninterferent_param (init_addr : N) :
     imc_linux_reg_specs (compile (init_addr + 4 * N.of_nat (length imc_linux_instrs)) []).
 Proof.
   intros Hbound.
-  apply (ni_of_cells (regs' := imc_linux_reg_specs) (cs := []));
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) imc_linux_regs_q) (cs := []));
     [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
+  (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
+  apply (gen_prog_noninterferent "p" _ imc_linux_regs_q (asn.formula formula_true)
+           (4 * N.of_nat (length imc_linux_instrs)) []
+           imc_linux_instrs 44 (asn.formula formula_true) ι init_addr).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - exact I.
+  - split; constructor.
   - exact (fits_nil Hbound).
   - solve_valid valid_imc_linux_cfg_contract_param.
 Qed.
@@ -67,10 +78,19 @@ Lemma imc_alg7_noninterferent_param (init_addr : N) :
     imc_alg7_reg_specs (compile (init_addr + 4 * N.of_nat (length imc_alg7_instrs)) []).
 Proof.
   intros Hbound.
-  apply (ni_of_cells (regs' := imc_alg7_reg_specs) (cs := []));
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) imc_alg7_regs_q) (cs := []));
     [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
+  (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
+  apply (gen_prog_noninterferent "p" _ imc_alg7_regs_q (asn.formula formula_true)
+           (4 * N.of_nat (length imc_alg7_instrs)) []
+           imc_alg7_instrs 68 (asn.formula formula_true) ι init_addr).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - exact I.
+  - split; constructor.
   - exact (fits_nil Hbound).
   - solve_valid valid_imc_alg7_cfg_contract_param.
 Qed.

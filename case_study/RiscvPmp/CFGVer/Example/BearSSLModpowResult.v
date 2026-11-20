@@ -30,13 +30,15 @@
 (* Example/BearSSLModpowResult.v — end-to-end noninterference for the        *)
 (* BearSSL `modpow_opt` window-lookup step.                                  *)
 (*                                                                           *)
-(* TRUSTED STATEMENT SURFACE — see BearSSLMuladdResult.v for the rationale   *)
+(* TRUSTED STATEMENT SURFACE — see Results.v for the rationale               *)
 (* behind the Example/<Prog>Result.v split.                                  *)
 (* ========================================================================= *)
 
 From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Prelude
      RiscvPmp.CFGVer.EndToEnd
+     RiscvPmp.CFGVer.GenSegment
+     RiscvPmp.CFGVer.GenProg
      RiscvPmp.CFGVer.Example.BearSSLModpow.
 
 (* Bound: 5 instructions * 4 bytes = 20. *)
@@ -46,17 +48,18 @@ Lemma modpow_win_noninterferent_param (init_addr : N) :
     modpow_win_reg_specs (compile (init_addr + 4 * N.of_nat (length modpow_win_instrs)) []).
 Proof.
   intros Hbound.
-  apply (ni_of_cells (regs' := modpow_win_reg_specs) (cs := []));
+  set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
+  apply (ni_of_cells (regs' := map (concretize_reg_q ι) modpow_win_regs_q) (cs := []));
     [apply compile_clear; lia | apply compile_in_range; [lia | assumption] | reflexivity | reflexivity |].
-  (* The `strip` restatement this proof used to open with is GONE: the
-     EndToEnd bridges now conclude over `instrs` itself, not `strip
-     instrs`, because cfg_instrs is a `list AST` (PLAN-contract-ast
-     Phase 3).  And since 2026-09-23 the annotated list does not enter HERE
-     at all: the hint list, the strip equation and the block obligations are
-     sealed inside ValidCFGVerifierContract, which `solve_valid` supplies from
-     this example's own VC.  No statement in this file names an annotation. *)
-  eapply gen_contract_noninterferent_param_simple.
-  - apply Prelude.nodup_fixed; reflexivity.
+  (* Since PLAN-cleanup Phase 4: the whole-program bridge gen_prog_noninterferent. *)
+  apply (gen_prog_noninterferent "p" _ modpow_win_regs_q (asn.formula formula_true) 20 []
+           modpow_win_instrs 12 (asn.formula formula_true) ι init_addr).
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - exact I.
+  - split; constructor.
   - exact (fits_nil Hbound).
   - solve_valid valid_modpow_win_cfg_contract_param.
 Qed.

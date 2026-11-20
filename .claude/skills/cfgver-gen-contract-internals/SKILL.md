@@ -13,12 +13,34 @@ description: >
 
 # Contract-generator internals
 
-How `gen_contract`'s pieces are built and proved. Users specifying a program need
-only **cfgver-gen-contract**; this skill is for changing the machinery (new spec forms,
-new assertion shapes, extending `gen_implpre`).
+How `gen_prog_contract`'s pieces are built and proved. Users specifying a
+program need only **cfgver-gen-contract**; this skill is for changing the
+machinery (new spec forms, new assertion shapes, extending `gen_implpre`).
 
-Assertion builders and `gen_contract*` live in `GenContract.v`; the
-`gen_implpre*` bridge lemmas live in `EndToEnd.v`.
+There is one generator family (PLAN-cleanup Phase 4 removed `GenContract.v`
+and the older `gen_contract*` builders; their internals are archived in
+`.claude/archive/cleanup-older-generator-family-2026-11-19.md` and
+`.claude/archive/cleanup-skills-generator-family-2026-11-19.md`). Everything
+on the contract side lives in `GenSegment.v`: the kernel-vocabulary builders
+`gen_reg_asn`/`gen_pre` (§1, kept because `gen_implpre` is stated over them),
+the base-relative `gen_regs_q` (over `reg_spec_q`), `gen_data_at` (over
+`data_spec`), `gen_seg_contract_at` and `gen_prog_contract`. The bridge side:
+`gen_implpre` / `gen_implpre_data` in `EndToEnd.v`, and
+`gen_prog_noninterferent` in `GenProg.v`, which chains them.
+
+## The bridge's precondition chain
+
+`GenProg.gen_prog_noninterferent` applies `EndToEnd.cfg_instrs_endToEnd_gen`
+and proves its `ImplPre` in three steps:
+
+1. `gen_implpre (map (concretize_reg_q ι) regs)`: Iris register ownership ⊢ the
+   kernel `gen_pre` of the concretized register list (below);
+2. `GenProg.gen_regs_q_concretize` (premise `Forall (reg_q_sync ι) regs`, the
+   `repeat constructor` bullet): that `gen_pre` ⊢ `gen_regs_q regs`;
+3. `gen_implpre_data` over `gen_prog_ζ`: public-memory ownership ⊢
+   `gen_data_at` of the data specs, with the array values CHOSEN as
+   `data_vals ι off μ1 μ2 ds` after the runs (premises `data_ok`,
+   `declare_init_memory` of `gen_init_mem (concretize_data ι off ds)`).
 
 ## Assertion builders
 
@@ -35,8 +57,12 @@ Definition gen_pre {Σ} (specs : list reg_spec) : Assertion Σ :=
   List.fold_right (fun s acc => gen_reg_asn s ∗ acc) ⊤ specs.
 ```
 
-`gen_mem_asn` / `gen_mem_pre` follow the same shape over `mem_cell`
-(`N * val_spec word`, address `term_val (bv.of_N a)`) with `↦ₘ`. `r : gpr`
+`gen_regs_q` (`GenSegment.v`) is the same fold over `reg_spec_q`, with
+`Known (PQAt b bIn k)` giving `r ↦ᵣ addr_off b k ∗ secLeak (addr_off b k)`
+(`addr_off` collapses a zero offset to the bare `term_var b`, which the VC
+needs syntactically). (The memory analogues
+`gen_mem_asn`/`gen_mem_pre` over concrete `mem_cell`s went with
+`GenContract.v`; data is `gen_data_at` now.) `r : gpr`
 reaches `↦ᵣ` (which takes a `RegIdx`) through the coercion `gpr_idx`
 (`Tables.v`). **An Ltac `match goal` pattern does NOT insert that coercion**:
 write `asn_regidx_pts (gpr_idx r) ?t`, not `asn_regidx_pts r ?t` (the latter
@@ -66,10 +92,10 @@ Lemma gen_implpre `{sailGS2 Σ}
 
 Converts Iris register ownership into the interpreted symbolic `gen_pre`. For public
 registers it uses `regPstsTo_sync_is_nonsync` to unify `NonSyncVal v v` into
-`SyncVal v`. The `ι` context is generalized over `Σ0` (backward-compatible with
-`[ctx]`) so the same lemma serves the parametric-base bridges. A ~130-line Iris
-induction — extensions should reuse it (cf. the concretize trick in the `_rel`
-bridge) rather than re-prove it.
+`SyncVal v`. The `ι` context is generalized over `Σ0` so the same lemma serves
+the parametric-base bridge. A ~130-line Iris induction: extensions should
+reuse it (as `gen_prog_noninterferent` does, via the concretize step
+`gen_regs_q_concretize`) rather than re-prove it.
 
 ## The segment generator: one generator, the exit a TERM
 
@@ -119,7 +145,7 @@ UNCHANGED (`has_pm`). Soundness: `asn_canon_interp` (`⊣⊢`) and
 `asn_canon_interp_ext` (under `extend_to_minimal_pre`). A proof that reads the
 shape of a generated contract does
 `cbn -[… asn_canon]. rewrite asn_canon_interp. cbn …` (worked cases:
-`GenCompose.blkValid_of_spec`, `loop_one_trip`, `Example/CountdownRecResult.v`).
+`GenCompose.blkValid_of_spec`, `Example/CountdownRecResult.v`).
 
 A NON-LEAF function (worked case `Example/Rsa/RsaSpikeSub2.v`, a caller with
 a frame and a tail call): its `code` is ITSELF AND ITS CALLEES as linked —

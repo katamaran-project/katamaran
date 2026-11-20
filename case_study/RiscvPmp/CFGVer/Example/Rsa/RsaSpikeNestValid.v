@@ -26,42 +26,13 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.TablesRel
      RiscvPmp.CFGVer.Noninterference
      RiscvPmp.CFGVer.Contracts
-     RiscvPmp.CFGVer.GenContract
      RiscvPmp.CFGVer.GenSegment
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.GenCompose
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeNest.
-From iris.base_logic Require Import lib.gen_heap lib.iprop invariants.
-From iris.bi Require interface big_op.
-From iris.algebra Require dfrac big_op.
-From iris.program_logic Require weakestpre adequacy.
-From iris.proofmode Require string_ident tactics.
-From stdpp Require namespaces.
-From Equations Require Import Equations.
-
-Import RiscvPmpProgram.
-
-Import ctx.resolution.
-Import ctx.notations.
-Import bv.notations.
-Import env.notations.
-Import ListNotations.
-
-Import RiscvPmpCFGVerifExecutor.
-Import Assembly.
-Import RiscvPmp.Sig.
-Import iris.proofmode.tactics.
-Import IrisInstanceBinary.
-Import RiscvPmpIrisInstance2.
-Import RiscvPmpSemantics.
-Import RiscvPmpIrisAdeqParams2.
-Import SmallStepNotations.
-Import IrisModelBinary.RiscvPmpIrisBase2.
-
-(* A block-free annotation as a typed list; erases back by conversion. *)
-Definition liftV (ai : AnnotInstr) : AnnotInstrV blkValid :=
-  MkAnnotInstrV (ai_ghost_before ai) (ai_instr ai) (ai_ghost_after ai) None.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* an annotation list with ONE block, at index j, carried with its validity *)
 Definition withBlkV (j : nat) (vb : BlkAnnotV blkValid) (l : list AnnotInstr)
