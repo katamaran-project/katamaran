@@ -103,3 +103,16 @@ Original text from the first block to the sixth (blocks in between included):
                 all: try contradiction.
               }
 ```
+
+## D2 (cont.) — `simplify_eq_spec` and/or cases: this block, identical in both, replaced by `andor_secLeak_case`
+
+```coq
+              destruct a as (Hl1 & Hr1 & eql1r1).
+              destruct a0 as (Hl2 & Hr2 & eql2r2).
+              subst.
+              apply secLeakT_spec in Hl1. apply secLeakT_spec in Hl2.
+              destruct Hl1, Hl2.
+              constructor; cbn. intros ι Hwco; cbn.
+              specialize (fromEntails0 ι Hwco I). specialize (fromEntails1 ι Hwco I).
+              cbn in *. unfold instpred_formula_secLeak in fromEntails0, fromEntails1.
+```

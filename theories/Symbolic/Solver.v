@@ -1546,6 +1546,18 @@ Module Type GenericSolverOn
         (destruct inst, inst, inst; cbn; split; intro H; rv_crush);
         try contradiction.
 
+      (* The [and]/[or] cases of [simplify_eq_spec], once both operand pairs are
+         equal and public: leaves the pointwise [↔] with both secLeak facts. *)
+      Local Ltac andor_secLeak_case :=
+        destruct a as (Hl1 & Hr1 & eql1r1);
+        destruct a0 as (Hl2 & Hr2 & eql2r2);
+        subst;
+        apply secLeakT_spec in Hl1; apply secLeakT_spec in Hl2;
+        destruct Hl1, Hl2;
+        constructor; cbn; intros ι Hwco; cbn;
+        specialize (fromEntails0 ι Hwco I); specialize (fromEntails1 ι Hwco I);
+        cbn in *; unfold instpred_formula_secLeak in fromEntails0, fromEntails1.
+
       (* TODO: I changed eqₚ tl tr to instpred (formula_eq tl tr) mirroring simplify_eqb_spec 
       The simple reason is that with eqₚ it isn't true right now *)
       Lemma simplify_eq_spec [σ] (tl tr : Term w σ) :
@@ -1610,14 +1622,7 @@ Module Type GenericSolverOn
               by rewrite rep_eq_val_true.
             * destruct (Term_eqb_relval_spec tl1 tr1); cbn; subst; arw.
               destruct (Term_eqb_relval_spec tl2 tr2); subst; arw.
-              destruct a as (Hl1 & Hr1 & eql1r1).
-              destruct a0 as (Hl2 & Hr2 & eql2r2).
-              subst.
-              apply secLeakT_spec in Hl1. apply secLeakT_spec in Hl2.
-              destruct Hl1, Hl2.
-              constructor; cbn. intros ι Hwco; cbn.
-              specialize (fromEntails0 ι Hwco I). specialize (fromEntails1 ι Hwco I).
-              cbn in *. unfold instpred_formula_secLeak in fromEntails0, fromEntails1.
+              andor_secLeak_case.
               split; intros _.
               -- repeat destruct inst; cbn; rv_crush.
               -- easy.
@@ -1628,14 +1633,7 @@ Module Type GenericSolverOn
               by rewrite rep_eq_val_true.
             * destruct (Term_eqb_relval_spec tl1 tr1); cbn; subst; arw.
               destruct (Term_eqb_relval_spec tl2 tr2); subst; arw.
-              destruct a as (Hl1 & Hr1 & eql1r1).
-              destruct a0 as (Hl2 & Hr2 & eql2r2).
-              subst.
-              apply secLeakT_spec in Hl1. apply secLeakT_spec in Hl2.
-              destruct Hl1, Hl2.
-              constructor; cbn. intros ι Hwco; cbn.
-              specialize (fromEntails0 ι Hwco I). specialize (fromEntails1 ι Hwco I).
-              cbn in *. unfold instpred_formula_secLeak in fromEntails0, fromEntails1.
+              andor_secLeak_case.
               split; intros H.
               -- repeat destruct inst; cbn; rv_crush.
               -- easy.
