@@ -1711,6 +1711,30 @@ Section AdequacyTools.
       rewrite inst_subst. now rewrite inst_sub_wk1.
     Qed.
 
+    (* A safe VC makes the concrete triple run, for any word function and
+       any `self`: the plain VC (`None`) and the loop VC both unfold to this
+       `SHeapSpec.run`.  The world is pinned: cfg_postprocess is stated at
+       [ctx], from which `apply` cannot recover wnil (MicroSail's
+       symbolic_vcgen_fuel_soundness does the same). *)
+    Lemma htrip_of_vc {Γ : LCtx} {self : option (SelfCall (Γ ▻ "a"∷ty_xlenbits))}
+        {pre : Assertion (Γ ▻ "a"∷ty_xlenbits)} (instrs : gmap (bv xlenbits) AnnotInstr)
+        (cexit : RelVal ty_xlenbits) {fuel : nat}
+        {post : Assertion (Γ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)}
+        {tbl : SInstrTable (wlctx Γ)} {exits : SExitTable (wlctx Γ)}
+        (Hverif : safeE (Contracts.cfg_postprocess
+            (SHeapSpec.run (sexec_triple_addr self pre tbl exits fuel post (w := wnil))))) :
+      forall wds : bv xlenbits -> bv word,
+        cexec_triple_addr self pre instrs wds cexit fuel post tbl exits (λ _ _, True) [].
+    Proof.
+      intros wds.
+      apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.
+      apply (LogicalSoundness.psafe_safe (w := wnil)) in Hverif; [|done].
+      revert Hverif.
+      apply rcfg_triple_verification_condition.
+      - easy.
+      - constructor.
+    Qed.
+
     (* THE LOOP VC's soundness (PLAN-arrv-auto R2): as above, but the run
        may call its own block `b` back at the head, which costs the
        self-call's premise, LATER (the Löb IH of blockSound_of_loop_vc).  The
@@ -1740,16 +1764,7 @@ Section AdequacyTools.
              ExitCond) -∗
           myWP2_step ExitCond.
     Proof.
-      assert (Htrip : forall wds : bv xlenbits -> bv word,
-                 cexec_triple_addr (Some (self_of_blk b)) pre instrs wds
-                   cexit fuel post tbl exits (λ _ _, True) []).
-      { intros wds.
-        apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.
-        apply (LogicalSoundness.psafe_safe (w := wnil)) in Hverif; [|done].
-        revert Hverif.
-        apply rcfg_loop_verification_condition.
-        - easy.
-        - constructor. }
+      pose proof (htrip_of_vc instrs cexit Hverif) as Htrip.
       iIntros "#Hbs #Hself" (a) "Hpre Hk".
       iPoseProof (sound_cexec_triple_addr_myWP2_w words ExitCond Hif Hef Htrip with "Hbs")
         as "Hrun".
@@ -1930,19 +1945,7 @@ Section AdequacyTools.
              ExitCond) -∗
           myWP2_loop ExitCond.
     Proof.
-      assert (Htrip : forall wds : bv xlenbits -> bv word,
-                 cexec_triple_addr None pre instrs wds
-                   cexit fuel post tbl exits (λ _ _, True) []).
-      { intros wds.
-        apply (safeE_safe env.nil), cfg_postprocess_sound in Hverif.
-        (* the world pinned: cfg_postprocess is stated at [ctx], from which
-           `apply` cannot recover wnil (MicroSail's symbolic_vcgen_fuel_soundness
-           does the same) *)
-        apply (LogicalSoundness.psafe_safe (w := wnil)) in Hverif; [|done].
-        revert Hverif.
-        apply rcfg_verification_condition.
-        - easy.
-        - constructor. }
+      pose proof (htrip_of_vc instrs cexit Hverif) as Htrip.
       (* the run takes a step first; a whole-program bridge only needs the loop *)
       iIntros (a) "Hpre Hk". iApply myWP2_step_loop.
       iApply (sound_cexec_triple_addr_myWP2 ExitCond Hif Hef Htrip Hbs $! a
