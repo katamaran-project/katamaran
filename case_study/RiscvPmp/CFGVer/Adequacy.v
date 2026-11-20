@@ -1893,7 +1893,7 @@ Section AdequacyTools.
       destruct Hsync as (y & ->).
       (* 5. The one stop is the exit: the loop post's pc equation. *)
       rewrite Contracts.loop_post_interpret.
-      iEval (rewrite -(blk_span_eq v b ab Hstrip)) in "Hinstrs".
+      iEval (rewrite <- (blk_span_eq v b ab Hstrip)) in "Hinstrs".
       iDestruct "Hpost" as "[[%Hex _] HQ]".
       iApply exitCondImpliesMyWP2_loop.
       iApply "Hk". unfold blk_exit. rewrite <- Hex. iFrame.
