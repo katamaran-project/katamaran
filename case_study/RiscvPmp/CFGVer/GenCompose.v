@@ -131,16 +131,6 @@ Section SegCompose.
      projection is the program, which is faithful to the contract's table,
      and whose blocks are all the contract's own (sound by annotsValid).
      ====================================================================== *)
-  Lemma blocksSound_of_map (words : bv xlenbits -> bv word)
-      (M : gmap (bv xlenbits) AnnotInstr) :
-    (forall v ai, M !! v = Some ai ->
-       forall b, ai_block ai = Some b -> blkValid b) ->
-    ⊢ blocksSound words M.
-  Proof.
-    intros HM. iIntros "!>" (v ai b) "%Hlk %Hb".
-    iApply (HM v ai Hlk b Hb Σ GS words v).
-  Qed.
-
   Lemma contract_run {R : LCtx} (c : @CFGVerifierContract R)
       (Hc : ValidCFGVerifierContract c)
       (ι : Valuation R) (pbase : bv xlenbits) (P : gmap (bv xlenbits) AST)
@@ -177,13 +167,15 @@ Section SegCompose.
       + exact Hif. }
     assert (Hbs : forall words,
                ⊢ blocksSound words (instrs_of_list pbase annot ∪ (AST_AnnotInstr <$> P))).
-    { intros words. apply blocksSound_of_map.
-      intros v ai Hlk. apply lookup_union_Some_raw in Hlk as [Hl|[_ Hr]].
-      + apply instrs_of_list_elem_of in Hl.
-        unfold annotsValid in Hval. rewrite List.Forall_forall in Hval.
-        exact (Hval _ Hl).
-      + rewrite lookup_fmap in Hr. destruct (P !! v); cbn in Hr; [|discriminate].
-        injection Hr as <-. discriminate. }
+    { intros words. iIntros "!>" (v ai b) "%Hlk %Hb".
+      assert (Hbv : blkValid b).
+      { apply lookup_union_Some_raw in Hlk as [Hl|[_ Hr]].
+        + apply instrs_of_list_elem_of in Hl.
+          unfold annotsValid in Hval. rewrite List.Forall_forall in Hval.
+          exact (Hval _ Hl b Hb).
+        + rewrite lookup_fmap in Hr. destruct (P !! v); cbn in Hr; [|discriminate].
+          injection Hr as <-. discriminate. }
+      iApply (Hbv Σ GS words v). }
     rewrite <- HM.
     exact (sound_scfg_verification_condition_myWP2 Hv ExitCond HifM Hef Hbs).
   Qed.
