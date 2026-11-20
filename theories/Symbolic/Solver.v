@@ -1272,11 +1272,23 @@ Module Type GenericSolverOn
           apply bv.cons_inj in HL as [? ?]; apply bv.cons_inj in HR as [? ?]; subst; reflexivity.
       Qed.
 
-      Lemma simplify_eq_val_spec [σ] (t : STerm σ w) (v : Val σ) :
-        instpred (simplify_eq_val (fun {σ} t1 t2 => dlist_eq t1 t2) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
+      (* `simplify_eq_val_spec` and `simplify_propeq_val_spec` (below), over
+         any `dl`: it occurs only in the var case and the default binop/unop
+         cases. IH uses are instantiated explicitly: with a variable `dl` an
+         evar-instantiated `rewrite IHt` times out. *)
+      Lemma simplify_eq_val_spec_gen {dl : ∀ {σ}, STerm σ w → STerm σ w → DList w}
+        (Hvar : ∀ σ (t : STerm σ w) (v : Val σ),
+            instpred (dl t (term_val σ v)) ⊣⊢ repₚ (ty.valToRelVal v) t)
+        (Hbin : ∀ σ σ1 σ2 (op : BinOp σ1 σ2 σ) (t1 : STerm σ1 w) (t2 : STerm σ2 w) (v : Val σ),
+            instpred (simplify_eq_binop_default_val (@dl) op t1 t2 v) ⊣⊢
+              repₚ (ty.valToRelVal v) (term_binop op t1 t2))
+        (Hun : ∀ σ1 σ2 (op : UnOp σ1 σ2) (t : STerm σ1 w) (v : Val σ2),
+            instpred (simplify_eq_unop_default_val (@dl) op t v) ⊣⊢
+              repₚ (ty.valToRelVal v) (term_unop op t))
+        [σ] (t : STerm σ w) (v : Val σ) :
+        instpred (simplify_eq_val (@dl) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
       Proof.
-        induction t; cbn [simplify_eq_val]; auto.
-        - arw.
+        induction t; cbn [simplify_eq_val]; [apply Hvar|..]; auto.
         - destruct eq_dec; arw; unfold ty.valToRelVal; rewrite <- eq_val_rep_l.
           + by subst.
           + constructor. intros.
@@ -1289,34 +1301,35 @@ Module Type GenericSolverOn
         - destruct op; cbn; auto.
           + (*and*) destruct v; cbn; arw. rewrite simplify_bool_spec. reflexivity.
           + (*or*) destruct v; cbn; arw. rewrite simplify_bool_neg_spec. reflexivity.
-          + (*pair*) destruct v; cbn; arw. rewrite IHt1 IHt2.
+          + (*pair*) destruct v; cbn; arw. rewrite (IHt1 v) (IHt2 v0).
             apply repₚ_term_prod_valToRelVal.
           + (*cons*) destruct v; cbn; arw; try (by rewrite rep_neq_nil_cons).
-            rewrite IHt1 IHt2; arw.
+            rewrite (IHt1 v) (IHt2 v0); arw.
             change (ty.valToRelVal (σ := ty.list _) (v :: v0)) with (ty.liftBinOpRV cons (ty.valToRelVal v) (ty.valToRelVal (σ := ty.list _) v0)).
             by rewrite <- rep_term_cons_sync.
           + (*bvapp*) unfold simplify_eq_binop_bvapp_val.
-            destruct bv.appView; arw. rewrite IHt1 IHt2.
+            destruct bv.appView; arw. rewrite (IHt1 xs) (IHt2 ys).
             apply repₚ_term_bvapp_valToRelVal.
           + (*bvcons*) unfold simplify_eq_binop_bvcons_val.
-            destruct bv.view; arw. rewrite IHt1 IHt2.
+            destruct bv.view; arw. rewrite (IHt1 b) (IHt2 xs).
             apply repₚ_term_bvcons_valToRelVal.
           + (*relop*) destruct v; cbn; arw.
         - destruct op; cbn; auto.
           + (*inl*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
+            all: try rewrite (IHt v); constructor; intros ι _; unfold repₚ;
               change (inst (term_inl t) ι) with (uop.evalRel (@uop.inl _ σ1 σ2) (inst t ι));
               destruct inst; cbn; split; intro H; now inversion H.
           + (*inr*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
+            all: try rewrite (IHt v); constructor; intros ι _; unfold repₚ;
               change (inst (term_inr t) ι) with (uop.evalRel (@uop.inr _ σ1 σ2) (inst t ι));
               destruct inst; cbn; split; intro H; now inversion H.
-          + (*neg*) unfold simplify_eq_unop_neg_val; arw.
+          + (*neg*) unfold simplify_eq_unop_neg_val.
+            rewrite (IHt (Z.opp v)) ?repₚ_term_neg'. try reflexivity. all: arw.
           + (*not*) destruct v; cbn; arw.
           + (*signed*)
             rewrite /simplify_eq_unop_signed_val -andb_lazy_alt.
             destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
+            * rewrite (IHt (bv.of_Z v)). constructor. intros ι Hpc. cbn.
               destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
               1-2: subst; rewrite bv.signed_eq_z; intuition; lia.
               1: rewrite <- HL; by rewrite bv.of_Z_signed.
@@ -1331,7 +1344,7 @@ Module Type GenericSolverOn
           + (*unsigned*)
             rewrite /simplify_eq_unop_unsigned_val -andb_lazy_alt.
             destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
+            * rewrite (IHt (bv.of_Z v)). constructor. intros ι Hpc. cbn.
               destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
               1-2: subst; rewrite bv.unsigned_eq_z; intuition; lia.
               1: rewrite <- HL; by rewrite bv.of_Z_unsigned.
@@ -1346,25 +1359,34 @@ Module Type GenericSolverOn
         - induction IH.
           + now destruct v.
           + destruct v as [vs v]; arw. cbn.
-            rewrite instpred_dlist_cat.
-            rewrite q.
-            rewrite repₚ_term_tuple_snoc.
-            apply bi.sep_proper; eauto.
+            rewrite ?instpred_dlist_cat (q v) repₚ_term_tuple_snoc.
+            apply bi.sep_proper; [exact (IHIH vs)|reflexivity].
         - unfold simplify_eq_union_val.
           destruct unionv_unfold as [K2 v2] eqn:?.
           apply (f_equal (unionv_fold U)) in Heqs.
           rewrite unionv_fold_unfold in Heqs. subst.
           destruct eq_dec as [->|e]; arw.
-          now rewrite (repₚ_unionv_neq e).
+          all: first [ now rewrite (repₚ_unionv_neq e)
+                     | cbn [eq_rect_r eq_rect eq_sym];
+                       rewrite (IHt v2) ?repₚ_unionv_fold; reflexivity ].
         - rewrite -(recordv_fold_unfold R v).
           rewrite repₚ_term_record.
           generalize (recordv_unfold R v); intros vs.
           unfold simplify_eq_record_val.
           rewrite recordv_unfold_fold.
-          induction IH; destruct (env.view vs); arw.
-          rewrite IHIH.
-          rewrite q.
+          induction IH; [destruct (env.view vs); arw
+                        |destruct (env.view vs) as [vs' v']; arw].
+          rewrite (IHIH vs') (q v').
           apply repₚ_namedenv_snoc.
+      Qed.
+
+      Lemma simplify_eq_val_spec [σ] (t : STerm σ w) (v : Val σ) :
+        instpred (simplify_eq_val (fun {σ} t1 t2 => dlist_eq t1 t2) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
+      Proof.
+        apply (simplify_eq_val_spec_gen (dl := fun σ t1 t2 => dlist_eq t1 t2)).
+        - intros; arw.
+        - exact (@simplify_eq_binop_default_val_spec).
+        - exact (@simplify_eq_unop_default_val_spec).
       Qed.
       #[local] Opaque simplify_eq_val.
       #[local] Hint Resolve simplify_eq_val_spec : core.
@@ -1532,6 +1554,11 @@ Module Type GenericSolverOn
                | H : context[if ?c then _ else _] |- _ => destruct c
                end;
         cbn in *; subst; try discriminate; try reflexivity; try congruence.
+      (* A bientailment proved pointwise: destruct every instantiated RelVal
+         and close each direction with [rv_crush]. *)
+      Local Ltac rv_close :=
+        constructor; intros ι _; cbn; try unfold instpred_formula_relop;
+        repeat destruct inst; cbn; split; intro H; rv_crush.
 
       (* The [plus] case of [simplify_eq_spec], once [Term_eqb_relval_spec] found
          one operand pair equal and public: the other pair's IH closes it. *)
@@ -1574,14 +1601,10 @@ Module Type GenericSolverOn
           + (*plus*)
             destruct tr using Term_int_case; cbn; arw; try rewrite rep_val_eq_true;
               try (constructor; intros ι _; cbn; lia);
-              try solve [arw; constructor; intros ι _; cbn; destruct inst, inst, inst, inst; cbn;
-              split; intro H; rv_crush];
-              try solve [arw; constructor; intros ι _; cbn; destruct inst, inst, inst; cbn;
-                   split; intro H; rv_crush].
+              try solve [arw; rv_close].
             * by rewrite rep_eq_terms_com.
             * rewrite simplify_eq_val_spec.
-              constructor; intros ι _; cbn. destruct inst, inst; cbn;
-                split; intro H; rv_crush.
+              rv_close.
             * by rewrite rep_eq_terms_com.
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
               { plus_secLeak_case IHtl2 a fromEntails0. }
@@ -1591,30 +1614,21 @@ Module Type GenericSolverOn
               { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
               { plus_secLeak_case IHtl1 a fromEntails0. }
-              arw. constructor; intros ι _; cbn.
-              destruct inst, inst, inst, inst; cbn;
-                split; intro H; rv_crush.
+              arw. rv_close.
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
               { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
               { plus_secLeak_case IHtl1 a fromEntails0. }
-              arw. constructor; intros ι _; cbn.
-              destruct inst, inst, inst, inst; cbn;
-                split; intro H; rv_crush.
+              arw. rv_close.
           + (*minus*) unfold simplify_eq_binop_minus.
             clear IHtl1 IHtl2.
             destruct tl2 using Term_int_case; arw; cbn.
             all: try by rewrite simplify_eq_binop_minus_default_spec.
             destruct i.
-            * rewrite instpred_dlist_singleton. constructor. intros ι _. cbn.
-              unfold instpred_formula_relop. destruct inst, inst; cbn.
-              split; intro H; rv_crush.
+            * rewrite instpred_dlist_singleton. rv_close.
             * by rewrite simplify_eq_binop_minus_default_spec.
             * by rewrite simplify_eq_binop_minus_default_spec.
-          + (*times*) unfold simplify_eq_binop_times. arw.
-            constructor; intros ι _; cbn.
-            repeat destruct inst; cbn;
-              split; intro H; rv_crush.
+          + (*times*) unfold simplify_eq_binop_times. arw. rv_close.
           + (*and*)
             destruct tr using Term_bool_case; cbn; arw.
             * apply rep_eq_terms_com.
@@ -1864,94 +1878,10 @@ Module Type GenericSolverOn
       Lemma simplify_propeq_val_spec [σ] (t : STerm σ w) (v : Val σ) :
         instpred (simplify_eq_val (fun {σ} t1 t2 => dlist_propeq t1 t2) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
       Proof.
-        induction t; cbn [simplify_eq_val]; auto.
-        - arw.
-        - destruct eq_dec; arw; unfold ty.valToRelVal; rewrite <- eq_val_rep_l.
-          + by subst.
-          + constructor. intros.
-            split; intros.
-            * contradiction.
-            * inversion H0. congruence.
-        - destruct eq_dec as [->|n]; arw.
-        - destruct op; cbn; auto.
-          + (*and*) destruct v; cbn; arw. rewrite simplify_bool_spec. reflexivity.
-          + (*or*) destruct v; cbn; arw. rewrite simplify_bool_neg_spec. reflexivity.
-          + (*pair*) destruct v; cbn; arw. rewrite IHt1 IHt2.
-            apply repₚ_term_prod_valToRelVal.
-          + (*cons*) destruct v; cbn; arw; try (by rewrite rep_neq_nil_cons).
-            rewrite IHt1 IHt2; arw.
-            change (ty.valToRelVal (σ := ty.list _) (v :: v0)) with (ty.liftBinOpRV cons (ty.valToRelVal v) (ty.valToRelVal (σ := ty.list _) v0)).
-            by rewrite <- rep_term_cons_sync.
-          + (*bvapp*) unfold simplify_eq_binop_bvapp_val.
-            destruct bv.appView; arw. rewrite IHt1 IHt2.
-            apply repₚ_term_bvapp_valToRelVal.
-          + (*bvcons*) unfold simplify_eq_binop_bvcons_val.
-            destruct bv.view; arw. rewrite IHt1 IHt2.
-            apply repₚ_term_bvcons_valToRelVal.
-          + (*relop*) destruct v; cbn; arw.
-        - destruct op; cbn; auto.
-          + (*inl*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
-              change (inst (term_inl t) ι) with (uop.evalRel (@uop.inl _ σ1 σ2) (inst t ι));
-              destruct inst; cbn; split; intro H; now inversion H.
-          + (*inr*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
-              change (inst (term_inr t) ι) with (uop.evalRel (@uop.inr _ σ1 σ2) (inst t ι));
-              destruct inst; cbn; split; intro H; now inversion H.
-          + (*neg*) unfold simplify_eq_unop_neg_val; arw.
-          + (*not*) destruct v; cbn; arw.
-          + (*signed*)
-            rewrite /simplify_eq_unop_signed_val -andb_lazy_alt.
-            destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
-              destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
-              1-2: subst; rewrite bv.signed_eq_z; intuition; lia.
-              1: rewrite <- HL; by rewrite bv.of_Z_signed.
-              1: rewrite <- HR; by rewrite bv.of_Z_signed.
-            * rewrite instpred_dlist_error.
-              iSplit; [iIntros ([])|].
-              iIntros "Hsimpl".
-              iDestruct (repₚ_inversion_term_signed with "Hsimpl")
-                as "(%bv & %Heq & Hrep)".
-              destruct bv as [a b]; cbn in *.
-              pose proof (bv.signed_bounds a). inversion Heq. lia.
-          + (*unsigned*)
-            rewrite /simplify_eq_unop_unsigned_val -andb_lazy_alt.
-            destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
-              destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
-              1-2: subst; rewrite bv.unsigned_eq_z; intuition; lia.
-              1: rewrite <- HL; by rewrite bv.of_Z_unsigned.
-              1: rewrite <- HR; by rewrite bv.of_Z_unsigned.
-            * rewrite instpred_dlist_error.
-              iSplit; [iIntros ([])|].
-              iIntros "Hsimpl".
-              iDestruct (repₚ_inversion_term_unsigned with "Hsimpl")
-                as "(%bv & %Heq & Hrep)".
-              destruct bv as [a b]; cbn in *.
-              pose proof (bv.unsigned_bounds a). inversion Heq. subst. lia.
-        - induction IH.
-          + now destruct v.
-          + destruct v as [vs v]; arw. cbn.
-            rewrite instpred_dlist_cat.
-            rewrite q.
-            rewrite repₚ_term_tuple_snoc.
-            apply bi.sep_proper; eauto.
-        - unfold simplify_eq_union_val.
-          destruct unionv_unfold as [K2 v2] eqn:?.
-          apply (f_equal (unionv_fold U)) in Heqs.
-          rewrite unionv_fold_unfold in Heqs. subst.
-          destruct eq_dec as [->|e]; arw.
-          now rewrite (repₚ_unionv_neq e).
-        - rewrite -(recordv_fold_unfold R v).
-          rewrite repₚ_term_record.
-          generalize (recordv_unfold R v); intros vs.
-          unfold simplify_eq_record_val.
-          rewrite recordv_unfold_fold.
-          induction IH; destruct (env.view vs); arw.
-          rewrite IHIH.
-          rewrite q.
-          apply repₚ_namedenv_snoc.
+        apply (simplify_eq_val_spec_gen (dl := fun σ t1 t2 => dlist_propeq t1 t2)).
+        - intros; arw.
+        - exact (@simplify_propeq_binop_default_val_spec).
+        - exact (@simplify_propeq_unop_default_val_spec).
       Qed.
       #[local] Hint Resolve simplify_propeq_val_spec : core.
 
