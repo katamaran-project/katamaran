@@ -1087,7 +1087,7 @@ Section CFGVerificationDerived.
        to the contract-level valuation ιΣ. *)
     Lemma forgetting_rnenv_inst {Σ' : LCtx} {wa wb : World} (θ : Acc wa wb) (ζ : Sub Σ' wa)
         (ιΣ : NamedEnv RelVal Σ') (Q : Pred wb) :
-      (forall ι, inst (persist ζ θ) ι = ιΣ -> Q ι) ->
+      (forall ι : Valuation wb, inst (persist ζ θ : Sub Σ' wb) ι = ιΣ -> Q ι) ->
       (forgetting θ (ℛ⟦RNEnv LVar Σ'⟧ ιΣ ζ) ⊢ Q)%I.
     Proof.
       intros HQ.
