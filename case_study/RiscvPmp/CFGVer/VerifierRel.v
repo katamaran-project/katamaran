@@ -1618,6 +1618,23 @@ Section CFGVerificationDerived.
       (tbl : SInstrTable (wlctx Σ)) (exits : SExitTable (wlctx Σ)) : Prop :=
       CHeapSpec.run (cexec_triple_addr self req instrs words cexit fuel ens tbl exits).
 
+    (* One lemma over `self`; the plain VC (`None`) and the loop VC (PLAN-arrv-auto
+       D5: the loop's own block called back at its head) are its corollaries. *)
+    Lemma rcfg_triple_verification_condition {Σ : LCtx}
+      (self : option (SelfCall (Σ ▻ "a"∷ty_xlenbits)))
+      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
+      (words : bv xlenbits -> bv word)
+      (cexit : RelVal ty_xlenbits) (fuel : nat)
+      (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits))
+      (tbl : SInstrTable (wlctx Σ)) (exits : SExitTable (wlctx Σ)) {w} :
+      ⊢ RSat LogicalSoundness.RProp (w := w)
+          (ccfg_verification_condition self req instrs words cexit fuel ens tbl exits)
+          (SHeapSpec.run (sexec_triple_addr self req tbl exits fuel ens (w := w))).
+    Proof.
+      unfold ccfg_verification_condition.
+      rsolve.
+    Qed.
+
     Lemma rcfg_verification_condition {Σ : LCtx}
       (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
       (words : bv xlenbits -> bv word)
@@ -1627,13 +1644,8 @@ Section CFGVerificationDerived.
       ⊢ RSat LogicalSoundness.RProp (w := w)
           (ccfg_verification_condition None req instrs words cexit fuel ens tbl exits)
           (scfg_verification_condition req tbl exits fuel ens w).
-    Proof.
-      unfold ccfg_verification_condition, scfg_verification_condition.
-      rsolve.
-    Qed.
+    Proof. exact (rcfg_triple_verification_condition None req instrs words cexit fuel ens tbl exits). Qed.
 
-    (* The same for a LOOP VC (PLAN-arrv-auto D5): only `self` differs, the
-       loop's own block called back at its head. *)
     Lemma rcfg_loop_verification_condition (b : BlkAnnot)
       (req : Assertion (blk_ctx b ▻ "a"∷ty_xlenbits)) (instrs : gmap (bv xlenbits) AnnotInstr)
       (words : bv xlenbits -> bv word)
@@ -1645,8 +1657,8 @@ Section CFGVerificationDerived.
              ens tbl exits)
           (scfg_loop_verification_condition b req tbl exits fuel ens w).
     Proof.
-      unfold ccfg_verification_condition, scfg_loop_verification_condition.
-      rsolve.
+      exact (rcfg_triple_verification_condition (Some (self_of_blk b))
+               req instrs words cexit fuel ens tbl exits).
     Qed.
 
     #[export] Instance refine_compat_cfg_verification_condition {Σ : LCtx}
