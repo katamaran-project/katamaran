@@ -35,6 +35,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSubResult
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSub2.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
+From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.
 
 (* ---- 1. rsa_spike_sub2 IS A VALID BLOCK --------------------------------- *)
 
