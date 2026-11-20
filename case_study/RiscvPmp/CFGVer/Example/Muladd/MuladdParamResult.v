@@ -148,7 +148,7 @@ Proof.
   (* unfold BEFORE the change: unfolding after it re-introduces an
      xlenbits-indexed bv.unsigned that Hb (now at 32) does not match *)
   unfold mlenN in *. change xlenbits with 32%nat in *.
-  rewrite MuladdParamClose.unsigned_shiftr_c bv.unsigned_add. unfold bv.truncz.
+  rewrite unsigned_shiftr_c bv.unsigned_add. unfold bv.truncz.
   replace (bv.unsigned (@bv.of_N 5 5)) with 5%Z by reflexivity.
   replace (bv.unsigned (@bv.of_N 32 31)) with 31%Z by reflexivity.
   rewrite nat_N_Z Z2Nat.id; [|apply Z.div_pos; lia].
@@ -163,7 +163,7 @@ Proof. now rewrite bv.of_N_add. Qed.
 Lemma shiftl2_ofN (k : N) : (k < 1073741824)%N ->
   bv.shiftl (@bv.of_N xlenbits k) (@bv.of_N 5 2) = bv.of_N (4 * k).
 Proof. change xlenbits with 32%nat in *.
-  intros Hk. apply bv.unsigned_inj. rewrite MuladdParamClose.unsigned_shiftl_c unsigned_of_N_small; [|lia].
+  intros Hk. apply bv.unsigned_inj. rewrite unsigned_shiftl_c unsigned_of_N_small; [|lia].
   rewrite unsigned_of_N_small; [|lia]. unfold bv.truncz.
   replace (bv.unsigned (@bv.of_N 5 2)) with 2%Z by reflexivity.
   cbn [Z.of_nat Z.pow]. rewrite Z.mod_small; [|cbn; lia]. lia.
@@ -185,7 +185,7 @@ Lemma land_mask_nz (k : N) : (k < 4294967296)%N -> (N.modulo k 1073741824 <> 0)%
   bv.land (@bv.of_N xlenbits k) (bv.of_N 1073741823) <> bv.zero.
 Proof.
   intros Hk Hm E. apply (f_equal bv.unsigned) in E.
-  rewrite (MuladdParamClose.unsigned_land_ones _ _ 30) in E; [|reflexivity].
+  rewrite (unsigned_land_ones _ _ 30) in E; [|reflexivity].
   rewrite unsigned_of_N_small in E; [|lia].
   change (bv.unsigned (@bv.zero xlenbits)) with 0%Z in E.
   apply Hm. change (2 ^ Z.of_N 30)%Z with 1073741824%Z in E.
@@ -193,7 +193,7 @@ Proof.
 Qed.
 
 Lemma sext_idx (b : bv xlenbits) p : @bv.sext xlenbits b xlenbits p = b.
-Proof. exact (MuladdParamClose.sext_id32 b p). Qed.
+Proof. exact (sext_id32 b p). Qed.
 
 (* ---- 4. THE END THEOREM, FOR EVERY HEADER b ------------------------------ *)
 
@@ -331,11 +331,11 @@ Proof.
     assert (P1 : b <> bv.zero).
     { intros E. apply (f_equal bv.unsigned) in E. change (bv.unsigned (@bv.zero xlenbits)) with 0%Z in E. lia. }
     assert (P2 : bv.ult (@bv.of_N xlenbits 31) b).
-    { apply MuladdParamClose.Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
+    { apply Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
     assert (P3 : bv.ult (@bv.of_N xlenbits 64) b).
-    { apply MuladdParamClose.Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
+    { apply Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
     assert (P4 : bv.ult b (@bv.of_N xlenbits 65536)).
-    { apply MuladdParamClose.Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
+    { apply Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
     assert (P5 : bv.land (@bv.of_N xlenbits (N.of_nat (mlenN b) - 1)) (bv.of_N 1073741823) <> bv.zero).
     { apply land_mask_nz; [lia|]. rewrite N.mod_small; lia. }
     assert (P6 : bv.land (@bv.of_N xlenbits (1073741823 + N.of_nat (mlenN b))) (bv.of_N 1073741823) <> bv.zero).

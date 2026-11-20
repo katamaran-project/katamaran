@@ -138,7 +138,7 @@ Proof.
   assert (Hc : data_count (sub2_call_ι init_addr xa xb sp h)
                  (t_limbs (term_var "h")) = limbs h).
   { unfold data_count. cbn -[bv.add bv.shiftr bv.of_N bv.of_Z bv.sext limbs].
-    rewrite (MuladdParamClose.sext_id32 h) (limbs_bv h ltac:(lia)).
+    rewrite (sext_id32 h) (limbs_bv h ltac:(lia)).
     rewrite bv.bin_of_N_small; [apply Nat2N.id|].
     unfold limbs. change (bv.exp2 xlenbits) with 4294967296%N.
     rewrite N2Nat.id. apply N.div_lt_upper_bound; lia. }
@@ -189,9 +189,9 @@ Proof.
   - (* the facts: 0 < h < 2^16 *)
     intros Σ' H'. unfold s1b_facts. cbn -[bv.ult bv.of_N].
     iSplit; (iSplit; [iPureIntro | done]).
-    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply MuladdParamClose.Z_ult. unfold bv.unsigned. replace (bv.bin bv.zero) with 0%N by reflexivity.
+    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply Z_ult. unfold bv.unsigned. replace (bv.bin bv.zero) with 0%N by reflexivity.
       apply N2Z.inj_lt. exact (proj1 Hh).
-    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply MuladdParamClose.Z_ult. unfold bv.unsigned. replace (bv.bin (bv.of_N 65536)) with 65536%N by reflexivity.
+    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply Z_ult. unfold bv.unsigned. replace (bv.bin (bv.of_N 65536)) with 65536%N by reflexivity.
       apply N2Z.inj_lt. exact (proj2 Hh).
   - (* data_ok *)
     unfold s1b_data. cbn [data_ok]. rewrite Hxa Hxb Hc Hf.

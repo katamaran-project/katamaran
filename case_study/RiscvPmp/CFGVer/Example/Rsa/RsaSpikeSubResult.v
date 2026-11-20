@@ -136,7 +136,7 @@ Lemma limbs_bv (h : bv xlenbits) : (bv.bin h < 65536)%N ->
   = @bv.of_N xlenbits (N.of_nat (limbs h)).
 Proof.
   intros Hh. unfold limbs. change xlenbits with 32%nat in *. apply bv.unsigned_inj.
-  rewrite bv.unsigned_add MuladdParamClose.unsigned_shiftr_c bv.unsigned_add bv.unsigned_of_Z.
+  rewrite bv.unsigned_add unsigned_shiftr_c bv.unsigned_add bv.unsigned_of_Z.
   unfold bv.truncz.
   replace (bv.unsigned (@bv.of_N 5 5)) with 5%Z by reflexivity.
   replace (bv.unsigned (@bv.of_N 32 63)) with 63%Z by reflexivity.
@@ -184,7 +184,7 @@ Proof.
   assert (Hc : data_count (sub_call_ι init_addr xa xb h)
                  (t_limbs (term_var "h")) = limbs h).
   { unfold data_count. cbn -[bv.add bv.shiftr bv.of_N bv.of_Z bv.sext limbs].
-    rewrite (MuladdParamClose.sext_id32 h) (limbs_bv h ltac:(lia)).
+    rewrite (sext_id32 h) (limbs_bv h ltac:(lia)).
     rewrite bv.bin_of_N_small; [apply Nat2N.id|].
     unfold limbs. change (bv.exp2 xlenbits) with 4294967296%N.
     rewrite N2Nat.id. apply N.div_lt_upper_bound; lia. }
@@ -216,9 +216,9 @@ Proof.
   - (* the facts: 0 < h < 2^16 *)
     intros Σ' H'. unfold s1a_facts. cbn -[bv.ult bv.of_N].
     iSplit; (iSplit; [iPureIntro | done]).
-    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply MuladdParamClose.Z_ult. unfold bv.unsigned. replace (bv.bin bv.zero) with 0%N by reflexivity.
+    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply Z_ult. unfold bv.unsigned. replace (bv.bin bv.zero) with 0%N by reflexivity.
       apply N2Z.inj_lt. exact (proj1 Hh).
-    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply MuladdParamClose.Z_ult. unfold bv.unsigned. replace (bv.bin (bv.of_N 65536)) with 65536%N by reflexivity.
+    + match goal with |- ?P /\ ?P => cut P; [intros HP; exact (conj HP HP)|] end. apply Z_ult. unfold bv.unsigned. replace (bv.bin (bv.of_N 65536)) with 65536%N by reflexivity.
       apply N2Z.inj_lt. exact (proj2 Hh).
   - (* data_ok *)
     unfold s1a_data. cbn [data_ok]. rewrite Hxa Hxb Hc.
