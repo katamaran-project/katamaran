@@ -18,7 +18,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
 Definition t_inc {Σ} (a : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd a (term_val ty_xlenbits (bv.of_Z 1)).

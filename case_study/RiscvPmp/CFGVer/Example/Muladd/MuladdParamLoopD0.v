@@ -14,7 +14,7 @@
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopD.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
 Definition d0_instrs : list AST :=
   [ LOAD (bv.of_Z (-4)) T1 T2 false WORD

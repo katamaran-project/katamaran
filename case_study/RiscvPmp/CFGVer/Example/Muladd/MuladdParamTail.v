@@ -19,7 +19,7 @@ From Katamaran Require RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopG
   RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopI RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopK
   RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopM.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
 Definition t_off {Σ} (t : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
   term_binop bop.bvadd t (term_val ty_xlenbits (bv.of_Z z)).
