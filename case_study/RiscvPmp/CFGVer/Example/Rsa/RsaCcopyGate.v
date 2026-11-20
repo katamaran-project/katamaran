@@ -25,7 +25,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Rsa.RsaCcopy.
 
 (* q: the code base; x, y: dst and src (A1, A2); n: the byte length (A3);

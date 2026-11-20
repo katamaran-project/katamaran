@@ -25,7 +25,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.GenSegment
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.GenCompose
-     RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose
+     RiscvPmp.CFGVer.VCClose
      RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSub
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeSubResult

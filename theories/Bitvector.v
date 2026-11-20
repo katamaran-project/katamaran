@@ -3423,3 +3423,87 @@ Module bv_solve_Ltac.
     solveBvManual.
   Qed.
 End bv_solve_Ltac.
+
+(* ------------------------------------------------------------------------- *)
+(* Generic unsigned-arithmetic lemmas for the CFGVer closers (moved from      *)
+(* Example/Muladd/MuladdParamClose.v, PLAN-cleanup-2 C1).                     *)
+(* ------------------------------------------------------------------------- *)
+From Coq Require Import NArith.NArith.
+Local Unset Implicit Arguments.
+
+Lemma unsigned_shiftl_c {m k} (x : bv m) (c : bv k) :
+  bv.unsigned (bv.shiftl x c) = ((bv.unsigned x * 2 ^ bv.unsigned c) mod 2 ^ Z.of_nat m)%Z.
+Proof.
+  unfold bv.shiftl. rewrite bv.unsigned_of_Z. unfold bv.truncz.
+  rewrite Z.shiftl_mul_pow2; [reflexivity|]. unfold bv.unsigned; lia.
+Qed.
+
+Lemma unsigned_shiftr_c {m k} (x : bv m) (c : bv k) :
+  bv.unsigned (bv.shiftr x c) = ((bv.unsigned x / 2 ^ bv.unsigned c) mod 2 ^ Z.of_nat m)%Z.
+Proof.
+  unfold bv.shiftr. rewrite bv.unsigned_of_Z. unfold bv.truncz.
+  rewrite Z.shiftr_div_pow2; [reflexivity|]. unfold bv.unsigned; lia.
+Qed.
+
+Lemma unsigned_land_ones {m} (a c : bv m) (n : N) :
+  bv.bin c = N.ones n ->
+  bv.unsigned (bv.land a c) = (bv.unsigned a mod 2 ^ Z.of_N n)%Z.
+Proof.
+  intros Hc. unfold bv.land, bv.unsigned. rewrite Hc. rewrite N.land_ones.
+  rewrite bv.bin_of_N_small.
+  - rewrite N2Z.inj_mod. rewrite N2Z.inj_pow. reflexivity.
+  - eapply N.le_lt_trans; [apply N.Div0.mod_le|].
+    pose proof (bv.unsigned_bounds a) as B. unfold bv.unsigned in B.
+    apply N2Z.inj_lt. rewrite N2Z.inj_pow. cbn [Z.of_N] in *. rewrite nat_N_Z. lia.
+Qed.
+
+(* the same-width sign extension a `lw` produces is the identity *)
+Lemma sext_id32 (b : bv 32) p : @bv.sext 32 b 32 p = b.
+Proof.
+  apply bv.unsigned_inj. unfold bv.sext. cbn [bv.leview]. unfold bv.sext'.
+  etransitivity; [exact (bv.unsigned_app b _)|]. destruct (bv.msb b); cbn; lia.
+Qed.
+
+Lemma unsigned_land_negpow {m} (a c : bv m) (k : N) :
+  (k <= N.of_nat m)%N -> bv.bin c = (N.ones (N.of_nat m) - N.ones k)%N ->
+  bv.unsigned (bv.land a c) = (bv.unsigned a - bv.unsigned a mod 2 ^ Z.of_N k)%Z.
+Proof.
+  intros Hk Hc. unfold bv.land, bv.unsigned. rewrite Hc.
+  pose proof (bv.unsigned_bounds a) as B. unfold bv.unsigned in B.
+  assert (Ha : (bv.bin a < 2 ^ N.of_nat m)%N).
+  { apply N2Z.inj_lt. rewrite N2Z.inj_pow. rewrite nat_N_Z. lia. }
+  assert (L0 : N.ldiff (N.ones k) (N.ones (N.of_nat m)) = 0%N).
+  { apply N.bits_inj; intros i. rewrite N.ldiff_spec. rewrite N.bits_0.
+    destruct (N.lt_ge_cases i k).
+    - rewrite (N.ones_spec_low k i); [|lia]. rewrite (N.ones_spec_low (N.of_nat m) i); [|lia]. reflexivity.
+    - rewrite (N.ones_spec_high k i); [|lia]. reflexivity. }
+  assert (E : N.land (bv.bin a) (N.ones (N.of_nat m) - N.ones k)
+              = N.ldiff (bv.bin a) (N.ones k)).
+  { rewrite (N.sub_nocarry_ldiff _ _ L0).
+    apply N.bits_inj; intros i. rewrite N.land_spec. rewrite N.ldiff_spec. rewrite N.ldiff_spec.
+    destruct (N.lt_ge_cases i (N.of_nat m)).
+    - rewrite (N.ones_spec_low (N.of_nat m) i); [|lia]. reflexivity.
+    - rewrite (N.ones_spec_high (N.of_nat m) i); [|lia].
+      destruct (N.eq_dec (bv.bin a) 0%N) as [Hz|Hn].
+      + rewrite Hz. reflexivity.
+      + rewrite (N.bits_above_log2 (bv.bin a) i). { reflexivity. }
+        apply N.lt_le_trans with (N.of_nat m); [|lia].
+        apply N.log2_lt_pow2; [lia|]. exact Ha. }
+  rewrite E. rewrite N.ldiff_ones_r. rewrite N.shiftl_mul_pow2. rewrite N.shiftr_div_pow2.
+  rewrite bv.bin_of_N_small.
+  - rewrite N2Z.inj_mul. rewrite N2Z.inj_div. rewrite N2Z.inj_pow.
+    rewrite (Z.mod_eq (Z.of_N (bv.bin a))); [|apply Z.pow_nonzero; lia]. lia.
+  - pose proof (N.Div0.mul_div_le (bv.bin a) (2 ^ k)). rewrite N.mul_comm. lia.
+Qed.
+
+(* bv.ult/bv.ule are stated on bv.bin (N), so the unsigned rewrites never
+   reach inside them: move them to unsigned comparisons first *)
+Lemma ult_Z {n} (a b : bv n) : bv.ult a b -> (bv.unsigned a < bv.unsigned b)%Z.
+Proof. unfold bv.ult, bv.unsigned. lia. Qed.
+Lemma ule_Z {n} (a b : bv n) : bv.ule a b -> (bv.unsigned a <= bv.unsigned b)%Z.
+Proof. unfold bv.ule, bv.unsigned. lia. Qed.
+Lemma Z_ult {n} (a b : bv n) : (bv.unsigned a < bv.unsigned b)%Z -> bv.ult a b.
+Proof. unfold bv.ult, bv.unsigned. lia. Qed.
+Lemma Z_ule {n} (a b : bv n) : (bv.unsigned a <= bv.unsigned b)%Z -> bv.ule a b.
+Proof. unfold bv.ule, bv.unsigned. lia. Qed.
+

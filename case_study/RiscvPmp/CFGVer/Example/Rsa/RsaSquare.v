@@ -30,7 +30,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.InvLint.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Rsa.RsaMemcpy.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Rsa.RsaModpowLink.
@@ -166,7 +166,7 @@ Ltac sq_chain :=
         bv.of_N bv.ult bv.ule] in *;
   apply ty.RV_ext; cbn -[Erasure.inst_symprop]; congruence.
 
-(* MuladdParamClose.mb_search / solve_mb_vc with the arm after rv_leaf *)
+(* VCClose.mb_search / solve_mb_vc with the arm after rv_leaf *)
 Ltac mb_search_sq :=
   lazymatch goal with
   | |- exists _, _ =>

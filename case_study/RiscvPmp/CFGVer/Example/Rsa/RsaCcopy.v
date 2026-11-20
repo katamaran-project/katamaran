@@ -28,11 +28,11 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 From Coq Require Import ZArith Lia.
 
 (* ------------------------------------------------------------------------ *)
-(* The closer, extended for this file (kept local: MuladdParamClose's       *)
+(* The closer, extended for this file (kept local: VCClose's       *)
 (* closer serves the muladd/check_scalar VCs, whose leaves must not start   *)
 (* case-splitting every value).  Two leaf shapes the header phase leaves:  *)
 (* `[] ++ v = v` and a ring identity over values that are NOT public (the   *)
@@ -53,7 +53,7 @@ Ltac bv_lin_rw_cc_in H :=
     | rewrite bv.unsigned_mul in H | rewrite unsigned_shiftl_c in H | rewrite unsigned_shiftr_c in H
     | rewrite sext_id32 in H ].
 
-(* MuladdParamClose.bv_lin with subtraction and negation (the limb phase's
+(* VCClose.bv_lin with subtraction and negation (the limb phase's
    addresses are END - c) *)
 Ltac bv_lin_cc :=
   bv_rel_to_Z;
@@ -78,7 +78,7 @@ Ltac bv_lin_cc :=
   unfold bv.unsigned in *; cbn [bv.bin] in *; bv_consts; cbn [Z.of_N] in *;
   Z.to_euclidean_division_equations; lia.
 
-(* MuladdParamClose.rv_leaf with bv_lin_cc, bv.sub/bv.negate kept folded *)
+(* VCClose.rv_leaf with bv_lin_cc, bv.sub/bv.negate kept folded *)
 Ltac rv_leaf_core :=
   (* valToRelVal is the eta-reduced SyncVal: cbn leaves it folded *)
   try unfold ty.valToRelVal in *;
@@ -182,8 +182,6 @@ Definition ccopy_instrs : list AST := List.skipn 2 ccf_instrs.
 (* its loop: instructions 3..12 of ccopy_instrs (+12..+48) *)
 Definition ccl_instrs : list AST := List.firstn 10 (List.skipn 3 ccopy_instrs).
 
-Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd a n.
 Definition t_sub {Σ} (a b : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
   term_binop bop.bvsub a b.
 Definition t_lit {Σ} (k : nat) : Term Σ ty_xlenbits := term_val ty_xlenbits (bv.of_N (N.of_nat k)).
@@ -382,7 +380,6 @@ Definition ccfRec_g (swap : bool) (ts td : string) : @CFGVerifierContract ccfCtx
 Definition ccfRec := ccfRec_g false.
 Definition ccfBlk (ts td : string) : BlkAnnot := ss_blk (ccfSpec_g false ts td).
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 (* No ghosts: the loop block on instruction 3 (after the `add a3`; the
    beqz's taken path is refuted, n = nl + 4 with nl < 2^31) takes the whole
