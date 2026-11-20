@@ -1826,24 +1826,10 @@ Section AdequacyTools.
           /\ etable_rel (w := wlctx (blk_ctx b))
                (blk_exit b ι) (cfg_exit (blk_contract b)) ι⌝)%I.
 
-    (* A block's span, and the same memory as its own run sees it. *)
-    Lemma span_to_run (words : bv xlenbits -> bv word) (v : bv xlenbits)
-        (b : BlkAnnot) (ab : list AnnotInstr)
+    (* A block's span is the same memory as its own run sees it. *)
+    Lemma blk_span_eq (v : bv xlenbits) (b : BlkAnnot) (ab : list AnnotInstr)
         (Hstrip : strip ab = cfg_instrs (blk_contract b)) :
-      ptsto_instrs_w words (blk_span v b) ⊢
-      ptsto_instrs_w words
-        (ai_instr <$> instrs_of_list v ab).
-    Proof.
-      unfold blk_span. rewrite <- Hstrip. unfold strip.
-      now rewrite <- fmap_instrs_of_list.
-    Qed.
-
-    Lemma run_to_span (words : bv xlenbits -> bv word) (v : bv xlenbits)
-        (b : BlkAnnot) (ab : list AnnotInstr)
-        (Hstrip : strip ab = cfg_instrs (blk_contract b)) :
-      ptsto_instrs_w words
-        (ai_instr <$> instrs_of_list v ab) ⊢
-      ptsto_instrs_w words (blk_span v b).
+      blk_span v b = ai_instr <$> instrs_of_list v ab.
     Proof.
       unfold blk_span. rewrite <- Hstrip. unfold strip.
       now rewrite <- fmap_instrs_of_list.
@@ -1915,7 +1901,7 @@ Section AdequacyTools.
       destruct Hfi as [Hif Hef].
       (* 3. One run of the body, by the loop VC, stopping in loop_stopped.
          Its self-call is paid by the IH (later) and the pin (Hpl + Hfix). *)
-      iDestruct (span_to_run words v b ab Hstrip with "Hinstrs") as "Hinstrs".
+      iEval (rewrite (blk_span_eq v b ab Hstrip)) in "Hinstrs".
       iPoseProof (sound_scfg_loop_vc_myWP2_w words Hv (loop_stopped words v ab b ι)
                     Hif Hef with "[] []") as "Hrun".
       { iApply (Hbs v). }
@@ -1928,8 +1914,7 @@ Section AdequacyTools.
         rewrite (Hfix _ ent (env.take (blk_entry b) ι)) in Hp'.
         rewrite env.drop_take in Hp'. rewrite Hp in Hp'.
         injection Hp' as Hvv. subst v'.
-        unfold blk_span. rewrite <- Hstrip. unfold strip.
-        rewrite <- fmap_instrs_of_list. reflexivity. }
+        rewrite (blk_span_eq v b ab Hstrip). reflexivity. }
       (* 4. The run takes at least one step, so what follows its stop sits
          under a later. *)
       (* `⌜secLeak (SyncVal v)⌝` is `v = v` now, not `True`: iFrame no longer
@@ -1941,7 +1926,7 @@ Section AdequacyTools.
       destruct Hsync as (y & ->).
       (* 5. The one stop is the exit: the loop post's pc equation. *)
       rewrite Contracts.loop_post_interpret.
-      iDestruct (run_to_span words v b ab Hstrip with "Hinstrs") as "Hinstrs".
+      iEval (rewrite -(blk_span_eq v b ab Hstrip)) in "Hinstrs".
       iDestruct "Hpost" as "[[%Hex _] HQ]".
       iApply exitCondImpliesMyWP2_loop.
       iApply "Hk". unfold blk_exit. rewrite <- Hex. iFrame.
