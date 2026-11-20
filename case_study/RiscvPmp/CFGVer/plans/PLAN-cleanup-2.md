@@ -15,8 +15,8 @@ helpers that live in the wrong file, and comments that record history.
 - State (2026-11-20): STARTED on branch `issue/cleanup-2`, created from
   KatamaranRel 1ba8c689. PLAN-cleanup is merged there (2caf492f), and the
   `.vo` files in the main tree are fresh. The four §6 questions are answered
-  (see §6). No decision is waiting on Emiel. Coordinator mode: one
-  phase-worker per phase, with the model taken from each step's bracket.
+  (see §6). Phases B-F ran as parallel workers plus one build, GREEN at
+  f2c7bd8d (details below). The next step waits on Emiel.
 - Start condition (met): PLAN-cleanup is merged. Line numbers below are those of
   2026-11-17 on `issue/rsa-muladd` at 436ac946; PLAN-cleanup moves most of
   them. Find every site again by the NAME given, not by the line.
@@ -53,7 +53,40 @@ helpers that live in the wrong file, and comments that record history.
     unused Solver.v definitions (rv_crush2, eq_term_relval_eq,
     simplify_eq_{binop,unop}_default_spec') and stray Search commands.
   - Removed text verbatim: `.claude/archive/cleanup2-phaseA-2026-11-20.md`.
-- Next step: Phase B step B1 (per the coordinator's parallel split).
+- Phases B-F (2026-11-20, 8 parallel blind-edit workers W1-W8 split by file,
+  merged 1239aa35, then ONE build, Emiel's call): **GREEN.** `make -k -j1`
+  on `Results.vo` + the 9 out-of-closure RSA files (RsaMemcpy/Memset/
+  Memmove, RsaSpikeSb/Arrv/Nest/NestValid, RsaMontymul, RsaMontymulOuter)
+  exits 0; every `*Result.v` built (7 of them through `rocq_compile_file`
+  while coqc-guard's rate limit was up, the rest by make).
+  - DONE (compiled): B1, B2, B3, B4, B5; C1, C2, C3, C5, C4 part
+    (`solve_blocks_disjoint`, one `data_layout_cons` family); D2, D4 part,
+    D5; E4 (itable/etable/wtable); F2, F3, F4, F7, F8 part (`contract_setup`
+    inlined).
+  - Build fixes (each the blind edit's only error in its file): 46f68822
+    (D2 Ltacs take the late-bound names; D4 `iIntros` patterns), 56a2256f
+    (E4 `forgetting_rnenv_inst` type annotations), 48ca3180 (Adequacy
+    `rewrite <-`, ssr `rewrite -(` does not parse there), 3ae88b44
+    (`contract_unseal`'s `c`/`pbase` are implicit), f2c7bd8d (`gen_prog_ni`
+    passes only `ni_of_cells`' premises).
+  - Risks flagged by workers, now CLEARED by the build: C5's `≡ₚ` cells goal
+    (CheckScalarParam/MuladdParam green), C2's `eq_refl` with ghosts, W7's
+    VCClose ordering, F4's `arrv_open` names.
+  - NOT DONE (skipped by the workers, still open): D1, D3, E3, B6, F1, F5
+    (needs B2, now green), F6, C6; D4's bind lemma; C4's Hfit lemma; E4
+    `words_rel_of_faith_forget`; F8 leftovers `blocksSound_of_map`,
+    `blockFaithful_of_seg_at`; A9; the A4/A7/A8 ranges KEPT above.
+  - Leftovers to tidy: `Example/Muladd/MuladdParamClose.v` is a
+    `Require Export` shim over VCClose (C1) with qualified Notations; the
+    skills cfgver-memory, cfgver-endtoend, cfgver-endtoend-internals,
+    cfgver-soundness still name `cfg_instrs_safe_with_mem` (B4 removed it;
+    cfgver-soundness's description too, so via skill-routing-maintenance).
+  - Not cleaned up yet (ask Emiel): worker worktrees under
+    `.claude/worktrees/*`, agent-af2f23b0400d974df, branch
+    worktree-agent-a02eb8bedfcfbfb6f, the W1-W8 worker branches.
+- Next step: Emiel decides between (a) the open steps above interactively,
+  F5 first, then the skill fixes, or (b) stopping here and merging into
+  KatamaranRel (`--no-ff`, gate, comprehension check first). Not pushed.
 
 ## 1. What the survey found, in one page
 
