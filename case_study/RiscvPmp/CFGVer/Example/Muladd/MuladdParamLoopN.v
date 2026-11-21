@@ -22,7 +22,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
 (* The FIXED parameters: the code base and the two arrays' ends.  The ENTRY
    ones: the count still to go and the two suffixes' values. *)
@@ -47,7 +47,7 @@ Definition ln_back {Σ} (end_ cnt : Term Σ ty_xlenbits) (off : Z) : Term Σ ty_
    Do NOT parametrise by the trip count j with c = k*j + R: j then occurs
    only under *k, nothing instantiates the next trip's j, and every leaf
    that mentions it fails, slowly (2026-11-05, montymul's 4-unrolled loop:
-   killed at 11 GB).  bv_lin reads the mask via MuladdParamClose.
+   killed at 11 GB).  bv_lin reads the mask via VCClose.
    rw_land_ones. *)
 Definition unroll_cong {Σ} (k : N) (c R : Term Σ ty_xlenbits) : Assertion Σ :=
   asn.formula (formula_propeq

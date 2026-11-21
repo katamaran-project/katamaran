@@ -30,7 +30,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.InvLint.
 
@@ -164,7 +164,6 @@ Definition mmt_instrs : list AST :=
   ; BTYPE (bv.of_Z (-100)) T2 T5 RISCV_BNE   (* bne	t5, t2, .LBB0_9 *)
   ].
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 Definition mask31 {Σ} : Term Σ ty_xlenbits := term_val ty_xlenbits (bv.of_N 0x7fffffff).
 Definition t_val2 {Σ} (d r : Term Σ (clemv_ty 4)) : Term Σ (clemv_ty 4) :=

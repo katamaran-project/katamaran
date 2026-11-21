@@ -30,8 +30,6 @@ Definition d_instrs : list AST :=
 (* Vocabulary                                                               *)
 (* ------------------------------------------------------------------------ *)
 
-Definition t_off {Σ} (t : Term Σ ty_xlenbits) (z : Z) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd t (term_val ty_xlenbits (bv.of_Z z)).
 
 (* an array tagged t whose VALUE no assertion mentions: ∃, bound by the
    chunk's own match *)
@@ -46,10 +44,6 @@ Definition asn_arr_angelic {Σ} (w : nat) (s : Z) (t : string) (a n e : Term Σ 
     (clem_arrv w s t (subst a sub_wk1) (subst n sub_wk1) (subst e sub_wk1)
        (@term_var _ "vs" _ ctx.in_zero)).
 
-Definition asn_in_range {Σ} (x : Term Σ ty_xlenbits) : Assertion Σ :=
-  asn.formula (formula_relop bop.le
-    (term_binop bop.plus (term_unop uop.unsigned x) (term_val ty.int 4%Z))
-    (term_val ty.int (Z.of_N maxAddr))).
 
 Definition asn_ne0 {Σ} (t : Term Σ ty_xlenbits) : Assertion Σ :=
   asn.formula (formula_relop bop.neq t (term_val ty_xlenbits bv.zero)).

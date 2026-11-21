@@ -29,7 +29,7 @@ From Katamaran Require Import
      RiscvPmp.CFGVer.GenSegment
      RiscvPmp.CFGVer.Adequacy
      RiscvPmp.CFGVer.GenCompose
-     RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose
+     RiscvPmp.CFGVer.VCClose
      RiscvPmp.CFGVer.Example.Rsa.RsaSpikeNest.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.HeavyPrelude.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.BlkHelpers.

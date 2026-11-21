@@ -39,7 +39,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
 Definition nest_instrs : list AST :=
   [ ITYPE (bv.of_Z 0) X0 T0 RISCV_ADDI          (*  0: li   t0, 0 *)

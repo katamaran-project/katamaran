@@ -12,7 +12,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
 (* The PARAMETERS: what does not change across trips -- the code base q, k's
    end e, the done array's end kE, and the TOTAL byte count T.  The counts n

@@ -2006,6 +2006,13 @@ Module Type RefinementMonadsOn
     #[export] Instance refine_compat_heapspec_produce {Σ} (asn : Assertion Σ) {w} :
       RefineCompat (RNEnv LVar Σ -> RHeapSpec RUnit) (CHeapSpec.produce asn) w (SHeapSpec.produce asn (w := w)) _ :=
       MkRefineCompat (HeapSpec.refine_produce asn w).
+    (* The weakening side goal left by refine_heapspec_weaken /
+       refine_cont_pure_weaken around an assert_formula (5 sites below). *)
+    #[local] Ltac assert_formula_weaken :=
+      unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec,
+        CPureSpec.assert_formula, CPureSpec.assert_pathcondition;
+      cbn; tauto.
+
     Lemma refine_rescan_pass {w : World} (ag : PathCondition w) :
       ∀ (evs : SHeapSpec.EvList w) cag (K : SCHeap -> Prop) sΦ h sh,
         agrel cag ag ⊢ ℛ⟦□ᵣ(RRescanOut -> RHeap -> ℙ)⟧ (fun cag' h' => ctx_and cag' /\ K h') sΦ -∗
@@ -2026,7 +2033,7 @@ Module Type RefinementMonadsOn
         destruct SHeapSpec.ready.
         + iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula C) _
                     (fun _ h2 => ctx_and cag1 /\ K h2) with "[HC] [Hag1 HΦ] Hh1").
-          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          { assert_formula_weaken. }
           { now iApply HeapSpec.refine_assert_formula. }
           iIntros (w2 θ2) "!> %u %su _ %h2 %sh2 Hh2".
           iPoseProof (refine_four with "HΦ") as "HΦ".
@@ -2074,7 +2081,7 @@ Module Type RefinementMonadsOn
         iPoseProof (refine_formula_persist with "HC") as "HC".
         iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula C) _
                   (fun _ h2 => K h2) with "[HC] HΦ Hh1").
-        { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+        { assert_formula_weaken. }
         now iApply HeapSpec.refine_assert_formula.
     Qed.
     Lemma refine_flush {w : World} (evs : SHeapSpec.EvList w) (ag : PathCondition w) cag (K : SCHeap -> Prop) sΦ h sh :
@@ -2105,7 +2112,7 @@ Module Type RefinementMonadsOn
         + unfold SHeapSpec.bind.
           iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula (instprop F ι)) _
                     (fun _ h1 => ctx_and cag /\ K h1) with "[] [Hag HΦ] Hh").
-          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          { assert_formula_weaken. }
           { iApply HeapSpec.refine_assert_formula. now iApply refine_instprop_subst. }
           iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1".
           iPoseProof (refine_four with "HΦ") as "HΦ".
@@ -2129,6 +2136,28 @@ Module Type RefinementMonadsOn
       + iApply (refine_rescan with "Hag1 HΦ Hh1").
       + iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag1 with "HΦ [Hag1] Hh1"); [auto|]. now cbn.
     Qed.
+    (* The chunk and chunk_angelic arms of refine_consume' are one proof
+       (both consume through refine_consume_chunk_angelic). *)
+    #[local] Ltac consume_chunk_arm c ι cag cΦ :=
+      unfold SHeapSpec.bind;
+      iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.consume_chunk (inst c ι)) _
+                (fun u h1 => ctx_and cag /\ cΦ u h1) with "[] [Hag HΦ] Hh");
+      [ apply CHeapSpec.consume_chunk_and_l
+      | iApply HeapSpec.refine_consume_chunk_angelic; rsolve
+      | iIntros (w1 θ1) "!>"; iIntros ([]) "%su _ %h1 %sh1 Hh1";
+        iPoseProof (refine_four with "HΦ") as "HΦ";
+        iApply (@refine_rescan _ _ _ _ (cΦ tt) with "[Hag] HΦ Hh1");
+        now iApply agrel_persist ].
+
+    (* One side of the or arm of refine_consume': pins first, then the IH. *)
+    #[local] Ltac consume_or_arm a IH ι ζ cΦ :=
+      iApply (refine_pins_first a ι ζ _ _ _ _ (fun h => CHeapSpec.consume a ι cΦ h)
+                with "Hι Hag [HΦ] Hh");
+      iIntros (w1 θ1) "!>"; iIntros (cag1 [evs1 ag1]) "Hag1 %h1 %sh1 Hh1";
+      cbn [RSat RAgOut snd];
+      iPoseProof (refine_four with "HΦ") as "HΦ'";
+      iApply (IH with "[] Hag1 HΦ' Hh1"); rsolve.
+
     Lemma refine_consume' {Σ} (asn : Assertion Σ) :
       ∀ {w : World} (ι : Valuation Σ) (ζ : Sub Σ w) (evs : SHeapSpec.EvList w) (ag : PathCondition w)
         cag (cΦ : unit -> SCHeap -> Prop) sΦ h sh,
@@ -2144,7 +2173,7 @@ Module Type RefinementMonadsOn
         + unfold SHeapSpec.bind.
           iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.assert_formula (instprop fml ι)) _
                     (fun _ h1 => ctx_and cag /\ cΦ tt h1) with "[] [Hag HΦ] Hh").
-          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          { assert_formula_weaken. }
           { iApply HeapSpec.refine_assert_formula. now iApply refine_instprop_subst. }
           iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1".
           iPoseProof (refine_four with "HΦ") as "HΦ".
@@ -2153,26 +2182,10 @@ Module Type RefinementMonadsOn
           * iApply (refine_cont_pure_weaken (RA := RAgOut) _ cag with "HΦ [Hag] Hh1"); [auto|].
             cbn. now iApply agrel_persist.
         + iApply (refine_cont_pure_weaken (RA := RAgOut) _ (cag ▻ instprop fml ι) with "HΦ [Hag] Hh").
-          { unfold CHeapSpec.assert_formula, CHeapSpec.lift_purespec, CPureSpec.assert_formula, CPureSpec.assert_pathcondition. cbn. tauto. }
+          { assert_formula_weaken. }
           cbn. iFrame. now iApply refine_instprop_subst.
-      - (* chunk *)
-        unfold SHeapSpec.bind.
-        iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.consume_chunk (inst c ι)) _
-                  (fun u h1 => ctx_and cag /\ cΦ u h1) with "[] [Hag HΦ] Hh").
-        { apply CHeapSpec.consume_chunk_and_l. }
-        { iApply HeapSpec.refine_consume_chunk_angelic. rsolve. }
-        iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1". destruct u.
-        iPoseProof (refine_four with "HΦ") as "HΦ".
-        iApply (@refine_rescan _ _ _ _ (cΦ tt) with "[Hag] HΦ Hh1"). now iApply agrel_persist.
-      - (* chunk_angelic *)
-        unfold SHeapSpec.bind.
-        iApply (@refine_heapspec_weaken _ _ _ RUnit _ (CHeapSpec.consume_chunk (inst c ι)) _
-                  (fun u h1 => ctx_and cag /\ cΦ u h1) with "[] [Hag HΦ] Hh").
-        { apply CHeapSpec.consume_chunk_and_l. }
-        { iApply HeapSpec.refine_consume_chunk_angelic. rsolve. }
-        iIntros (w1 θ1) "!> %u %su _ %h1 %sh1 Hh1". destruct u.
-        iPoseProof (refine_four with "HΦ") as "HΦ".
-        iApply (@refine_rescan _ _ _ _ (cΦ tt) with "[Hag] HΦ Hh1"). now iApply agrel_persist.
+      - (* chunk *) consume_chunk_arm c ι cag cΦ.
+      - (* chunk_angelic: the same proof *) consume_chunk_arm c ι cag cΦ.
       - (* pattern_match *)
         unfold SHeapSpec.bind.
         match goal with |- context[CPureSpec.angelic_pattern_match pat ?v] => set (cv := v) end.
@@ -2210,18 +2223,8 @@ Module Type RefinementMonadsOn
         iApply (refine_prop_weaken ((ctx_and cag /\ CHeapSpec.consume asn1 ι cΦ h) \/ (ctx_and cag /\ CHeapSpec.consume asn2 ι cΦ h))).
         { unfold CHeapSpec.angelic_binary, CPureSpec.angelic_binary. cbn. tauto. }
         iApply refine_symprop_angelic_binary.
-        + iApply (refine_pins_first asn1 ι ζ _ _ _ _ (fun h => CHeapSpec.consume asn1 ι cΦ h)
-                    with "Hι Hag [HΦ] Hh").
-          iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
-          destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
-          iPoseProof (refine_four with "HΦ") as "HΦ'".
-          iApply (IHasn1 with "[] Hag1 HΦ' Hh1"). rsolve.
-        + iApply (refine_pins_first asn2 ι ζ _ _ _ _ (fun h => CHeapSpec.consume asn2 ι cΦ h)
-                    with "Hι Hag [HΦ] Hh").
-          iIntros (w1 θ1) "!> %cag1 %r Hag1 %h1 %sh1 Hh1".
-          destruct r as [evs1 ag1]. cbn [RSat RAgOut snd].
-          iPoseProof (refine_four with "HΦ") as "HΦ'".
-          iApply (IHasn2 with "[] Hag1 HΦ' Hh1"). rsolve.
+        + consume_or_arm asn1 IHasn1 ι ζ cΦ.
+        + consume_or_arm asn2 IHasn2 ι ζ cΦ.
       - (* exist *)
         unfold SHeapSpec.bind.
         iApply (@refine_heapspec_weaken _ _ _ (RVal τ) _ (CHeapSpec.angelic τ) _

@@ -1,6 +1,6 @@
 # PLAN-cleanup-2: proofs and abstractions in the code that survives PLAN-cleanup
 
-DRAFT, 2026-11-17, written by Fable from a READ-ONLY survey. NOT started.
+Written 2026-11-17 by Fable from a READ-ONLY survey. Started 2026-11-20 (see HANDOFF).
 Nothing in this plan was compiled: another agent was working in the tree
 (PLAN-rsa Phase 4), so every "saves N lines" is an estimate and every proof
 change is a proposal that still has to be tried.
@@ -12,13 +12,107 @@ helpers that live in the wrong file, and comments that record history.
 
 ## HANDOFF
 
-- State: draft, uncommitted. No step started. No decision is waiting on Emiel
-  except the four questions in §6.
-- Start condition: PLAN-cleanup is merged (or at least its Phase 3 and
-  Phase 4 are green on `issue/cleanup`). Line numbers below are those of
+- State (2026-11-20): STARTED on branch `issue/cleanup-2`, created from
+  KatamaranRel 1ba8c689. PLAN-cleanup is merged there (2caf492f), and the
+  `.vo` files in the main tree are fresh. The four §6 questions are answered
+  (see §6). Phases B-F ran as parallel workers plus one build, GREEN at
+  f2c7bd8d (details below). Emiel chose "open steps first"; they are done
+  through 309c5bf4 (see "Open steps" below). The MERGE waits on Emiel.
+- Start condition (met): PLAN-cleanup is merged. Line numbers below are those of
   2026-11-17 on `issue/rsa-muladd` at 436ac946; PLAN-cleanup moves most of
   them. Find every site again by the NAME given, not by the line.
-- First step: Phase A, step A1.
+- Phase A (2026-11-20, worker run, WRAPPED UP early at Emiel's request; the
+  rest of the plan runs as three parallel workers split by file, with ONE full
+  compile at the end). Status per step:
+  - DONE: A1 (all listed ranges plus one extra commented lemma attempt in the
+    union case of Solver.v), A2 (7 `Search` sites), A3 (the four unused
+    definitions; `tools/reach.py` does not exist), A5 (PartialEvaluation.v,
+    12 commented-out ranges found by content), A6 (Propositions.v: TODO and the
+    two commented-out blocks archived, Emiel Q1), A10 (Contracts.v
+    `with_regidx` block; `unfold_asn_regidx_pts` no longer there).
+  - PARTLY DONE (conservative trims of dated history / measurements / stale
+    statements only): A4 (Solver.v: S2 CHOICE paragraph, resimp COST
+    paragraph), A7 (Verifier.v: AnnotLemmaInvocation spike comment, deleted
+    entry-points history, BlkAnnot header, exec_instruction_prologue np
+    rationale), A8 (Adequacy.v: duplicate ALIASES comment, retraction sentence,
+    annotsValid history; Validity.v history parenthetical).
+  - NOT STARTED: A9 addition (ZZ citations in non-probe files).
+  - KEPT as ambiguous (live design rationale; plan line numbers no longer
+    match): Verifier.v `first` block in sexec_cfg_addr (~60 lines),
+    SInstrTableW comment, BlkContract header (IT DOES HAVE A CODE FIELD),
+    exec_instruction_prologue remainder, Solver.v `per-address access bounds`
+    and `PLAN-bv-arith-solver REVISION` blocks, PartialEvaluation rationale
+    runs, Adequacy.v CHUNK GC / WHAT A BLOCK PROMISES / THE LOOP RULE /
+    PLACEMENT PREMISE comments, Propositions.v other commented-out
+    pattern_match blocks (outside A6), Solver.v commented defs near
+    peval_formula_relop_neg. The A7 "REWRITE" rows (stale reading guide) were
+    not found in the current Verifier.v.
+  - Verified: Solver.vo built green after A1-A4 only (make -j1, before the
+    A5-A10 edits). A5-A10 and the later A4/A7/A8 trims are NOT compiled: the
+    chain build was killed by the coordinator; the single final compile of the
+    plan checks them. All Phase A edits are comments, commented-out code, four
+    unused Solver.v definitions (rv_crush2, eq_term_relval_eq,
+    simplify_eq_{binop,unop}_default_spec') and stray Search commands.
+  - Removed text verbatim: `.claude/archive/cleanup2-phaseA-2026-11-20.md`.
+- Phases B-F (2026-11-20, 8 parallel blind-edit workers W1-W8 split by file,
+  merged 1239aa35, then ONE build, Emiel's call): **GREEN.** `make -k -j1`
+  on `Results.vo` + the 9 out-of-closure RSA files (RsaMemcpy/Memset/
+  Memmove, RsaSpikeSb/Arrv/Nest/NestValid, RsaMontymul, RsaMontymulOuter)
+  exits 0; every `*Result.v` built (7 of them through `rocq_compile_file`
+  while coqc-guard's rate limit was up, the rest by make).
+  - DONE (compiled): B1, B2, B3, B4, B5; C1, C2, C3, C5, C4 part
+    (`solve_blocks_disjoint`, one `data_layout_cons` family); D2, D4 part,
+    D5; E4 (itable/etable/wtable); F2, F3, F4, F7, F8 part (`contract_setup`
+    inlined).
+  - Build fixes (each the blind edit's only error in its file): 46f68822
+    (D2 Ltacs take the late-bound names; D4 `iIntros` patterns), 56a2256f
+    (E4 `forgetting_rnenv_inst` type annotations), 48ca3180 (Adequacy
+    `rewrite <-`, ssr `rewrite -(` does not parse there), 3ae88b44
+    (`contract_unseal`'s `c`/`pbase` are implicit), f2c7bd8d (`gen_prog_ni`
+    passes only `ni_of_cells`' premises).
+  - Risks flagged by workers, now CLEARED by the build: C5's `≡ₚ` cells goal
+    (CheckScalarParam/MuladdParam green), C2's `eq_refl` with ghosts, W7's
+    VCClose ordering, F4's `arrv_open` names.
+  - NOT DONE (skipped by the workers, still open): D1, D3, E3, B6, F1, F5
+    (needs B2, now green), F6, C6; D4's bind lemma; C4's Hfit lemma; E4
+    `words_rel_of_faith_forget`; F8 leftovers `blocksSound_of_map`,
+    `blockFaithful_of_seg_at`; A9; the A4/A7/A8 ranges KEPT above.
+  - Leftovers to tidy: `Example/Muladd/MuladdParamClose.v` is a
+    `Require Export` shim over VCClose (C1) with qualified Notations; the
+    skills cfgver-memory, cfgver-endtoend, cfgver-endtoend-internals,
+    cfgver-soundness still name `cfg_instrs_safe_with_mem` (B4 removed it;
+    cfgver-soundness's description too, so via skill-routing-maintenance).
+  - Not cleaned up yet (ask Emiel): worker worktrees under
+    `.claude/worktrees/*`, agent-af2f23b0400d974df, branch
+    worktree-agent-a02eb8bedfcfbfb6f, the W1-W8 worker branches.
+- Open steps (2026-11-20, one at a time, each checked interactively, Emiel's
+  "open steps first"; scope "F1 + inline F8 only"):
+  - DONE: F5 Htrip half 338c0148 (`htrip_of_vc`; the rewrite-chain half goes
+    to PLAN-triple-shape); F6 586760be (`in_range_at_of_N`,
+    `inst_snoc_inv`); D1+D3 81d0fd38 (Solver.v `simplify_eq_val_spec_gen`,
+    `rv_close`); F1 33ed8d95 (`sound_exec_cfg_addr_myWP2` arm by arm:
+    `exec_stop/self/block/instr_sound` + `exec_sound_all`, statement
+    unchanged); F8 2ff2f998 (`blocksSound_of_map` inlined into
+    `contract_run`); skills 7a6bc07e (`cfg_instrs_safe_with_mem` gone from 4
+    skills); shim 309c5bf4 (MuladdParamClose's qualified Notations removed,
+    13 sites unqualified).
+  - SKIPPED by Emiel's decision: D4's bind lemma, C4's Hfit lemma, E4's
+    `words_rel_of_faith_forget`; `blockFaithful_of_seg_at` KEPT. Also not
+    done: C6, E3, B6, A9, the A4/A7/A8 KEPT ranges.
+  - Built GREEN after Solver.v: the chain through Adequacy.vo (904.9 s,
+    7.58 GB), GenSegment/Validity/GenCompose/EndToEnd, and the sentinels
+    under the watchdog (user s): LoopI 39.1, CSL2 12.1, Cmovznz4 16.8,
+    RsaCcopy 50.6, CountdownRecResult 19.3, Countdown 7.5, LoopN 7.7,
+    RsaMemcpy 16.1 — all at their last recorded baselines (LoopI 40.5,
+    RsaCcopy 51.8 with Fail controls). NOT rebuilt: the remaining
+    Results.vo closure (incl. MuladdParamResult, RsaSpikeSub{,2}Result,
+    touched by the shim commit, Locate-checked only) and the 9
+    out-of-closure RSA files: the merge gate builds the closure; the RSA
+    files need an explicit build (phase-check list).
+- Next step: the MERGE into KatamaranRel (`--no-ff`, the gate builds
+  Results.vo's closure, ~35-40 min; comprehension check with Emiel first),
+  plus an explicit build of the 9 out-of-closure RSA files. Waits on Emiel.
+  Not pushed.
 
 ## 1. What the survey found, in one page
 
@@ -577,6 +671,17 @@ two thirds of the lines and the two items that change how the code reads
   instead of two): a separate plan after PLAN-triple-shape, or drop it?
 
 None of these blocks Phases A–D.
+
+**Answers (Emiel, 2026-11-20):**
+- **Q1:** archive the commented-out block, and delete the stale TODO
+  "Two false goals admitted" (step A6).
+- **Q2:** move the general lemmas into `theories/Bitvector.v` (step C1).
+  Emiel notes that Steven's work may soon make this move obsolete, so keep
+  it a plain move and do not reorganise Bitvector.v around it.
+- **Q3:** the F7 move into `Validity.v` is accepted. F7 no longer needs to
+  ask first.
+- **Q4:** yes, `gen_prog_contract` as a `SegSpec` becomes its own plan,
+  after PLAN-triple-shape. It is OUT of this plan's scope.
 
 ## 7. What is NOT verified
 

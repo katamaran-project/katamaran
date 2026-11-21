@@ -4,7 +4,7 @@ description: >
   Katamaran CFGVer public-memory infrastructure and data-memory end-to-end. Use when a
   verified program reads or writes DATA MEMORY: the core end-to-end lemma
   cfg_instrs_endToEnd_gen (data anywhere, data_layout_ok),
-  cfg_instrs_verified_with_mem / cfg_instrs_safe_with_mem, and the public-memory
+  cfg_instrs_verified_with_mem, and the public-memory
   ownership predicates — mem_cell lists, declare_public_memory, gen_public_addrs,
   interp_mem_with_memory / interp_mem_with_public_memory, the something_memory
   equivalence, and instrsAndDataMemory_at (splitting raw memory into ptsto_instrs +
@@ -101,14 +101,16 @@ conditions, closed by `lia` (worked example: `CheckScalarPtrResult.v`).
 The trusted statement never required contiguity (`noninterferent_strong` takes a
 `mem_layout` of blocks at arbitrary addresses).
 
-## `cfg_instrs_verified_with_mem` / `cfg_instrs_safe_with_mem`
+## `cfg_instrs_verified_with_mem`
 
-Memory-aware variants of the (deleted) register-only `cfg_instrs_verified` / `cfg_instrs_safe` (deleted); with `data_specs = []` they cover that case. The `ImplPre`
-parameter also receives `interp_mem_with_public_memory μ1 μ2 data_specs` — they
-exist because `ImplPre`'s Iris spatial context starts empty, so memory ownership
+Memory-aware variant of the (deleted) register-only `cfg_instrs_verified`; with
+`data_specs = []` it covers that case. (Its twin `cfg_instrs_safe_with_mem` was
+merged into it, PLAN-cleanup-2 B4.) The `ImplPre`
+parameter also receives `interp_mem_with_public_memory μ1 μ2 data_specs` — it
+exists because `ImplPre`'s Iris spatial context starts empty, so memory ownership
 must be threaded through as a conjunct rather than framed from outside.
 
-Their call patterns, implicit-argument asymmetry, and proof-body idioms are in the
+Its call pattern and proof-body idioms are in the
 **cfgver-endtoend-internals** skill (needed only when modifying the wiring lemmas).
 
 ## `cfg_instrs_endToEnd_gen`

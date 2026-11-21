@@ -85,65 +85,34 @@ Qed.
 
 (* ---- 2. THE TAIL BLOCK (G, IN, KN, MT inside) IS VALID -------------------- *)
 
-Definition tail_blockV (i : nat) : option (BlkAnnotV blkValid) :=
-  if Nat.eqb i 12 then Some (MkBlkAnnotV MuladdParamLoopG.gRecBlk g_valid)
-  else if Nat.eqb i 67 then Some (MkBlkAnnotV _ in_valid)
-  else if Nat.eqb i 114 then Some (MkBlkAnnotV _ kn_valid)
-  else if Nat.eqb i 141 then Some (MkBlkAnnotV _ mt_valid)
-  else None.
-
 Definition tail_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) => MkAnnotInstrV (MuladdParamTail.tail_before i) ins
-                               (MuladdParamTail.tail_after i) (tail_blockV i))
-    (List.combine (List.seq 0 (length MuladdParamTail.tail_instrs)) MuladdParamTail.tail_instrs).
-
-Lemma tail_erase : List.map eraseV tail_annotV = MuladdParamTail.tail_annot.
-Proof.
-  unfold tail_annotV, MuladdParamTail.tail_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV, tail_blockV, MuladdParamTail.tail_block. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
-Lemma tail_code : List.map aiv_instr tail_annotV = MuladdParamTail.tail_instrs.
-Proof.
-  unfold tail_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length MuladdParamTail.tail_instrs)) MuladdParamTail.tail_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+  withBlksV (blkAt 12 MuladdParamLoopG.gRecBlk g_valid
+            (blkAt 67 (MuladdParamLoopN.lnBlk MuladdParamLoopI.lnIN (@MuladdParamLoopI.k_scratch)) in_valid
+            (blkAt 114 (MuladdParamLoopN.lnBlk MuladdParamLoopK.lnKN (@MuladdParamLoopK.k_scratch)) kn_valid
+            (blkAt 141 (MuladdParamLoopN.lnBlk MuladdParamLoopM.lnMT (@MuladdParamLoopM.k_scratch)) mt_valid
+             noBlk))))
+    MuladdParamTail.tail_annot.
 
 Lemma tail_valid : blkValid MuladdParamTail.tailBlk.
 Proof.
   exact (blkValid_of_spec MuladdParamTail.tailSpec tail_annotV _
-           tail_code tail_erase MuladdParamTailVC.valid_tail).
+           eq_refl eq_refl MuladdParamTailVC.valid_tail).
 Qed.
 
 (* ---- 3. THE WHOLE FUNCTION: TYPED ANNOTATIONS AND THE SEAL --------------- *)
 
-Definition sym6_blockV (i : nat) : option (BlkAnnotV blkValid) :=
-  if Nat.eqb i 84 then Some (MkBlkAnnotV MuladdParamLoopDAng.dAngBlk dAng_valid)
-  else if Nat.eqb i 113 then Some (MkBlkAnnotV MuladdParamLoopD0.d0Blk d0_valid)
-  else if Nat.eqb i 123 then Some (MkBlkAnnotV MuladdParamTail.tailBlk tail_valid)
-  else None.
-
 Definition sym6_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) => MkAnnotInstrV (sym6_before i) ins (sym6_after i) (sym6_blockV i))
-    (List.combine (List.seq 0 (length sym6_instrs)) sym6_instrs).
+  withBlksV (blkAt 84 MuladdParamLoopDAng.dAngBlk dAng_valid
+            (blkAt 113 MuladdParamLoopD0.d0Blk d0_valid
+            (blkAt 123 MuladdParamTail.tailBlk tail_valid noBlk)))
+    sym6_annot.
 
+(* both by conversion: the list is closed (PLAN-cleanup-2 C2) *)
 Lemma sym6_erase : List.map eraseV sym6_annotV = sym6_annot.
-Proof.
-  unfold sym6_annotV, sym6_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV, sym6_blockV, sym6_block. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma sym6_code : List.map aiv_instr sym6_annotV = sym6_instrs.
-Proof.
-  unfold sym6_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length sym6_instrs)) sym6_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma sym6_valid : ValidCFGVerifierContract sym6.
 Proof.
@@ -179,7 +148,7 @@ Proof.
   (* unfold BEFORE the change: unfolding after it re-introduces an
      xlenbits-indexed bv.unsigned that Hb (now at 32) does not match *)
   unfold mlenN in *. change xlenbits with 32%nat in *.
-  rewrite MuladdParamClose.unsigned_shiftr_c bv.unsigned_add. unfold bv.truncz.
+  rewrite unsigned_shiftr_c bv.unsigned_add. unfold bv.truncz.
   replace (bv.unsigned (@bv.of_N 5 5)) with 5%Z by reflexivity.
   replace (bv.unsigned (@bv.of_N 32 31)) with 31%Z by reflexivity.
   rewrite nat_N_Z Z2Nat.id; [|apply Z.div_pos; lia].
@@ -194,7 +163,7 @@ Proof. now rewrite bv.of_N_add. Qed.
 Lemma shiftl2_ofN (k : N) : (k < 1073741824)%N ->
   bv.shiftl (@bv.of_N xlenbits k) (@bv.of_N 5 2) = bv.of_N (4 * k).
 Proof. change xlenbits with 32%nat in *.
-  intros Hk. apply bv.unsigned_inj. rewrite MuladdParamClose.unsigned_shiftl_c unsigned_of_N_small; [|lia].
+  intros Hk. apply bv.unsigned_inj. rewrite unsigned_shiftl_c unsigned_of_N_small; [|lia].
   rewrite unsigned_of_N_small; [|lia]. unfold bv.truncz.
   replace (bv.unsigned (@bv.of_N 5 2)) with 2%Z by reflexivity.
   cbn [Z.of_nat Z.pow]. rewrite Z.mod_small; [|cbn; lia]. lia.
@@ -216,7 +185,7 @@ Lemma land_mask_nz (k : N) : (k < 4294967296)%N -> (N.modulo k 1073741824 <> 0)%
   bv.land (@bv.of_N xlenbits k) (bv.of_N 1073741823) <> bv.zero.
 Proof.
   intros Hk Hm E. apply (f_equal bv.unsigned) in E.
-  rewrite (MuladdParamClose.unsigned_land_ones _ _ 30) in E; [|reflexivity].
+  rewrite (unsigned_land_ones _ _ 30) in E; [|reflexivity].
   rewrite unsigned_of_N_small in E; [|lia].
   change (bv.unsigned (@bv.zero xlenbits)) with 0%Z in E.
   apply Hm. change (2 ^ Z.of_N 30)%Z with 1073741824%Z in E.
@@ -224,7 +193,7 @@ Proof.
 Qed.
 
 Lemma sext_idx (b : bv xlenbits) p : @bv.sext xlenbits b xlenbits p = b.
-Proof. exact (MuladdParamClose.sext_id32 b p). Qed.
+Proof. exact (sext_id32 b p). Qed.
 
 (* ---- 4. THE END THEOREM, FOR EVERY HEADER b ------------------------------ *)
 
@@ -346,16 +315,14 @@ Proof.
   { unfold fits, layout_size in Hfit0. unfold muladd_data in Hfit0. simpl in Hfit0.
     rewrite !repeat_length in Hfit0. rewrite !N2Nat.id in Hfit0.
     rewrite <- !M_mlenN in Hfit0. rewrite ?Hl in Hfit0. lia. }
-  apply (ni_of_cells (regs' := map (concretize_reg_q (sym_ι init_addr b)) sym_regs)
-                     (cs := sym_mem_specs init_addr b));
+  apply (gen_prog_ni "p" _ sym_regs sym_facts 1128 sym_data sym6_instrs 250
+           (asn.formula formula_true) (sym_ι init_addr b) init_addr);
     [ apply compile_clear; lia | apply compile_in_range; [lia | assumption]
     | apply perm_of_eq; unfold muladd_regs; cbn -[mlenN M x_off bv.add];
       rewrite !ofN_add32; unfold x_off; rewrite -M_mlenN;
       replace (init_addr + 1148 + 4 * N.of_nat (mlenN b))%N
         with (init_addr + (1148 + 4 * N.of_nat (mlenN b)))%N by lia; reflexivity
-    | apply perm_of_eq; apply muladd_cells; exact Hb | ].
-  apply (gen_prog_noninterferent "p" _ sym_regs sym_facts 1128 sym_data sym6_instrs 250
-           (asn.formula formula_true) (sym_ι init_addr b) init_addr).
+    | apply perm_of_eq; apply muladd_cells; exact Hb | idtac .. ].
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.
@@ -364,11 +331,11 @@ Proof.
     assert (P1 : b <> bv.zero).
     { intros E. apply (f_equal bv.unsigned) in E. change (bv.unsigned (@bv.zero xlenbits)) with 0%Z in E. lia. }
     assert (P2 : bv.ult (@bv.of_N xlenbits 31) b).
-    { apply MuladdParamClose.Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
+    { apply Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
     assert (P3 : bv.ult (@bv.of_N xlenbits 64) b).
-    { apply MuladdParamClose.Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
+    { apply Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
     assert (P4 : bv.ult b (@bv.of_N xlenbits 65536)).
-    { apply MuladdParamClose.Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
+    { apply Z_ult. rewrite unsigned_of_N_small; [lia|lia]. }
     assert (P5 : bv.land (@bv.of_N xlenbits (N.of_nat (mlenN b) - 1)) (bv.of_N 1073741823) <> bv.zero).
     { apply land_mask_nz; [lia|]. rewrite N.mod_small; lia. }
     assert (P6 : bv.land (@bv.of_N xlenbits (1073741823 + N.of_nat (mlenN b))) (bv.of_N 1073741823) <> bv.zero).

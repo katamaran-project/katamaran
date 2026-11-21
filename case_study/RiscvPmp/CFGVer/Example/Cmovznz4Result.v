@@ -75,26 +75,24 @@ Lemma cmovznz4_noninterferent_param (init_addr : N) :
 Proof.
   intros Hfit. unfold fits, layout_size in Hfit. simpl in Hfit.
   set (ι := [env].["p"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)] : Valuation ["p"∷ty_xlenbits]).
-  apply (ni_of_cells (regs' := map (concretize_reg_q ι) cmovznz4_regs_q)
-                     (cs := concretize_data ι (init_addr + 116) cmovznz4_data_q)).
+  apply (gen_prog_ni "p" _ cmovznz4_regs_q (asn.formula formula_true) 116
+           cmovznz4_data_q cmovznz4_instrs 35 (asn.formula formula_true) ι init_addr).
   - apply compile_clear; lia.
   - apply compile_in_range; [lia | unfold fits, layout_size; simpl; lia].
   - apply perm_of_eq. cbn. rewrite !bv.of_N_add. reflexivity.
   - apply perm_of_eq. cbn. simpl. solve_cells_eq.
-  - (* x, y, r: 12 contiguous DCells at init_addr + 116 *)
-    apply (gen_prog_noninterferent "p" _ cmovznz4_regs_q (asn.formula formula_true) 116
-             cmovznz4_data_q cmovznz4_instrs 35 (asn.formula formula_true) ι init_addr).
-    + reflexivity.
-    + repeat constructor.
-    + apply Prelude.nodup_fixed. reflexivity.
-    + intros Σ' H'. iPureIntro. split; exact I.
-    + cbn. repeat split; unfold maxAddr, minAddr; lia.
-    + apply Adequacy.contig_data_layout.
-      * cbn. lia.
-      * intros i s Hi.
-        exact (concretize_data_addrs ι cmovznz4_data_q I (init_addr + 116) i s Hi).
+  (* x, y, r: 12 contiguous DCells at init_addr + 116 *)
+  - reflexivity.
+  - repeat constructor.
+  - apply Prelude.nodup_fixed. reflexivity.
+  - intros Σ' H'. iPureIntro. split; exact I.
+  - cbn. repeat split; unfold maxAddr, minAddr; lia.
+  - apply Adequacy.contig_data_layout.
     + cbn. lia.
-    + solve_valid valid_cmovznz4_cfg_contract_param.
+    + intros i s Hi.
+      exact (concretize_data_addrs ι cmovznz4_data_q I (init_addr + 116) i s Hi).
+  - cbn. lia.
+  - solve_valid valid_cmovznz4_cfg_contract_param.
 Qed.
 
 (* SANITY CHECKS (PLAN-spec-layer D20): the universal theorem at the default

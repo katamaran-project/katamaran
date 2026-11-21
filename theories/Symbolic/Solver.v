@@ -173,7 +173,6 @@ Module Type GenericSolverOn
     Proof.
       intro Hf.
       constructor. intros ι Hco _.
-      Search entails.
       specialize (fromEntails Hf) as H'.
       specialize (H' ι). 
       rewrite instpred_prop. rewrite instpred_prop in H'.
@@ -189,7 +188,6 @@ Module Type GenericSolverOn
       destruct w as [Σ wco].
       Set Printing Implicit.
       Set Printing Coercions.
-      Search assuming.
       induction wco.
       - iIntros "%H". contradiction.
       - iIntros "%Hwco". apply orb_prop_elim in Hwco.
@@ -1239,12 +1237,6 @@ Module Type GenericSolverOn
         + by subst.
       Qed.
 
-      Lemma eq_term_relval_eq {w1 : World} {σ : Ty} {v : Val σ} {rv : RelVal σ} :
-        eqₚ (w := w1) (term_val σ v) (term_relval σ rv) ⊣⊢ ⌜ ty.valToRelVal v = rv ⌝.
-      Proof.
-        unfold eqₚ. crushPredEntails3.
-      Qed.
-
       Lemma repₚ_term_prod_valToRelVal {σ1 σ2} {v1 : Val σ1} {v2 : Val σ2} {w1 : World} {sv1 : STerm σ1 w1} {sv2 : STerm σ2 w1} :
         repₚ (ty.valToRelVal v1) sv1 ∗ repₚ (ty.valToRelVal v2) sv2 ⊣⊢
           repₚ (T := STerm (ty.prod σ1 σ2)) (ty.valToRelVal (σ := ty.prod _ _) (v1, v2)) (term_binop bop.pair sv1 sv2).
@@ -1280,11 +1272,23 @@ Module Type GenericSolverOn
           apply bv.cons_inj in HL as [? ?]; apply bv.cons_inj in HR as [? ?]; subst; reflexivity.
       Qed.
 
-      Lemma simplify_eq_val_spec [σ] (t : STerm σ w) (v : Val σ) :
-        instpred (simplify_eq_val (fun {σ} t1 t2 => dlist_eq t1 t2) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
+      (* `simplify_eq_val_spec` and `simplify_propeq_val_spec` (below), over
+         any `dl`: it occurs only in the var case and the default binop/unop
+         cases. IH uses are instantiated explicitly: with a variable `dl` an
+         evar-instantiated `rewrite IHt` times out. *)
+      Lemma simplify_eq_val_spec_gen {dl : ∀ {σ}, STerm σ w → STerm σ w → DList w}
+        (Hvar : ∀ σ (t : STerm σ w) (v : Val σ),
+            instpred (dl t (term_val σ v)) ⊣⊢ repₚ (ty.valToRelVal v) t)
+        (Hbin : ∀ σ σ1 σ2 (op : BinOp σ1 σ2 σ) (t1 : STerm σ1 w) (t2 : STerm σ2 w) (v : Val σ),
+            instpred (simplify_eq_binop_default_val (@dl) op t1 t2 v) ⊣⊢
+              repₚ (ty.valToRelVal v) (term_binop op t1 t2))
+        (Hun : ∀ σ1 σ2 (op : UnOp σ1 σ2) (t : STerm σ1 w) (v : Val σ2),
+            instpred (simplify_eq_unop_default_val (@dl) op t v) ⊣⊢
+              repₚ (ty.valToRelVal v) (term_unop op t))
+        [σ] (t : STerm σ w) (v : Val σ) :
+        instpred (simplify_eq_val (@dl) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
       Proof.
-        induction t; cbn [simplify_eq_val]; auto.
-        - arw.
+        induction t; cbn [simplify_eq_val]; [apply Hvar|..]; auto.
         - destruct eq_dec; arw; unfold ty.valToRelVal; rewrite <- eq_val_rep_l.
           + by subst.
           + constructor. intros.
@@ -1297,34 +1301,35 @@ Module Type GenericSolverOn
         - destruct op; cbn; auto.
           + (*and*) destruct v; cbn; arw. rewrite simplify_bool_spec. reflexivity.
           + (*or*) destruct v; cbn; arw. rewrite simplify_bool_neg_spec. reflexivity.
-          + (*pair*) destruct v; cbn; arw. rewrite IHt1 IHt2.
+          + (*pair*) destruct v; cbn; arw. rewrite (IHt1 v) (IHt2 v0).
             apply repₚ_term_prod_valToRelVal.
           + (*cons*) destruct v; cbn; arw; try (by rewrite rep_neq_nil_cons).
-            rewrite IHt1 IHt2; arw.
+            rewrite (IHt1 v) (IHt2 v0); arw.
             change (ty.valToRelVal (σ := ty.list _) (v :: v0)) with (ty.liftBinOpRV cons (ty.valToRelVal v) (ty.valToRelVal (σ := ty.list _) v0)).
             by rewrite <- rep_term_cons_sync.
           + (*bvapp*) unfold simplify_eq_binop_bvapp_val.
-            destruct bv.appView; arw. rewrite IHt1 IHt2.
+            destruct bv.appView; arw. rewrite (IHt1 xs) (IHt2 ys).
             apply repₚ_term_bvapp_valToRelVal.
           + (*bvcons*) unfold simplify_eq_binop_bvcons_val.
-            destruct bv.view; arw. rewrite IHt1 IHt2.
+            destruct bv.view; arw. rewrite (IHt1 b) (IHt2 xs).
             apply repₚ_term_bvcons_valToRelVal.
           + (*relop*) destruct v; cbn; arw.
         - destruct op; cbn; auto.
           + (*inl*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
+            all: try rewrite (IHt v); constructor; intros ι _; unfold repₚ;
               change (inst (term_inl t) ι) with (uop.evalRel (@uop.inl _ σ1 σ2) (inst t ι));
               destruct inst; cbn; split; intro H; now inversion H.
           + (*inr*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
+            all: try rewrite (IHt v); constructor; intros ι _; unfold repₚ;
               change (inst (term_inr t) ι) with (uop.evalRel (@uop.inr _ σ1 σ2) (inst t ι));
               destruct inst; cbn; split; intro H; now inversion H.
-          + (*neg*) unfold simplify_eq_unop_neg_val; arw.
+          + (*neg*) unfold simplify_eq_unop_neg_val.
+            rewrite (IHt (Z.opp v)) ?repₚ_term_neg'. try reflexivity. all: arw.
           + (*not*) destruct v; cbn; arw.
           + (*signed*)
             rewrite /simplify_eq_unop_signed_val -andb_lazy_alt.
             destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
+            * rewrite (IHt (bv.of_Z v)). constructor. intros ι Hpc. cbn.
               destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
               1-2: subst; rewrite bv.signed_eq_z; intuition; lia.
               1: rewrite <- HL; by rewrite bv.of_Z_signed.
@@ -1339,7 +1344,7 @@ Module Type GenericSolverOn
           + (*unsigned*)
             rewrite /simplify_eq_unop_unsigned_val -andb_lazy_alt.
             destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
+            * rewrite (IHt (bv.of_Z v)). constructor. intros ι Hpc. cbn.
               destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
               1-2: subst; rewrite bv.unsigned_eq_z; intuition; lia.
               1: rewrite <- HL; by rewrite bv.of_Z_unsigned.
@@ -1354,25 +1359,34 @@ Module Type GenericSolverOn
         - induction IH.
           + now destruct v.
           + destruct v as [vs v]; arw. cbn.
-            rewrite instpred_dlist_cat.
-            rewrite q.
-            rewrite repₚ_term_tuple_snoc.
-            apply bi.sep_proper; eauto.
+            rewrite ?instpred_dlist_cat (q v) repₚ_term_tuple_snoc.
+            apply bi.sep_proper; [exact (IHIH vs)|reflexivity].
         - unfold simplify_eq_union_val.
           destruct unionv_unfold as [K2 v2] eqn:?.
           apply (f_equal (unionv_fold U)) in Heqs.
           rewrite unionv_fold_unfold in Heqs. subst.
           destruct eq_dec as [->|e]; arw.
-          now rewrite (repₚ_unionv_neq e).
+          all: first [ now rewrite (repₚ_unionv_neq e)
+                     | cbn [eq_rect_r eq_rect eq_sym];
+                       rewrite (IHt v2) ?repₚ_unionv_fold; reflexivity ].
         - rewrite -(recordv_fold_unfold R v).
           rewrite repₚ_term_record.
           generalize (recordv_unfold R v); intros vs.
           unfold simplify_eq_record_val.
           rewrite recordv_unfold_fold.
-          induction IH; destruct (env.view vs); arw.
-          rewrite IHIH.
-          rewrite q.
+          induction IH; [destruct (env.view vs); arw
+                        |destruct (env.view vs) as [vs' v']; arw].
+          rewrite (IHIH vs') (q v').
           apply repₚ_namedenv_snoc.
+      Qed.
+
+      Lemma simplify_eq_val_spec [σ] (t : STerm σ w) (v : Val σ) :
+        instpred (simplify_eq_val (fun {σ} t1 t2 => dlist_eq t1 t2) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
+      Proof.
+        apply (simplify_eq_val_spec_gen (dl := fun σ t1 t2 => dlist_eq t1 t2)).
+        - intros; arw.
+        - exact (@simplify_eq_binop_default_val_spec).
+        - exact (@simplify_eq_unop_default_val_spec).
       Qed.
       #[local] Opaque simplify_eq_val.
       #[local] Hint Resolve simplify_eq_val_spec : core.
@@ -1416,17 +1430,6 @@ Module Type GenericSolverOn
         all: repeat destruct eq_dec; cbn in *; try discriminate; try reflexivity; lia.
       Qed.
 
-      Lemma simplify_eq_binop_default_spec' [σ1 σ2 σ] (op : BinOp σ1 σ2 σ)
-        (t1 : Term w σ1) (t2 : Term w σ2) (t : Term w σ) :
-        secLeakT (term_binop op t1 t2) ->
-        secLeakT t ->
-        instpred (simplify_eq_binop_default (fun {σ} t1 t2 => dlist_eq t1 t2) op t1 t2 t) ⊣⊢
-        eqₚ (term_binop op t1 t2) t.
-      Proof.
-        rewrite instpred_dlist_singleton.
-        apply instpred_formula_relop_secLeak_eq.
-      Qed.
-
       Lemma simplify_eq_unop_default_spec [σ1 σ] (op : UnOp σ1 σ)
         (t1 : Term w σ1) (t : Term w σ) :
         instpred (simplify_eq_unop_default (fun {σ} t1 t2 => dlist_eq t1 t2) op t1 t) ⊣⊢
@@ -1434,17 +1437,6 @@ Module Type GenericSolverOn
       Proof.
         rewrite instpred_dlist_singleton.
         apply instpred_formula_relop_eq.
-      Qed.
-
-      Lemma simplify_eq_unop_default_spec' [σ1 σ] (op : UnOp σ1 σ)
-        (t1 : Term w σ1) (t : Term w σ) :
-        secLeakT (term_unop op t1) ->
-        secLeakT t ->
-        instpred (simplify_eq_unop_default (fun {σ} t1 t2 => dlist_eq t1 t2) op t1 t) ⊣⊢
-        eqₚ (term_unop op t1) t.
-      Proof.
-        rewrite instpred_dlist_singleton.
-        apply instpred_formula_relop_secLeak_eq.
       Qed.
 
       #[local] Hint Resolve simplify_eq_unop_default_spec
@@ -1562,22 +1554,36 @@ Module Type GenericSolverOn
                | H : context[if ?c then _ else _] |- _ => destruct c
                end;
         cbn in *; subst; try discriminate; try reflexivity; try congruence.
+      (* A bientailment proved pointwise: destruct every instantiated RelVal
+         and close each direction with [rv_crush]. *)
+      Local Ltac rv_close :=
+        constructor; intros ι _; cbn; try unfold instpred_formula_relop;
+        repeat destruct inst; cbn; split; intro H; rv_crush.
 
-      Local Ltac rv_crush2 :=
-        repeat (first [ match goal with
-                        | H : _ /\ _ |- _ => destruct H
-                        | |- _ /\ _ => split
-                        | H : (_ , _) = (_ , _) |- _ => injection H as ? ?
-                        | |- (_ , _) = (_ , _) => f_equal
-                        | H : @eq (ty.RV _) _ _ |- _ => ty.rv_split
-                        | |- @eq (ty.RV _) _ _ => ty.rv_split
-                        | H : @eq (@RelVal _ _ _) _ _ |- _ => ty.rv_split
-                        | |- @eq (@RelVal _ _ _) _ _ => ty.rv_split
-                        | |- context[eq_dec _ _] => destruct eq_dec
-                        | H : context[eq_dec _ _] |- _ => destruct eq_dec
-                        end
-                      | progress (cbn in *; subst) ]);
-        try discriminate; try reflexivity; try lia; try congruence.
+      (* The [plus] case of [simplify_eq_spec], once [Term_eqb_relval_spec] found
+         one operand pair equal and public: the other pair's IH closes it. *)
+      Local Ltac plus_secLeak_case IH a fE :=
+        destruct a as (H1 & H2 & eq12); subst;
+        rewrite IH; rewrite formula_relop_term;
+        apply secLeakT_spec in H1;
+        destruct H1;
+        constructor; cbn; intros ι Hwco; cbn;
+        specialize (fE ι Hwco I);
+        cbn in fE; unfold instpred_formula_secLeak in fE;
+        (destruct inst, inst, inst; cbn; split; intro H; rv_crush);
+        try contradiction.
+
+      (* The [and]/[or] cases of [simplify_eq_spec], once both operand pairs are
+         equal and public: leaves the pointwise [↔] with both secLeak facts. *)
+      Local Ltac andor_secLeak_case a a0 fE0 fE1 :=
+        destruct a as (Hl1 & Hr1 & eql1r1);
+        destruct a0 as (Hl2 & Hr2 & eql2r2);
+        subst;
+        apply secLeakT_spec in Hl1; apply secLeakT_spec in Hl2;
+        destruct Hl1, Hl2;
+        constructor; cbn; intros ι Hwco; cbn;
+        specialize (fE0 ι Hwco I); specialize (fE1 ι Hwco I);
+        cbn in *; unfold instpred_formula_secLeak in fE0, fE1.
 
       (* TODO: I changed eqₚ tl tr to instpred (formula_eq tl tr) mirroring simplify_eqb_spec 
       The simple reason is that with eqₚ it isn't true right now *)
@@ -1595,112 +1601,34 @@ Module Type GenericSolverOn
           + (*plus*)
             destruct tr using Term_int_case; cbn; arw; try rewrite rep_val_eq_true;
               try (constructor; intros ι _; cbn; lia);
-              try solve [arw; constructor; intros ι _; cbn; destruct inst, inst, inst, inst; cbn;
-              split; intro H; rv_crush];
-              try solve [arw; constructor; intros ι _; cbn; destruct inst, inst, inst; cbn;
-                   split; intro H; rv_crush].
+              try solve [arw; rv_close].
             * by rewrite rep_eq_terms_com.
-              (* constructor; intros ι _; cbn. destruct inst, inst, ι.[? l∷ty.int]; cbn; *)
-              (*   split; intro H; rv_crush. *)
             * rewrite simplify_eq_val_spec.
-              constructor; intros ι _; cbn. destruct inst, inst; cbn;
-                split; intro H; rv_crush.
+              rv_close.
             * by rewrite rep_eq_terms_com.
-              (* constructor; intros ι _; cbn. destruct inst, inst, i; cbn; *)
-              (*   split; intro H; rv_crush. *)
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl2. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr2); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl1. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl1 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl1 tr2); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl2. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
-              {
-                destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl1. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
-              arw. constructor; intros ι _; cbn.
-              destruct inst, inst, inst, inst; cbn;
-                split; intro H; rv_crush.
+              { plus_secLeak_case IHtl1 a fromEntails0. }
+              arw. rv_close.
             * destruct (Term_eqb_relval_spec tl1 tr1); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl2. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
+              { plus_secLeak_case IHtl2 a fromEntails0. }
               destruct (Term_eqb_relval_spec tl2 tr1); subst.
-              { destruct a as (H1 & H2 & eq12). subst.
-                rewrite IHtl1. rewrite formula_relop_term.
-                apply secLeakT_spec in H1.
-                destruct H1.
-                constructor; cbn. intros ι Hwco; cbn.
-                specialize (fromEntails0 ι Hwco I).
-                cbn in fromEntails0. unfold instpred_formula_secLeak in fromEntails0.
-                destruct inst, inst, inst; cbn;
-                  split; intro H; rv_crush.
-                all: try contradiction.
-              }
-              arw. constructor; intros ι _; cbn.
-              destruct inst, inst, inst, inst; cbn;
-                split; intro H; rv_crush.
+              { plus_secLeak_case IHtl1 a fromEntails0. }
+              arw. rv_close.
           + (*minus*) unfold simplify_eq_binop_minus.
             clear IHtl1 IHtl2.
             destruct tl2 using Term_int_case; arw; cbn.
             all: try by rewrite simplify_eq_binop_minus_default_spec.
             destruct i.
-            * rewrite instpred_dlist_singleton. constructor. intros ι _. cbn.
-              unfold instpred_formula_relop. destruct inst, inst; cbn.
-              split; intro H; rv_crush.
+            * rewrite instpred_dlist_singleton. rv_close.
             * by rewrite simplify_eq_binop_minus_default_spec.
             * by rewrite simplify_eq_binop_minus_default_spec.
-          + (*times*) unfold simplify_eq_binop_times. arw.
-            constructor; intros ι _; cbn.
-            repeat destruct inst; cbn;
-              split; intro H; rv_crush.
+          + (*times*) unfold simplify_eq_binop_times. arw. rv_close.
           + (*and*)
             destruct tr using Term_bool_case; cbn; arw.
             * apply rep_eq_terms_com.
@@ -1708,14 +1636,7 @@ Module Type GenericSolverOn
               by rewrite rep_eq_val_true.
             * destruct (Term_eqb_relval_spec tl1 tr1); cbn; subst; arw.
               destruct (Term_eqb_relval_spec tl2 tr2); subst; arw.
-              destruct a as (Hl1 & Hr1 & eql1r1).
-              destruct a0 as (Hl2 & Hr2 & eql2r2).
-              subst.
-              apply secLeakT_spec in Hl1. apply secLeakT_spec in Hl2.
-              destruct Hl1, Hl2.
-              constructor; cbn. intros ι Hwco; cbn.
-              specialize (fromEntails0 ι Hwco I). specialize (fromEntails1 ι Hwco I).
-              cbn in *. unfold instpred_formula_secLeak in fromEntails0, fromEntails1.
+              andor_secLeak_case a a0 fromEntails0 fromEntails1.
               split; intros _.
               -- repeat destruct inst; cbn; rv_crush.
               -- easy.
@@ -1726,14 +1647,7 @@ Module Type GenericSolverOn
               by rewrite rep_eq_val_true.
             * destruct (Term_eqb_relval_spec tl1 tr1); cbn; subst; arw.
               destruct (Term_eqb_relval_spec tl2 tr2); subst; arw.
-              destruct a as (Hl1 & Hr1 & eql1r1).
-              destruct a0 as (Hl2 & Hr2 & eql2r2).
-              subst.
-              apply secLeakT_spec in Hl1. apply secLeakT_spec in Hl2.
-              destruct Hl1, Hl2.
-              constructor; cbn. intros ι Hwco; cbn.
-              specialize (fromEntails0 ι Hwco I). specialize (fromEntails1 ι Hwco I).
-              cbn in *. unfold instpred_formula_secLeak in fromEntails0, fromEntails1.
+              andor_secLeak_case a a0 fromEntails0 fromEntails1.
               split; intros H.
               -- repeat destruct inst; cbn; rv_crush.
               -- easy.
@@ -1806,7 +1720,7 @@ Module Type GenericSolverOn
               now rewrite instpred_formula_relop_eq'.
             * rewrite simplify_eq_unop_default_spec.
               now rewrite instpred_formula_relop_eq'.
-            * rewrite IHtl. Search term_inl.
+            * rewrite IHtl.
               constructor. intros ι _. unfold instpred_formula_relop.
               change (inst (term_inl tl) ι) with (uop.evalRel (@uop.inl _ σ1 σ2) (inst tl ι)).
               change (inst (term_inl tr) ι) with (uop.evalRel (@uop.inl _ σ1 σ2) (inst tr ι)).
@@ -1841,7 +1755,7 @@ Module Type GenericSolverOn
               constructor. intros ι Hwco. destruct Hr. specialize (fromEntails0 ι Hwco I). cbn in *.
               unfold  instpred_formula_relop. unfold instpred_formula_secLeak in fromEntails0.
               destruct inst; cbn; try easy; split; reflexivity.
-            * Search repₚ instpred_formula_relop. by rewrite instpred_formula_relop_eq'.
+            * by rewrite instpred_formula_relop_eq'.
           + (*signed*)
             destruct tr using Term_int_case; cbn; arw;
               try solve [constructor; intros ι Hwco; unfold instpred_formula_relop; cbn;
@@ -1851,7 +1765,7 @@ Module Type GenericSolverOn
             * constructor. intros ι _. unfold instpred_formula_relop. cbn.
               destruct inst, i; cbn in *; split; intros H; rv_crush.
             * destruct eq_dec; subst.
-              -- rewrite IHtl. Search term_signed. Search eqₚ_term_signed.
+              -- rewrite IHtl.
                  cbn. unfold instpred_formula_relop.
                  constructor. intros ι Hwco. cbn.
                  repeat destruct inst; cbn; try tauto.
@@ -1915,7 +1829,6 @@ Module Type GenericSolverOn
             rewrite recordv_unfold_fold.
             induction IH; destruct (env.view vs); arw.
             rewrite IHIH.
-            Search env.snoc repₚ.
             rewrite <- repₚ_namedenv_snoc.
             rewrite simplify_eq_val_spec.
             apply bi.sep_proper; auto.
@@ -1965,94 +1878,10 @@ Module Type GenericSolverOn
       Lemma simplify_propeq_val_spec [σ] (t : STerm σ w) (v : Val σ) :
         instpred (simplify_eq_val (fun {σ} t1 t2 => dlist_propeq t1 t2) t v) ⊣⊢ repₚ (ty.valToRelVal v) t.
       Proof.
-        induction t; cbn [simplify_eq_val]; auto.
-        - arw.
-        - destruct eq_dec; arw; unfold ty.valToRelVal; rewrite <- eq_val_rep_l.
-          + by subst.
-          + constructor. intros.
-            split; intros.
-            * contradiction.
-            * inversion H0. congruence.
-        - destruct eq_dec as [->|n]; arw.
-        - destruct op; cbn; auto.
-          + (*and*) destruct v; cbn; arw. rewrite simplify_bool_spec. reflexivity.
-          + (*or*) destruct v; cbn; arw. rewrite simplify_bool_neg_spec. reflexivity.
-          + (*pair*) destruct v; cbn; arw. rewrite IHt1 IHt2.
-            apply repₚ_term_prod_valToRelVal.
-          + (*cons*) destruct v; cbn; arw; try (by rewrite rep_neq_nil_cons).
-            rewrite IHt1 IHt2; arw.
-            change (ty.valToRelVal (σ := ty.list _) (v :: v0)) with (ty.liftBinOpRV cons (ty.valToRelVal v) (ty.valToRelVal (σ := ty.list _) v0)).
-            by rewrite <- rep_term_cons_sync.
-          + (*bvapp*) unfold simplify_eq_binop_bvapp_val.
-            destruct bv.appView; arw. rewrite IHt1 IHt2.
-            apply repₚ_term_bvapp_valToRelVal.
-          + (*bvcons*) unfold simplify_eq_binop_bvcons_val.
-            destruct bv.view; arw. rewrite IHt1 IHt2.
-            apply repₚ_term_bvcons_valToRelVal.
-          + (*relop*) destruct v; cbn; arw.
-        - destruct op; cbn; auto.
-          + (*inl*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
-              change (inst (term_inl t) ι) with (uop.evalRel (@uop.inl _ σ1 σ2) (inst t ι));
-              destruct inst; cbn; split; intro H; now inversion H.
-          + (*inr*) destruct v; cbn; arw; arw_slow.
-            all: try rewrite IHt; constructor; intros ι _; unfold repₚ;
-              change (inst (term_inr t) ι) with (uop.evalRel (@uop.inr _ σ1 σ2) (inst t ι));
-              destruct inst; cbn; split; intro H; now inversion H.
-          + (*neg*) unfold simplify_eq_unop_neg_val; arw.
-          + (*not*) destruct v; cbn; arw.
-          + (*signed*)
-            rewrite /simplify_eq_unop_signed_val -andb_lazy_alt.
-            destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
-              destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
-              1-2: subst; rewrite bv.signed_eq_z; intuition; lia.
-              1: rewrite <- HL; by rewrite bv.of_Z_signed.
-              1: rewrite <- HR; by rewrite bv.of_Z_signed.
-            * rewrite instpred_dlist_error.
-              iSplit; [iIntros ([])|].
-              iIntros "Hsimpl".
-              iDestruct (repₚ_inversion_term_signed with "Hsimpl")
-                as "(%bv & %Heq & Hrep)".
-              destruct bv as [a b]; cbn in *.
-              pose proof (bv.signed_bounds a). inversion Heq. lia.
-          + (*unsigned*)
-            rewrite /simplify_eq_unop_unsigned_val -andb_lazy_alt.
-            destruct andb eqn:H; arw.
-            * rewrite IHt. constructor. intros ι Hpc. cbn.
-              destruct (inst t ι) as [a b]; cbn; split; intro H'; ty.rv_split.
-              1-2: subst; rewrite bv.unsigned_eq_z; intuition; lia.
-              1: rewrite <- HL; by rewrite bv.of_Z_unsigned.
-              1: rewrite <- HR; by rewrite bv.of_Z_unsigned.
-            * rewrite instpred_dlist_error.
-              iSplit; [iIntros ([])|].
-              iIntros "Hsimpl".
-              iDestruct (repₚ_inversion_term_unsigned with "Hsimpl")
-                as "(%bv & %Heq & Hrep)".
-              destruct bv as [a b]; cbn in *.
-              pose proof (bv.unsigned_bounds a). inversion Heq. subst. lia.
-        - induction IH.
-          + now destruct v.
-          + destruct v as [vs v]; arw. cbn.
-            rewrite instpred_dlist_cat.
-            rewrite q.
-            rewrite repₚ_term_tuple_snoc.
-            apply bi.sep_proper; eauto.
-        - unfold simplify_eq_union_val.
-          destruct unionv_unfold as [K2 v2] eqn:?.
-          apply (f_equal (unionv_fold U)) in Heqs.
-          rewrite unionv_fold_unfold in Heqs. subst.
-          destruct eq_dec as [->|e]; arw.
-          now rewrite (repₚ_unionv_neq e).
-        - rewrite -(recordv_fold_unfold R v).
-          rewrite repₚ_term_record.
-          generalize (recordv_unfold R v); intros vs.
-          unfold simplify_eq_record_val.
-          rewrite recordv_unfold_fold.
-          induction IH; destruct (env.view vs); arw.
-          rewrite IHIH.
-          rewrite q.
-          apply repₚ_namedenv_snoc.
+        apply (simplify_eq_val_spec_gen (dl := fun σ t1 t2 => dlist_propeq t1 t2)).
+        - intros; arw.
+        - exact (@simplify_propeq_binop_default_val_spec).
+        - exact (@simplify_propeq_unop_default_val_spec).
       Qed.
       #[local] Hint Resolve simplify_propeq_val_spec : core.
 
@@ -2229,132 +2058,6 @@ Module Type GenericSolverOn
         instpred (simplify_propeq Term_eqb (fun σ t1 t2 => dlist_propeq t1 t2) tl tr) ⊣⊢ instpred (formula_propeq tl tr).
       Proof.
         induction tl; cbn; arw.
-        (* - rewrite instpred_formula_propeq_com'. *)
-        (*   arw. *)
-        (* - destruct op; cbn; auto. *)
-        (*   + (*plus*) *)
-        (*     destruct tr using Term_int_case; cbn; arw. *)
-        (*     * destruct (Term_eqb_relval_spec tl1 tr1); subst; try destruct a as (sL1 & sL2 & H); try apply secLeakT_spec in sL1; try apply secLeakT_spec in sL2. *)
-        (*       cbn in sL1. *)
-        (*       { rewrite IHtl2. subst. constructor; intros ι Hwco. *)
-        (*         destruct sL1. specialize (fromEntails0 ι Hwco I). unfold instpred_formula_secLeak in fromEntails0. *)
-        (*         cbn. unfold instpred_formula_propeq. cbn. *)
-        (*         destruct inst, inst, inst; cbn. *)
-        (*         all: try contradiction. *)
-        (*         all: split; intro H'; try congruence. *)
-        (*         all: inversion H'; try apply f_equal; try apply f_equal2. *)
-        (*         all: try lia. } *)
-        (*       destruct (Term_eqb_relval_spec tl2 tr2); subst; try destruct a as (sL1 & sL2 & H); try apply secLeakT_spec in sL1; try apply secLeakT_spec in sL2. *)
-        (*       cbn in sL1. *)
-        (*       { rewrite IHtl1. subst. constructor; intros ι Hwco. *)
-        (*         destruct sL1. specialize (fromEntails0 ι Hwco I). unfold instpred_formula_secLeak in fromEntails0. *)
-        (*         cbn. unfold instpred_formula_propeq. cbn. *)
-        (*         destruct inst, inst, inst; cbn. *)
-        (*         all: try contradiction. *)
-        (*         all: split; intro H'; try congruence. *)
-        (*         all: inversion H'; try apply f_equal; try apply f_equal2. *)
-        (*         all: try lia. } *)
-        (*       destruct (Term_eqb_relval_spec tl1 tr2); subst; try destruct a as (sL1 & sL2 & H); try apply secLeakT_spec in sL1; try apply secLeakT_spec in sL2. *)
-        (*       cbn in sL1. *)
-        (*       { rewrite IHtl2. subst. constructor; intros ι Hwco. *)
-        (*         destruct sL1. specialize (fromEntails0 ι Hwco I). unfold instpred_formula_secLeak in fromEntails0. *)
-        (*         cbn. unfold instpred_formula_propeq. cbn. *)
-        (*         destruct inst, inst, inst; cbn. *)
-        (*         all: try contradiction. *)
-        (*         all: split; intro H'; try congruence. *)
-        (*         all: inversion H'; try apply f_equal. *)
-        (*         all: try lia. *)
-        (*         all: apply f_equal2; try lia. *)
-        (*       } *)
-        (*       destruct (Term_eqb_relval_spec tl2 tr1); subst; try destruct a as (sL1 & sL2 & H); try apply secLeakT_spec in sL1; try apply secLeakT_spec in sL2. *)
-        (*       cbn in sL1. *)
-        (*       { rewrite IHtl1. subst. constructor; intros ι Hwco. *)
-        (*         destruct sL1. specialize (fromEntails0 ι Hwco I). unfold instpred_formula_secLeak in fromEntails0. *)
-        (*         cbn. unfold instpred_formula_propeq. cbn. *)
-        (*         destruct inst, inst, inst; cbn. *)
-        (*         all: try contradiction. *)
-        (*         all: split; intro H'; try congruence. *)
-        (*         all: inversion H'; try apply f_equal. *)
-        (*         all: try lia. *)
-        (*         all: apply f_equal2; try lia. *)
-        (*       } *)
-        (*       arw. *)
-        (*     * destruct (Term_eqb_relval_spec tl1 tr1); subst; try destruct a as (sL1 & sL2 & H); try apply secLeakT_spec in sL1; try apply secLeakT_spec in sL2. *)
-        (*       cbn in sL1. *)
-        (*       { rewrite IHtl2. subst. constructor; intros ι Hwco. *)
-        (*         destruct sL1. specialize (fromEntails0 ι Hwco I). unfold instpred_formula_secLeak in fromEntails0. *)
-        (*         cbn. unfold instpred_formula_propeq. cbn. *)
-        (*         destruct inst, inst, inst; cbn. *)
-        (*         all: try contradiction. *)
-        (*         all: split; intro H'; try congruence. *)
-        (*         all: inversion H'; try apply f_equal. *)
-        (*         all: try lia. *)
-        (*         all: apply f_equal2; try lia. *)
-        (*       } *)
-        (*       destruct (Term_eqb_relval_spec tl2 tr1); subst; try destruct a as (sL1 & sL2 & H); try apply secLeakT_spec in sL1; try apply secLeakT_spec in sL2. *)
-        (*       cbn in sL1. *)
-        (*       { rewrite IHtl1. subst. constructor; intros ι Hwco. *)
-        (*         destruct sL1. specialize (fromEntails0 ι Hwco I). unfold instpred_formula_secLeak in fromEntails0. *)
-        (*         cbn. unfold instpred_formula_propeq. cbn. *)
-        (*         destruct inst, inst, inst; cbn. *)
-        (*         all: try contradiction. *)
-        (*         all: split; intro H'; try congruence. *)
-        (*         all: inversion H'; try apply f_equal. *)
-        (*         all: try lia. *)
-        (*         all: apply f_equal2; try lia. *)
-        (*       } *)
-        (*       arw. *)
-        (*   + (*minus*) unfold simplify_eq_binop_minus. arw. *)
-        (*     (* constructor; intros ι _; cbn. lia. *) *)
-        (*   + (*times*) unfold simplify_eq_binop_times. arw. *)
-        (*     (* constructor; intros ι _; cbn. lia. *) *)
-        (*   + (*and*) *)
-        (*     destruct tr using Term_bool_case; cbn -[simplify_eq_val]; try rewrite simplify_propeq_val_spec; arw. *)
-        (*     destruct (Term_eqb_spec tl1 tr1); cbn; subst; arw. *)
-        (*     destruct (Term_eqb_spec tl2 tr2); subst; arw. *)
-        (*   + (*or*) *)
-        (*     destruct tr using Term_bool_case; cbn -[simplify_eq_val]; try rewrite simplify_propeq_val_spec; arw. *)
-        (*     destruct (Term_eqb_spec tl1 tr1); cbn; subst; arw. *)
-        (*     destruct (Term_eqb_spec tl2 tr2); subst; arw. *)
-        (*   + (*pair*) *)
-        (*     destruct tr using Term_prod_case; cbn -[simplify_eq_val]; try rewrite simplify_propeq_val_spec; auto; arw. *)
-        (*     (* rewrite IHtl1 IHtl2. *) *)
-        (*     (* rewrite !instpred_formula_propeqₚ'. *) *)
-        (*     (* apply eqₚ_term_prod. *) *)
-        (*   + (*cons*) destruct tr using Term_list_case; cbn -[simplify_eq_val]; try rewrite simplify_propeq_val_spec; auto; arw. *)
-        (*     (* rewrite IHtl1 IHtl2. *) *)
-        (*   + (*append*) *)
-        (*     destruct tr using Term_list_case; cbn; auto; arw. *)
-        (*     destruct (Term_eqb_spec tl1 tr1). subst; cbn; arw. *)
-        (*     { rewrite IHtl2. constructor; intros ι _; cbn. *)
-        (*       now rewrite app_inv_head_iff. } *)
-        (*     destruct (Term_eqb_spec tl2 tr2). subst; cbn; arw. *)
-        (*     { rewrite IHtl1. constructor; intros ι _; cbn. *)
-        (*       now rewrite app_inv_tail_iff. } *)
-        (*     arw. *)
-        (*   + (*bvapp*) *)
-        (*     assert (∀ mn (t : Term w (ty.bvec mn)) (e : m + n = mn), *)
-        (*              instpred (simplify_eq_binop_bvapp' simplify_eq *)
-        (*                          tl1 tl2 t e) ⊣⊢ *)
-        (*              eqₚ (term_binop bop.bvapp tl1 tl2) *)
-        (*                (eq_rect_r (fun l => Term w (ty.bvec l)) t e)); eauto. *)
-        (*     intros mn t e. destruct mn, t using Term_bvec_case; subst; cbn; arw. *)
-        (*     destruct eq_dec; arw; subst. *)
-        (*     destruct transparent.nat_add_cancel_l, (uip eq_refl e); cbn. *)
-        (*     arw. rewrite IHtl1 IHtl2. arw_slow. *)
-        (*   + (*bvcons*) *)
-        (*     assert (∀ sm (t : Term w (ty.bvec sm)) (e : S m = sm), *)
-        (*               instpred (simplify_eq_binop_bvcons' simplify_eq *)
-        (*                           tl1 tl2 t e) ⊣⊢ *)
-        (*               eqₚ (term_binop bop.bvcons tl1 tl2) *)
-        (*                 (eq_rect_r (fun l => Term w (ty.bvec l)) t e)); eauto. *)
-        (*     intros sm t e. destruct sm, t using Term_bvec_case; subst; cbn; arw. *)
-        (*     rewrite IHtl1 IHtl2. dependent elimination e; arw; arw_slow. *)
-        (*   + (*relop*) *)
-        (*     clear IHtl1 IHtl2. revert r tl1 tl2. *)
-        (*     induction tr using Term_bool_ind; cbn; intros rop tl1 tl2; arw. *)
-        (*     rewrite eqₚ_term_not eqₚ_term_not_relop. *)
-        (*     destruct rop; cbn; auto. *)
         - (*binop*) apply simplify_propeq_binop_spec; [exact IHtl1 | exact IHtl2].
         - destruct op; cbn; auto.
           + (*inl*) destruct tr using Term_sum_case; cbn; auto; arw; arw_slow.
@@ -2388,41 +2091,10 @@ Module Type GenericSolverOn
               try (constructor; intros ι _; cbn; lia).
             destruct eq_dec; subst; arw;
               try (constructor; intros ι _; cbn; lia).
-        (* - destruct tr using Term_tuple_case; cbn; arw. *)
-        (*   induction IH; cbn. *)
-        (*   { (* TODO: I didn't feel like making a lemma for this, but I should*) *)
-        (*     constructor. intros ι _. destruct v. *)
-        (*     split. *)
-        (*     - cbn. auto. *)
-        (*     - cbn. intro H. constructor. *)
-        (*   } *)
-        (*   destruct v; cbn; arw. *)
-        (*   rewrite instpred_dlist_cat. *)
-        (*   rewrite simplify_propeq_val_spec. *)
-        (*   rewrite repₚ_term_tuple_snoc. apply bi.sep_proper. *)
-        (*   by rewrite IHIH. auto. *)
-        (*   induction ts0. *)
-        (*   + env.destroy ts. cbn. (* TODO: Should have specialised lemma for this *) *)
-        (*     constructor. intros ι _. unfold instpred_formula_propeq. cbn. split. *)
-        (*     * auto. *)
-        (*     * intro H. constructor. *)
-        (*   + env.destroy ts. cbn. rewrite instpred_dlist_cat. rewrite IHts0. *)
-        (*     rewrite IH. *)
-        (*     Search instpred_formula_propeq term_tuple. *)
 
         - destruct tr using Term_union_case; cbn; arw.
           { unfold simplify_eq_union_val.
             rewrite repₚ_inversion_union.
-            (* assert (forall t, ty.valToRelVal (σ := ty.union _) v = ty.unionv_fold_rel U (existT K0 t) <-> SyncVal (unionv_unfold U v) = ty.liftUnOpRV (λ a : Val (unionk_ty U K0), existT K0 a) t). *)
-            (* { split; intros H. *)
-            (*   + apply (f_equal (ty.unionv_unfold_rel U)) in H. *)
-            (*     by rewrite ty.unionv_unfold_fold_rel in H. *)
-            (*   + Search SyncVal ty.liftUnOpRV. *)
-            (*     apply symmetry in H. *)
-            (*     apply ty.liftUnOpRVSyncVal in H. *)
-            (*     destruct H as (v' & -> & eqv). *)
-            (*     cbn. rewrite eqv. by rewrite unionv_fold_unfold. *)
-            (* } *)
             destruct (unionv_unfold U v) as [] eqn:eqv.
             destruct eq_dec.
             + rewrite simplify_propeq_val_spec.
@@ -2795,7 +2467,6 @@ Module Type GenericSolverOn
     Proof.
       unfold peval_formula_le. rewrite peval_formula_le'_spec.
       constructor; intros ι _. cbn.
-      Search instpred "≡".
       unfold instpred_formula_relop.
       rewrite peval_sound. cbn. destruct inst, inst; cbn; lia.
     Qed.
@@ -4061,21 +3732,17 @@ End Lin.
        CHOICE (pick_pref, PLAN-rsa O5): only a variable with NO publicness
        fact (secLeakT false), the innermost (smallest ctx.in_at) of those; if
        every candidate is public, the innermost candidate anyway (FALLBACK,
-       2026-11-09, PLAN-bv-arith-solver O6: declining left RsaMontymulOuter's
-       mmq-block entry `n = L4 + R` with the angelic R already public, since
-       mmq_inv states `secLeakvar "R"` first; the removed try_isolate_inner had
-       isolated R there) -- a public candidate is also preferred when its
-       rest is variable-free: `x = constant` is a pin, not an
-       elimination in terms of other variables, and it is pure gain (RsaCcopy's
-       loop exit `5 - c + nl + s = 4 + nl + s`, c public: declined, `c = 1`
-       reached the closer unsolved and cost ~1.5 s per leaf, valid_ccl_loop
-       7.5 s -> 19.2 s; 2026-11-09).
+       PLAN-bv-arith-solver O6: declining left RsaMontymulOuter's mmq-block
+       entry `n = L4 + R` with the angelic R already public, since mmq_inv
+       states `secLeakvar "R"` first) -- a public candidate is also preferred
+       when its rest is variable-free: `x = constant` is a pin, not an
+       elimination in terms of other variables, and it is pure gain (declining
+       left `c = 1` to reach the closer unsolved; RsaCcopy's loop exit).
        An existential has no facts, so the eliminations O5 is for still
        happen.  Eliminating a PUBLIC variable buys nothing and costs the
-       closer: mmq's `R := T - L4`, `k := T - c` left T unsplit by rv_leaf (it
-       destructs only variables with a secLeak fact) and turned the bounds
-       into wrap-around differences lia cannot close (361 s -> killed at
-       750 s).  Soundness only uses membership (pick_pref_in).
+       closer: it left T unsplit by rv_leaf (it destructs only variables with
+       a secLeak fact) and turned the bounds into wrap-around differences lia
+       cannot close.  Soundness only uses membership (pick_pref_in).
        UNGUARDED (D2): propeq is pair equality and the rewrite is an
        equivalence in both runs, secret or not. *)
 Section Iso.
@@ -4919,39 +4586,6 @@ End Iso.
           | _ => None
           end
 
-          (*     match fact with *)
-          (*     | @formula_secLeak _ σ t => *)
-          (*         fun t1' t2' => *)
-          (*           match eq_dec σ σ' with *)
-          (*           | left Heqσ => *)
-          (*               let t' := eq_rect σ (Term _) t σ' Heqσ in *)
-          (*               if Term_eqb t' t1' || Term_eqb t' t2' *)
-          (*               then Some (formula_propeq t1' t2') *)
-          (*               else None *)
-          (*           | right _ => None *)
-          (*           end *)
-          (*     | _ => fun _ _ => None *)
-          (*     end *)
-          (* | _ => fun _ _ => None *)
-          (* end t1 t2 *)
-          (* let hyp' := peval_formula_relop_neg op t1 t2 in *)
-          (* if formula_eqb hyp' fact then Some formula_false else None *)
-      (* | @formula_secLeak _ σ t => match fact with *)
-      (*                             | @formula_relop _ σ' rop t1 t2 => *)
-      (*                                 match rop with *)
-      (*                                 | bop.eq => fun t1' t2' => *)
-      (*                                               match eq_dec σ σ' with *)
-      (*                                               | left Heqσ => *)
-      (*                                                   let t' := eq_rect σ (Term _) t σ' Heqσ in *)
-      (*                                                   if Term_eqb t' t1' || Term_eqb t' t2' *)
-      (*                                                   then Some (formula_propeq t1' t2') *)
-      (*                                                   else None *)
-      (*                                               | right _ => None *)
-      (*                                               end *)
-      (*                                 | _ => fun _ _ => None *)
-      (*                                 end t1 t2 *)
-      (*                             | _ => None *)
-      (*                             end *)
       | _ => None
       end.
 
@@ -5039,33 +4673,10 @@ End Iso.
         - iApply instpred_relop_eq_split.
         - iApply (formula_discharge_spec (formula_propeq t1 t2) fact with "Hfact").
 
-            (* eapply option.wlp_some. *)
-        (* destruct rop; try now eapply option.wlp_none. *)
-        (* destruct fact; try now eapply option.wlp_none. *)
-        (* destruct eq_dec; try now eapply option.wlp_none. subst. cbn. *)
-        (* destruct (Term_eqb_spec t t1); *)
-        (*   destruct (Term_eqb_spec t t2); cbn; *)
-        (*   try now eapply option.wlp_none. *)
-        (* all: eapply option.wlp_some. *)
-        (* all: constructor. *)
-        (* all: intros ι Hwco _; cbn. *)
-        (* all: clear H. *)
-        (* all: unfold instpred_formula_relop, instpred_formula_secLeak, instpred_formula_propeq. *)
-        (* all: subst. *)
-        (* all: intros Heq. all: split; intros H. *)
-        (* all: try (cbn; destruct inst, inst; cbn in *; try contradiction; by subst). *)
-        (* - reflexivity. *)
-        (* - cbn in *. destruct inst; cbn in *; try contradiction. auto. *)
-        (* - rewrite H. destruct inst, inst; cbn in *; try contradiction. auto. inversion H. *)
-        (* - rewrite H. destruct inst, inst; cbn in *; try contradiction. auto. inversion H. *)
       }
         all: arw; cbn; try iIntros "#Hfact";
         try (iApply bi_wand_iff_or || iApply bi_wand_iff_sep); try iSplit;
         try now (iApply H || iApply H0 || iApply H1 || iApply bi.wand_iff_refl).
-      (* - iIntros "#Hfact'". *)
-      (*   iDestruct (repₚ_antisym_left with "Hfact Hfact'") as "%Heq". *)
-      (*   discriminate. *)
-      (* - iIntros ([]). *)
     Qed.
 
     (* ---------------------------------------------------------------------- *)
@@ -5118,14 +4729,14 @@ End Iso.
         repeat destruct Classes.eq_dec; cbn in H1; try discriminate; try congruence.
     Qed.
 
+    Lemma formula_propeq_sym {w : World} {σ} (t1 t2 : Term w σ) :
+      instpred (formula_propeq t1 t2) ⊣⊢ instpred (w := w) (formula_propeq t2 t1).
+    Proof. crushPredEntails2; crushPredEntails3; cbn in *; congruence. Qed.
+
     Lemma formula_propeq_neq_contra' {w : World} {σ} (t1 t2 : Term w σ) :
       ⊢ instpred (formula_relop bop.neq t2 t1) -∗
         (instpred (formula_propeq t1 t2) ∗-∗ instpred (@formula_false w)).
-    Proof.
-      rewrite formula_relop_term. unfold repₚ. crushPredEntails2. crushPredEntails3.
-      cbn in H1. rewrite H2 in H1. destruct (inst t2 ι); cbn in H1;
-        repeat destruct Classes.eq_dec; cbn in H1; try discriminate; try congruence.
-    Qed.
+    Proof. rewrite formula_propeq_sym. apply formula_propeq_neq_contra. Qed.
 
     (* Mirror direction: the [propeq] is the [wco] fact and the [bop.neq] relop
        is the new formula.  This is the shape CFGVer's loop-EXIT contract hits
@@ -5143,11 +4754,7 @@ End Iso.
     Lemma formula_neq_propeq_contra' {w : World} {σ} (t1 t2 : Term w σ) :
       ⊢ instpred (formula_propeq t2 t1) -∗
         (instpred (formula_relop bop.neq t1 t2) ∗-∗ instpred (@formula_false w)).
-    Proof.
-      rewrite formula_relop_term. unfold repₚ. crushPredEntails2. crushPredEntails3.
-      cbn in H1. rewrite H1 in H2. destruct (inst t1 ι); cbn in H2;
-        repeat destruct Classes.eq_dec; cbn in H2; try discriminate; try congruence.
-    Qed.
+    Proof. rewrite formula_propeq_sym. apply formula_neq_propeq_contra. Qed.
 
     (* [formula_refuted_by F fact]: [fact] alone makes [F] impossible.  Every    *)
     (* [false] is "cannot decide" and falls through untouched -- returning       *)
@@ -5266,9 +4873,8 @@ End Iso.
        copies of one fact re-simplify to the same parts; without this the
        copies double on every later substitution).  Each appended formula is
        implied by the new path condition, so SolverSpec is unchanged.
-       COST (2026-11-13): re-simplifying at the new world w1 consults its wco
-       (rng_table, fetch bounds, secLeakT) and cost LoopI 1.59x, RsaCcopy
-       1.65x, RsaMontymul 2.4x.  So a fact is re-simplified against an EMPTY
+       COST: re-simplifying at the new world w1 consults its wco (rng_table,
+       fetch bounds, secLeakT) and made the loop VCs 1.6-2.4x slower.  So a fact is re-simplified against an EMPTY
        path condition (`wlctx`): still every formula kind and every
        structural split (`[] ++ y`, cons, secLeak), but no wco scan; and a
        part already in `wco w1` is skipped too (Emiel's choice). *)

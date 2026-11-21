@@ -139,14 +139,13 @@ Import IrisModel.RiscvPmpIrisBase.
        instrs'`; the executor-level lemmas want the projection of the map over
        instrs' (fmap_instrs_of_list; `unfold strip` because strip is not
        syntactically `map`). *)
-    apply ValidCFGVerifierContract_elim in valid_contract.
-    destruct valid_contract as (instrs' & valid_contract & Hstrip & Hval).
     subst instrs.
-    rewrite <- Hstrip in Hleninstrs. rewrite strip_length in Hleninstrs.
-    assert (Hbridge : instrs_of_list (bv.of_N init_addr) (cfg_instrs contract)
-                    = ai_instr <$> instrs_of_list (bv.of_N init_addr) instrs')
-      by (rewrite <- Hstrip; unfold strip; now rewrite fmap_instrs_of_list).
-    rewrite Hbridge. clear Hbridge Hstrip.
+    (* The shared unsealing (Validity.contract_unseal, PLAN-cleanup-2 F7):
+       VC, projection bridge, block validity, table faithfulness. *)
+    destruct (contract_unseal valid_contract ι
+                contractPlacement (table_bound_of_lenAddr _ _ Hleninstrs))
+      as (instrs' & valid_contract' & Hbridge & Hval & Hif).
+    rewrite <- Hbridge. clear Hbridge.
     assert (Hbs : forall wds : bv xlenbits -> bv word,
                    ⊢ blocksSound wds (instrs_of_list (bv.of_N init_addr) instrs'))
       by (intros wds; apply blocksSound_of_annotsValid, Hval).
@@ -158,19 +157,13 @@ Import IrisModel.RiscvPmpIrisBase.
     rewrite γ1curpriv γ1pc γ2curpriv γ2pc.
     rewrite !regPstsTo_sync_is_nonsync.
     unfold exitCond_WP2_loop.
-    destruct contract.
-    cbn in valid_contract, contractPlacement,
-      HexitFaith, ImplPre.
-    unfold cfg_vc, Valid_CFG_VC, CFG_VC_triple in valid_contract.
-    assert (Hif : itable_rel (w := wlctx R)
-                    (instrs_of_list (bv.of_N init_addr) instrs')
-                    (table_of_list cfg_placement 0 instrs') ι).
-    { apply itable_faith_of_list; [exact contractPlacement|].
-      apply table_bound_of_lenAddr, Hleninstrs. }
+    (* No `destruct contract` any more: valid_contract' is already in the
+       form sound_scfg_verification_condition_myWP2 takes (as in
+       GenCompose.contract_run). *)
     (* Hbs discharges the block premise vacuously, so this end-to-end theorem
        is exactly as strong as before the hook existed. *)
     iApply (sound_scfg_verification_condition_myWP2
-              valid_contract _ Hif HexitFaith
+              valid_contract' _ Hif HexitFaith
               Hbs
               $! (SyncVal (bv.of_N init_addr))
               with "[Hpc Hnpc Hstatus Htvec Hcause Hepc Hpriv Hregs Hinstrs Hmem]").
@@ -189,41 +182,6 @@ Import IrisModel.RiscvPmpIrisBase.
       (* exit_hit on a pair tests both sides: keep the left test *)
       cbn in Hexit. apply andb_prop in Hexit as [Hexit _].
       iExists v. iFrame "Hpc". iPureIntro. unfold atPc. rewrite Hexit. exact I.
-  Qed.
-
-  Lemma cfg_instrs_safe_with_mem `{sailGS2 Σ} {instrs} exit_addr γ1 γ2
-    {R} {ι : Valuation R}
-    (data_specs : list mem_cell) (μ1 μ2 : Memory)
-    (contract : @CFGVerifierContract R)
-    (* THE CONTRACT, VALID -- sealed (PLAN-valid-blk-annot.md Phase 4): no
-       annotated list, no raw VC, no block premise at this level. *)
-    (valid_contract : ValidCFGVerifierContract contract)
-    (contractInstrs : cfg_instrs contract = instrs)
-    (init_addr : N)
-    (contractPlacement : inst (T := fun Σ => Term Σ ty_xlenbits) (cfg_placement contract) ι
-                      = ty.SyncVal (@bv.of_N xlenbits init_addr))
-    (Hleninstrs : (init_addr + 4 * N.of_nat (length instrs) < lenAddr)%N)
-    (HexitFaith : etable_rel (w := wlctx R)
-                     (ty.SyncVal (bv.of_N exit_addr)) (cfg_exit contract) ι)
-    (ImplPre : interp_gprs_with_registers γ1 γ2 ∗
-               interp_mem_with_public_memory μ1 μ2 data_specs ∗
-               cur_privilege ↦ᵣ ty.SyncVal Machine ∗
-               interp_inv_constant_time -∗
-               asn.interpret (extend_to_minimal_pre (cfg_precondition contract))
-                 ι.["a"∷ty_xlenbits ↦ SyncVal (bv.of_N init_addr)]) :
-    RiscvPmpProgram.read_register γ1 cur_privilege = Machine ->
-    RiscvPmpProgram.read_register γ2 cur_privilege = Machine ->
-    RiscvPmpProgram.read_register γ1 pc = (bv.of_N init_addr) ->
-    RiscvPmpProgram.read_register γ2 pc = (bv.of_N init_addr) ->
-    ⊢ own_regstore2 γ1 γ2 ∗
-      ptsto_instrs
-        (instrs_of_list (bv.of_N init_addr) instrs) ∗
-      interp_mem_with_public_memory μ1 μ2 data_specs ∗
-      interp_inv_constant_time
-    -∗ exitCond_WP2_loop (atPc exit_addr).
-  Proof.
-    iIntros (γ1curpriv γ2curpriv γ1pc γ2pc) "H".
-    iApply cfg_instrs_verified_with_mem; eauto.
   Qed.
 
     (* The Iris layer (IrisInstanceBinary.v) takes its public registers as a
@@ -472,7 +430,7 @@ Import IrisModel.RiscvPmpIrisBase.
       (* Convert all-NonSyncVal to public form *)
       rewrite (something_memory data_specs HpubMem).
       iSplitR "".
-      - iApply (cfg_instrs_safe_with_mem γ1 γ2 data_specs μ1 μ2 valid_contract).
+      - iApply (cfg_instrs_verified_with_mem γ1 γ2 data_specs μ1 μ2 valid_contract).
         all: eauto.
         iIntros "(Hregs & Hmem & Hpriv & #Hinv')".
         iApply ImplPre.
@@ -845,6 +803,27 @@ Section DataImplPre.
     all: rewrite (big_sepL_take_drop _ _ k); iDestruct "H" as "[H _]"; iExact "H".
   Qed.
 
+  (* The range conjunct of a data cell at `a`, from `a`'s value and the cell's range fact. *)
+  Lemma in_range_at_of_N `{sailGS2 Σ} {Σc} {ιc : Valuation Σc} {a : Term Σc ty_xlenbits} {off : N} :
+    inst (T := fun Σ => Term Σ ty_xlenbits) a ιc = SyncVal (@bv.of_N xlenbits off) ->
+    (off + 4 <= maxAddr)%N ->
+    ⊢@{iPropI Σ} asn.interpret (asn_in_range_at a) ιc.
+  Proof.
+    intros Ha Hrng. cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
+    rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
+    unfold maxAddr, minAddr in *. lia.
+  Qed.
+
+  (* Split an instantiated `snoc` substitution (an array's value variable). *)
+  Lemma inst_snoc_inv {Σc Δ} {b : LVar∷Ty} {ν' : Sub Δ Σc} {tv : Term Σc (type b)} {ιc : Valuation Σc} {E v} :
+    inst (env.snoc ν' b tv) ιc = env.snoc E b v ->
+    inst ν' ιc = E /\ inst (T := fun Σ => Term Σ (type b)) tv ιc = v.
+  Proof.
+    intros Hν.
+    change (inst (env.snoc ν' b tv) ιc) with (env.snoc (inst ν' ιc) b (inst (T := fun Σ => Term Σ (type b)) tv ιc)) in Hν.
+    by apply env.inversion_eq_snoc in Hν.
+  Qed.
+
   Lemma gen_implpre_data `{sailGS2 Σ} {S Σc} (ζ : Sub S Σc) (ιc : Valuation Σc) (ι : Valuation S)
       (Hζ : inst ζ ιc = ι) (μ1 μ2 : Memory) (ds : list (data_spec S)) :
     forall (a : Term Σc ty_xlenbits) (off : N) (ν : Sub (data_vctx ds) Σc),
@@ -878,10 +857,7 @@ Section DataImplPre.
       rewrite Hv1 Hv2. rewrite ptstomem_sync_is_nonsync.
       iSplitL "Hc".
       { cbn. rewrite !Hs Ha Ht. iFrame "Hc". iSplit; [iPureIntro|done]. cbn. first [exact I | reflexivity | rewrite Ht; first [exact I | reflexivity]]. }
-      iSplitR.
-      { cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
-        rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
-        unfold maxAddr, minAddr in *. lia. }
+      iSplitR; [iApply (in_range_at_of_N Ha Hrng)|].
       iApply (IH (t_add a 4) (off + 4)%N ν (@inst_t_add4 Σc ιc a off Ha) Hν Hok Hi1 Hi2 with "Hrest"). }
     - (* a Secret cell *)
       destruct Hok as [Hrng [_ Hok]].
@@ -892,10 +868,7 @@ Section DataImplPre.
       iSplitL "Hc".
       { iExists (NonSyncVal (get_word μ1 (bv.of_N off)) (get_word μ2 (bv.of_N off))). cbn.
         rewrite inst_subst inst_sub_wk1 Ha. iExact "Hc". }
-      iSplitR.
-      { cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
-        rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
-        unfold maxAddr, minAddr in *. lia. }
+      iSplitR; [iApply (in_range_at_of_N Ha Hrng)|].
       iApply (IH (t_add a 4) (off + 4)%N ν (@inst_t_add4 Σc ιc a off Ha) Hν Hok Hi1 Hi2 with "Hrest").
     - (* a Public cell *)
       destruct Hok as [Hrng [_ Hok]].
@@ -906,17 +879,11 @@ Section DataImplPre.
       iSplitL "Hc".
       { iExists (SyncVal (get_word μ1 (bv.of_N off))). cbn [asn.interpret interpret_chunk].
         cbn. rewrite inst_subst inst_sub_wk1 Ha. iFrame "Hc". iSplit; [iPureIntro; first [exact I | reflexivity]|done]. }
-      iSplitR.
-      { cbn. rewrite Ha. iSplit; [iPureIntro|done]. cbn.
-        rewrite data_unsigned_of_N_small; [|unfold maxAddr, minAddr, lenAddr in Hrng; lia].
-        unfold maxAddr, minAddr in *. lia. }
+      iSplitR; [iApply (in_range_at_of_N Ha Hrng)|].
       iApply (IH (t_add a 4) (off + 4)%N ν (@inst_t_add4 Σc ιc a off Ha) Hν Hok Hi1 Hi2 with "Hrest").
     - (* a word array: its value is ν's head *)
       destruct Hok as [Hc [Hrng Hok]].
-      destruct (env.view ν) as [ν' tv].
-      change (inst (env.snoc ν' (v∷clemv_ty 4) tv) ιc)
-        with (env.snoc (inst ν' ιc) (v∷clemv_ty 4) (inst (T := fun Σ => Term Σ (clemv_ty 4)) tv ιc)) in Hν.
-      apply env.inversion_eq_snoc in Hν as [Hν Htv].
+      destruct (env.view ν) as [ν' tv]. apply inst_snoc_inv in Hν as [Hν Htv].
       cbn [env.head env.tail].
       assert (Hcz : inst (T := fun Σ => Term Σ ty_xlenbits) (subst c ζ) ιc
                     = SyncVal (rv_val (inst (T := fun Σ => Term Σ ty_xlenbits) (subst c ζ) ιc)))
@@ -957,10 +924,7 @@ Section DataImplPre.
       + iApply (data_cells_arrv_down false off (data_count ι c) μ1 μ2 Hrng with "Hcells").
     - (* a byte array *)
       destruct Hok as [Hc [Hbr [Hrng Hok]]].
-      destruct (env.view ν) as [ν' tv].
-      change (inst (env.snoc ν' (v∷clemv_ty 1) tv) ιc)
-        with (env.snoc (inst ν' ιc) (v∷clemv_ty 1) (inst (T := fun Σ => Term Σ (clemv_ty 1)) tv ιc)) in Hν.
-      apply env.inversion_eq_snoc in Hν as [Hν Htv].
+      destruct (env.view ν) as [ν' tv]. apply inst_snoc_inv in Hν as [Hν Htv].
       cbn [env.head env.tail].
       assert (Hcv : inst (T := fun Σ => Term Σ ty_xlenbits) (subst c ζ) ιc
                     = SyncVal (bv.of_nat (n := xlenbits) (data_count ι c)))

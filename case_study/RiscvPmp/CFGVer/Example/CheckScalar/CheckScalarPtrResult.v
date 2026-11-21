@@ -36,17 +36,10 @@ Import iris.algebra.excl.
 Import iris.algebra.gmap.
 From Katamaran Require RiscvPmp.CFGVer.Example.CheckScalar.CheckScalarPtrVC.
 
-Lemma csp_erase : List.map eraseV cs_annotV = cs_annot.
-Proof.
-  unfold cs_annotV, cs_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV, cs_blockV, cs_block. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
 Lemma csp_valid : ValidCFGVerifierContract csp.
 Proof.
   apply (@ValidCFGVerifierContract_intro _ csp cs_annotV).
-  - rewrite csp_erase. exact CheckScalarPtrVC.valid_csp.
+  - rewrite cs_erase. exact CheckScalarPtrVC.valid_csp.
   - exact cs_code.
 Qed.
 
@@ -68,9 +61,7 @@ Lemma check_scalar_ptr_disjoint (ia ka : N) (l : bv xlenbits)
     (H : (ka + 4 * N.of_nat (klen_words l) <= ia \/ ia + 176 <= ka)%N) :
   blocks_disjoint (check_scalar_ptr_blocks ia ka l).
 Proof.
-  unfold blocks_disjoint, check_scalar_ptr_blocks, blk_end. cbn [blk_addr blk_words].
-  constructor; [constructor; [|constructor] | constructor; constructor].
-  cbn [blk_addr blk_words]. rewrite !repeat_length. cbn [N.of_nat Pos.of_succ_nat Pos.succ]. lia.
+  unfold check_scalar_ptr_blocks. solve_blocks_disjoint.
 Qed.
 
 Definition check_scalar_ptr_mem (ia ka : N) (l : bv xlenbits)
@@ -119,11 +110,8 @@ Proof.
     change (data_count _ (term_var "l")) with (N.to_nat (bv.bin l)). lia. }
   pose proof (Nat.div_mod (N.to_nat (bv.bin l) + 3) 4 ltac:(lia)).
   pose proof (Nat.mod_upper_bound (N.to_nat (bv.bin l) + 3) 4 ltac:(lia)).
-  apply (ni_of_cells
-           (regs' := map (concretize_reg_q (csp_ι init_addr ka l)) csp_regs)
-           (cs := concretize_data (csp_ι init_addr ka l)
-                    (init_addr + 144) csp_data));
-    [ | | | | ].
+  apply (gen_prog_ni "p" _ csp_regs (asn.formula formula_true) 144 csp_data cs_instrs 40
+           (asn.formula formula_true) (csp_ι init_addr ka l) init_addr).
   { (* clear of the code: P256_N right after it, k by the premise *)
     unfold clear_of_code, check_scalar_ptr_mem, check_scalar_ptr_blocks, blk_end.
     cbn [blocks blk_addr blk_words].
@@ -144,8 +132,6 @@ Proof.
     cbn [blocks List.map concat blk_addr blk_words].
     rewrite !words_at_repeat. rewrite !app_nil_r. cbn [pub_spec].
     reflexivity. }
-  apply (gen_prog_noninterferent "p" _ csp_regs (asn.formula formula_true) 144 csp_data cs_instrs 40
-           (asn.formula formula_true) (csp_ι init_addr ka l) init_addr).
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

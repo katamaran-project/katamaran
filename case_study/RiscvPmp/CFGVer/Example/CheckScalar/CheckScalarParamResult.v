@@ -53,29 +53,15 @@ Qed.
 
 (* ---- 2. THE WHOLE FUNCTION: TYPED ANNOTATIONS AND THE SEAL --------------- *)
 
-Definition cs_blockV (i : nat) : option (BlkAnnotV blkValid) :=
-  if Nat.eqb i 9 then Some (MkBlkAnnotV l1Blk l1_valid)
-  else if Nat.eqb i 20 then Some (MkBlkAnnotV l2Blk l2_valid)
-  else None.
-
 Definition cs_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) => MkAnnotInstrV (cs_before i) ins (cs_after i) (cs_blockV i))
-    (List.combine (List.seq 0 (length cs_instrs)) cs_instrs).
+  withBlksV (blkAt 9 l1Blk l1_valid (blkAt 20 l2Blk l2_valid noBlk)) cs_annot.
 
+(* both by conversion: the list is closed (PLAN-cleanup-2 C2) *)
 Lemma cs_erase : List.map eraseV cs_annotV = cs_annot.
-Proof.
-  unfold cs_annotV, cs_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV, cs_blockV, cs_block. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma cs_code : List.map aiv_instr cs_annotV = cs_instrs.
-Proof.
-  unfold cs_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length cs_instrs)) cs_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma cs_valid : ValidCFGVerifierContract cs.
 Proof.
@@ -194,13 +180,11 @@ Proof.
   { rewrite klen_words_N in Hfit. unfold lenAddr in Hfit. change (2 ^ 12)%N with 4096%N in Hfit.
     pose proof (N.div_mod (bv.bin l + 3) 4 ltac:(lia)).
     pose proof (N.mod_lt (bv.bin l + 3) 4 ltac:(lia)). lia. }
-  apply (ni_of_cells (regs' := map (concretize_reg_q (cs_ι init_addr l)) cs_regs)
-                     (cs := cs_mem_specs init_addr l));
+  apply (gen_prog_ni "p" _ cs_regs (asn.formula formula_true) 144 cs_data cs_instrs 40
+           (asn.formula formula_true) (cs_ι init_addr l) init_addr);
     [ apply compile_clear; lia | apply compile_in_range; [lia | assumption]
     | apply perm_of_eq; cbn; rewrite bv.of_N_add; reflexivity
-    | apply perm_of_eq; apply check_scalar_cells; exact Hlb | ].
-  apply (gen_prog_noninterferent "p" _ cs_regs (asn.formula formula_true) 144 cs_data cs_instrs 40
-           (asn.formula formula_true) (cs_ι init_addr l) init_addr).
+    | apply perm_of_eq; apply check_scalar_cells; exact Hlb | idtac .. ].
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

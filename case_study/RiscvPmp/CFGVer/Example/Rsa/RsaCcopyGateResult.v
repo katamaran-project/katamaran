@@ -50,59 +50,26 @@ Qed.
 (* ---- 2. br_ccopy IS A VALID BLOCK ---------------------------------------- *)
 
 Definition ccf_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV nil ins nil
-                (if Nat.eqb i 3 then Some (MkBlkAnnotV _ ccl_loop_valid) else None))
-    (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs).
-
-Lemma ccf_erase : List.map eraseV ccf_annotV = ccf_annot "vs" "dv".
-Proof.
-  unfold ccf_annotV, ccf_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
-
-Lemma ccf_code : List.map aiv_instr ccf_annotV = ccopy_instrs.
-Proof.
-  unfold ccf_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length ccopy_instrs)) ccopy_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+  withBlksV (blkAt 3 (cclBlk "vs" "dv") ccl_loop_valid noBlk) (ccf_annot "vs" "dv").
 
 (* the exit r is public: the leading secLeak r of the precondition *)
 Lemma ccf_valid : blkValid (ccfBlk "vs" "dv").
 Proof.
   exact (blkValid_of_spec (ccfSpec_g false "vs" "dv") ccf_annotV _
-           ccf_code ccf_erase valid_ccf).
+           eq_refl eq_refl valid_ccf).
 Qed.
 
 (* ---- 3. THE HARNESS'S CONTRACT IS VALID ----------------------------------- *)
 
 Definition cg_annotV : list (AnnotInstrV blkValid) :=
-  List.map (fun '(i, ins) =>
-              MkAnnotInstrV
-                (if Nat.eqb i 0 then List.app (way_in "dv") (way_in "vs")
-                 else if Nat.eqb i 1 then List.app (way_back "dv" "hx" (clem_arrv_of_bytes_any "dv"))
-                                                   (way_back "vs" "hy" (clem_arrv_of_bytes "vs"))
-                 else nil) ins nil
-                (if Nat.eqb i 2 then Some (MkBlkAnnotV (ccfBlk "vs" "dv") ccf_valid) else None))
-    (List.combine (List.seq 0 (length ccf_instrs)) ccf_instrs).
+  withBlksV (blkAt 2 (ccfBlk "vs" "dv") ccf_valid noBlk) cg_annot.
 
+(* both by conversion: the list is closed (PLAN-cleanup-2 C2) *)
 Lemma cg_erase : List.map eraseV cg_annotV = cg_annot.
-Proof.
-  unfold cg_annotV, cg_annot. rewrite List.map_map. apply List.map_ext.
-  intros [i ins]. unfold eraseV. cbn.
-  repeat (destruct (Nat.eqb i _)); reflexivity.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma cg_code : List.map aiv_instr cg_annotV = ccf_instrs.
-Proof.
-  unfold cg_annotV. rewrite List.map_map.
-  transitivity (List.map snd (List.combine (List.seq 0 (length ccf_instrs)) ccf_instrs)).
-  - apply List.map_ext. intros [i ins]. reflexivity.
-  - apply map_snd_combine_seq.
-Qed.
+Proof. reflexivity. Qed.
 
 Lemma cg_valid : ValidCFGVerifierContract (cgRec false cg_post).
 Proof.
@@ -124,9 +91,7 @@ Lemma cc_disjoint (x y : N) (ml : nat) (h : bv xlenbits)
     (H : (x + 4 + 4 * N.of_nat ml <= y \/ y + 4 + 4 * N.of_nat ml <= x)%N) :
   blocks_disjoint (cc_blocks x y ml h).
 Proof.
-  unfold blocks_disjoint, cc_blocks, blk_end. cbn [blk_addr blk_words].
-  constructor; [constructor; [|constructor] | constructor; constructor].
-  cbn [blk_addr blk_words length]. rewrite !repeat_length. lia.
+  unfold cc_blocks. solve_blocks_disjoint.
 Qed.
 
 Definition cc_mem (x y : N) (ml : nat) (h : bv xlenbits)
@@ -173,32 +138,8 @@ Proof.
   change (bv.bin (@bv.of_N 32 536870912)) with 536870912%N. lia.
 Qed.
 
-(* one cell in front of a well-laid-out list *)
-Lemma data_layout_cons (start : N) (ncode : nat) (c : mem_cell) cs :
-  (bv.bin (cell_addr c) + 4 <= lenAddr)%N ->
-  (bv.bin (cell_addr c) + 4 <= start \/ start + 4 * N.of_nat ncode <= bv.bin (cell_addr c))%N ->
-  Forall (data_cell_sep c) cs ->
-  data_layout_ok start ncode cs -> data_layout_ok start ncode (c :: cs).
-Proof. intros H1 H2 H3 [Hf Hp]. split; [constructor; [split; assumption | exact Hf] | constructor; assumption]. Qed.
-
-(* a cell clear of every run is clear of every cell of the runs *)
-Lemma cell_sep_runs (a : N) s (rs : list (N * nat * bool)) :
-  (a + 4 <= lenAddr)%N ->
-  Forall (fun '(off, m, _) => (off + 4 * N.of_nat m <= lenAddr)%N /\
-            (a + 4 <= off \/ off + 4 * N.of_nat m <= a)%N) rs ->
-  Forall (data_cell_sep (a, s)) (data_runs rs).
-Proof.
-  intros Ha Hr.
-  pose proof lenAddr_small_word as HL. change word with xlenbits in HL. change xlenbits with 32%nat in HL.
-  assert (Hb : bv.bin (cell_addr (a, s)) = a).
-  { unfold cell_addr. cbn [fst]. apply bv.bin_of_N_small. change word with 32%nat. lia. }
-  apply List.Forall_forall. intros b Hin.
-  unfold data_runs in Hin. apply in_concat in Hin as [l [Hl Hin]].
-  apply in_map_iff in Hl as [[[o2 m2] p2] [<- Hin2]].
-  rewrite List.Forall_forall in Hr. destruct (Hr _ Hin2) as [Hm2 Hsep].
-  pose proof (data_run_in o2 m2 p2 b Hm2 Hin) as Ib.
-  unfold data_cell_sep. rewrite Hb. lia.
-Qed.
+(* one cell in front of a well-laid-out list: data_layout_cons and
+   cell_sep_runs, in GenProg.v (PLAN-cleanup-2 C4) *)
 
 (* ---- 6. THE END THEOREM, FOR EVERY HEADER h AND LIMB COUNT ml --------------
    x and y at ANY addresses whose words are clear of each other and of the
@@ -240,10 +181,8 @@ Proof.
     rewrite bv.of_N_add. apply bv.bin_of_N_small.
     replace (Z.to_N (bv.truncz 32 4)) with 4%N by reflexivity.
     replace (bv.exp2 32) with 4294967296%N by reflexivity. lia. }
-  apply (ni_of_cells
-           (regs' := map (concretize_reg_q ι) cg_regs)
-           (cs := concretize_data ι (init_addr + 64) (cg_data false)));
-    [ | | | | ].
+  apply (gen_prog_ni "q" _ cg_regs cg_facts 64 (cg_data false) ccf_instrs 10
+           cg_post ι init_addr).
   { (* clear of the code: the two premises *)
     unfold clear_of_code, cc_mem, cc_blocks, blk_end. cbn [blocks blk_addr blk_words].
     change (length ccf_instrs) with 16%nat.
@@ -257,8 +196,6 @@ Proof.
     cbn [blocks List.map concat blk_addr blk_words words_at].
     rewrite !words_at_repeat. rewrite !app_nil_r. cbn [pub_spec].
     cbn [val_spec_map]. apply perm_skip. symmetry. apply Permutation_middle. }
-  apply (gen_prog_noninterferent "q" _ cg_regs cg_facts 64 (cg_data false) ccf_instrs 10
-           cg_post ι init_addr).
   - reflexivity.
   - repeat constructor.
   - apply Prelude.nodup_fixed. reflexivity.

@@ -16,6 +16,11 @@ Moved verbatim from SKILL.md (moderate trim, context-economy review 2, 2026-11-1
     That step strips the `▷` (`later_if`).
   - The step is an instruction, or a block, which earns its step through
     `blockSound`, whose conclusion is `myWP2_step`.
+  - Proved ARM BY ARM (PLAN-cleanup-2 F1): `exec_stop_sound`,
+    `exec_self_sound`, `exec_block_sound`, `exec_instr_sound` (each over
+    `exec_sound_at`/`exec_cont`, resuming through `exec_resume`), tied
+    together by the fuel induction `exec_sound_all`. A new `cexec_cfg_addr`
+    arm is a new arm lemma plus one case there.
 - `Adequacy.blockSound_of_loop_vc` is THE loop rule: `iLöb`, with the IH
   supplying `▷ selfSound`.
   - Premises: the VC `Hv`, `Hstrip : strip ab = cfg_instrs`, `Hbs` (inner

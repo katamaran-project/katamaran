@@ -20,13 +20,13 @@
 (* the stock function's ghosts minus x's seed at 29 and join at 203).       *)
 (* The split at 0 substitutes VX := ya ++ yb, so the take at 4 and the split *)
 (* at 9 meet in a value CHAIN (no variable side to substitute); rv_leaf's   *)
-(* congruence fallback (MuladdParamClose.v) closes those two leaves.        *)
+(* congruence fallback (VCClose.v) closes those two leaves.        *)
 (* Cost (2026-11-17, -vok): msb 70 s, mso 6.6 s, fns 431 s (stock fn 422 s);*)
 (* the file 719 s user, 11.5 GB peak.                                        *)
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamLoopN.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.InvLint.
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Rsa.RsaMemset.

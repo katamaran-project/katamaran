@@ -26,7 +26,7 @@
 (* ========================================================================= *)
 From Katamaran Require Import RiscvPmp.CFGVer.Example.Prelude.
 From Katamaran Require Import RiscvPmp.CFGVer.GenSegment.
-From Katamaran Require Import RiscvPmp.CFGVer.Example.Muladd.MuladdParamClose.
+From Katamaran Require Import RiscvPmp.CFGVer.VCClose.
 
 Definition mmf_instrs : list AST :=
   [ RISCV_JAL (bv.of_Z 8) X1   (* jal	L_8	# 0x0: jal 0x8 <memmove> *)
@@ -52,8 +52,6 @@ Definition memmove_instrs : list AST := List.skipn 2 mmf_instrs.
 (* the loop, from .Lincrement: instructions 7..12 of memmove_instrs *)
 Definition mvl_instrs : list AST := List.firstn 6 (List.skipn 7 memmove_instrs).
 
-Definition t_end {Σ} (a n : Term Σ ty_xlenbits) : Term Σ ty_xlenbits :=
-  term_binop bop.bvadd a n.
 Definition t_dec {Σ} (a : Term Σ ty_xlenbits) : Term Σ ty_xlenbits := clem_off a (-1).
 
 (* ------------------------------------------------------------------------ *)
@@ -155,7 +153,6 @@ Definition mvfSpec (ts td : string) : SegSpec mvfCtx [ctx] :=
 Definition mvfRec (ts td : string) : @CFGVerifierContract mvfCtx := ss_contract (mvfSpec ts td).
 Definition mvfBlk (ts td : string) : BlkAnnot := ss_blk (mvfSpec ts td).
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 
 (* Entry, BEFORE the beqz (both paths): flip both arrays to stride -1.
    Exit, before the ret (both paths): flip them back (peval_rev:

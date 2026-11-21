@@ -467,22 +467,10 @@ Definition cfg_map {Σ A} (c : @CFGVerifierContract Σ)
 
 (* A BLOCK ANNOTATION: a contract, plus where execution resumes.
 
-   This replaced `SBlk` on 2026-09-22 (PLAN-contract-ast Phase 4).  SBlk was
-   CFGVerifierContract's data minus cfg_instrs and cfg_init_addr, cloned here
-   ONLY because the record could not be referenced from this file -- it carried
-   `list AnnotInstr`, so contract and annotation were mutually recursive.  With
-   cfg_instrs a `list AST` the record is well-founded and now lives just above,
-   so the clone is gone and a block carries the real thing.
-
-   `sblk_place` is NOT carried over: it was dead (its only occurrences were its
-   own declaration and three comment lines in Adequacy.v).  `cfg_placement` of
-   the contract does that job.
-
-   There is no resume offset any more (`blk_off`, removed 2026-09-25 by
-   PLAN-exit-targets.md): a contract has exactly ONE exit, `cfg_exit`, and a
-   block resumes there -- at the exit term instantiated by the valuation chosen
-   when the block's precondition was consumed (sexec_block).  This is
-   PLAN-contract-ast §2b. *)
+   A contract has exactly ONE exit, `cfg_exit`, and a block resumes there --
+   at the exit term instantiated by the valuation chosen when the block's
+   precondition was consumed (sexec_block).  `cfg_placement` of the contract
+   gives the block's place.  (PLAN-contract-ast §2b, PLAN-exit-targets.md.) *)
 (* THE CONTEXT IS SPLIT (PLAN-arrv-auto D1, 2026-11-09): `blk_fixed` are
    the parameters a LOOP'S SELF-CALL pins to the caller's values (what never
    changes across trips), `blk_entry` the ones it instantiates afresh at
@@ -737,16 +725,11 @@ Section CFGVerificationDerived.
          pc ↦ an, ptstoinstr a i (unchanged), nextpc ↦ an, secLeak a, secLeak an
        The two assertions together form the frame for one `step` invocation.
 
-       WHY np is a PARAMETER and not `asn.exist "an" ...` (which is what this
-       was until 2026-07-31): the prologue is PRODUCED (sexec_instruction
-       below), so an existential here becomes a fresh DEMONIC variable in wctx
-       on EVERY step, and demonic variables are never unified away, so |wctx|
-       grows linearly in steps.  Keeping it flat is worth doing on its own
-       merits, but do NOT read this as the cost driver of loop examples: with
-       both this and `encoded_instr` fixed at source, |wctx| is measured flat
-       (a constant 20.6 live variables per node at every trip count) and
-       `vm_compute` is STILL an exact quadratic.  The measured law is
-       `work ~ (heap size) x (steps + steps^2)`; see PLAN-encoded-instr.md §9.
+       WHY np is a PARAMETER and not `asn.exist "an" ...`: the prologue is
+       PRODUCED (sexec_instruction below), so an existential here becomes a
+       fresh DEMONIC variable in wctx on EVERY step, and demonic variables are
+       never unified away, so |wctx| grows linearly in steps.  (Not the cost
+       driver of loop examples by itself; see PLAN-encoded-instr.md §9.)
 
        A ∀-parameter is exactly as general as an existential (∀n.{nextpc ↦ n}c{Q}
        and {∃n.nextpc ↦ n}c{Q} are the same statement), so this costs no
@@ -1042,34 +1025,10 @@ Section CFGVerificationDerived.
                         ; debug_asn_heap          := h0 |})
             (pure tt)
       | AnnotLemmaInvocation l es =>
-          (* PHASE 4 SPIKE (branch issue/annot-havoc-spike): this case is now
-             REAL on the symbolic side only.  It was an `error` stub whose
-             comment recorded the exact body to write, which is what is
-             written here — LEnv QUALIFIED, because MakeExecutor does not
-             re-export its Specification argument (Spec.v:720/723) and a bare
-             `LEnv` fails under `make` while rocq_compile_file's dune fallback
-             accepts it.  `es` lives at the empty program context, so the
-             store passed to seval_exps is `[env]`.
-
-             *** THE TWO SIDES ARE DELIBERATELY OUT OF SYNC ON THIS BRANCH. ***
-             VerifierRel.v's cexec_ghost still returns `pure tt` and
-             Adequacy.v still rewrites with cexec_ghosts_pure, so the HEAVY
-             branch (SpecIris → … → Results) does NOT build here.  That is
-             intentional and bounded: the spike measures whether a havoc at a
-             loop head resets br_divrem's 10.5x/trip term growth, and a dump
-             needs no VC proof, no refinement and no adequacy — only the light
-             branch (Spec → Verifier → Tables → Contracts → GenSegment →
-             Example files).  Making the concrete side real without the soundness
-             work is the mistake that produced the 2026-08-21 Adequacy blocker
-             (a symbolic `error` refines anything; `pure tt` does not).  If
-             this spike pays off, Phase 4 proper resyncs both sides:
-             cexec_ghost calls CHeapSpec.call_lemma, rexec_ghost uses the
-             ready-made refine_compat_call_lemma (Refinement/Monads.v:1875),
-             and cexec_ghosts_pure is DELETED in favour of an inductive
-             sound_cexec_ghosts built from call_lemma_sound
-             (MicroSail/ShallowSoundness.v:91) + lemSemCFGVerif
-             (SpecIris.v:364), following iris_rule_stm_lemmak's three-line
-             discharge (BinaryInstance.v:196). *)
+          (* `es` lives at the empty program context, so the store passed to
+             seval_exps is `[env]`.  LEnv is QUALIFIED because MakeExecutor
+             does not re-export its Specification argument (Spec.v:720/723):
+             a bare `LEnv` fails under `make`. *)
           call_lemma (RiscvPmpCFGVerifSpec.LEnv l) (seval_exps [env] es)
       | AnnotCLemma k =>
           call_lemma (clem_lemma k) [env]
@@ -1914,18 +1873,8 @@ Section CFGVerificationDerived.
 
     (* scfg_verification_condition: runs sexec_triple_addr inside *)
     (* SHeapSpec.run; same wnil shape, no leakcheck. *)
-    (* THE STANDALONE BLOCK ENTRY POINTS USED TO LIVE HERE AND ARE DELETED --
-       sexec_triple_addr_bt / scfg_verification_condition_bt, and (2026-09-23,
-       PLAN-contract-ast Phase 5) sexec_blocks, sexec_triple_addr_blk / _blks
-       and scfg_verification_condition_blk / _blks.  They existed only to
-       thread blocks into the executor separately -- first as their own table,
-       then as arguments to a parallel triple.  With the contract in the
-       AnnotInstr payload the ORDINARY sexec_triple_addr already carries
-       blocks: they ride in `tbl` like any other part of an instruction.  So
-       no second VC entry point, and no second triple-level refinement, is
-       needed at all.  Their three spikes (ZZBlkSpike / ZZBlkChain / ZZBlkMid)
-       went with them; the falsification arm worth keeping was ported to
-       Example/ZZBlkReject.v, which runs it through `cfg_vc`. *)
+    (* There is no separate block entry point: blocks ride in the AnnotInstr
+       payload, so the ordinary sexec_triple_addr carries them. *)
 
     Definition scfg_verification_condition {Σ : LCtx}
       (req : Assertion (Σ ▻ "a"∷ty_xlenbits))

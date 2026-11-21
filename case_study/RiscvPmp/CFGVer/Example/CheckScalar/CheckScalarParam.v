@@ -32,7 +32,6 @@ Definition cs_data : list (data_spec csCtx) :=
 (* the contract's context: csCtx and the arrays' values *)
 Definition csCtxV : LCtx := csCtx ▻▻ data_vctx cs_data.
 
-Definition cl (k : CLem) : Annot := AnnotCLemma k.
 Definition cs_before (i : nat) : list Annot :=
   (* loop 1 is done: drop k's empty remainder, turn the done bytes back
      into k for loop 2 *)
