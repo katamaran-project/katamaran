@@ -205,9 +205,9 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
   | idx_medeleg_record    : Fun ["i" ∷ ty_Medeleg; e ∷ ty_exception_type] ty.bool
   | privLevel_to_bits     : Fun [p ∷ ty_privilege] ty_priv_level
   | handle_mem_exception  : Fun [addr ∷ ty_xlenbits; e ∷ ty_exception_type] ty.unit
-  | exception_handler     : Fun [cur_priv ∷ ty_privilege; ctl ∷ ty_ctl_result; "pc" ∷ ty_xlenbits] ty_xlenbits
+  | exception_handler     : Fun [cur_priv ∷ ty_privilege; ctl ∷ ty_ctl_result; "pc" ∷ ty_xlenbits; "tval" ∷ ty_xlenbits] ty_xlenbits
   | exception_delegatee   : Fun [e ∷ ty_exception_type; p ∷ ty_privilege] ty_privilege
-  | trap_handler          : Fun [del_priv ∷ ty_privilege; "intr" ∷ ty.bool; c ∷ ty_exc_code; "pc" ∷ ty_xlenbits] ty_xlenbits
+  | trap_handler          : Fun [del_priv ∷ ty_privilege; "intr" ∷ ty.bool; c ∷ ty_exc_code; "pc" ∷ ty_xlenbits; "tval" ∷ ty_xlenbits] ty_xlenbits
   | prepare_trap_vector   : Fun [p ∷ ty_privilege; cause ∷ ty_mcause] ty_xlenbits
   | tvec_addr             : Fun [m ∷ ty_xlenbits; c ∷ ty_mcause] (ty.option ty_xlenbits)
   | handle_illegal        : Fun ctx.nil ty.unit
