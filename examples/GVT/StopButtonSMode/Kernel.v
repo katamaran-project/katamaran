@@ -635,12 +635,8 @@ Module inv := invariants.
     Example femtokernel_handler_block1' (start sbi_ecall_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_handler_asm_block1 sbi_ecall_start) start.
 
-    (* 0x37c .. 0x388 : fault on the guarded LED word? *)
-    (* TODO [MODEL]: mtval is readable, but the trap path does not set it yet
-       (Machine.v, TODO: mtval = tval(info)), so in the model it keeps its
-       reset value and update_mmio is reached only if that happens to be
-       KERNEL_RAM_LED_SIM. The handler specs keep mtval existential, so they
-       stay valid once the trap path sets it. *)
+    (* 0x37c .. 0x388 : fault on the guarded LED word? mtval holds the
+       faulting address of an access fault (Machine.v, trap_handler). *)
     Example femtokernel_handler_asm_block2 (led_sim update_mmio_start : N) : list ASM :=
       [
           CSRR t2 MTval                                           (* csrr t2, mtval *)
