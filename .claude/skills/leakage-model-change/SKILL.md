@@ -219,7 +219,7 @@ H0 : … (eformula_secLeak (eterm_var "v.1"))   (* public — available *)
 
 Probes go in `Example/ZZ*.v`, which `.gitignore` already excludes.
 
-Then the real regression: `GATE_JOBS=1 ./scripts/gate.sh`. Pre-existing
+Then the real regression: `GATE_JOBS=2 ./scripts/gate.sh`. Pre-existing
 theorems re-passing is a genuine result (§1), though note what it does and does
 not show — if none of them uses the instrumented instruction, it shows the
 extension is *conservative*, not that anything new was discharged.
@@ -244,7 +244,7 @@ make -f Makefile.coq case_study/RiscvPmp/Base.vo                       # ~40 s
 make -f Makefile.coq case_study/RiscvPmp/Machine.vo                    # ~15 s
 make -f Makefile.coq case_study/RiscvPmp/CFGVer/Example/Prelude.vo     # ~2 min, light chain
 make -f Makefile.coq case_study/RiscvPmp/CFGVer/EndToEnd.vo            # ~8 min, heavy chain
-GATE_JOBS=1 ./scripts/gate.sh
+GATE_JOBS=2 ./scripts/gate.sh
 ```
 
 Two traps, both of which have cost time here:

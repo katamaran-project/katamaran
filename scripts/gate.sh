@@ -150,6 +150,11 @@ make Makefile.coq >/dev/null || fail "coq_makefile could not regenerate Makefile
 # -j3 is only ~7% faster and both run hot, because the baseline dominates. If
 # you have a browser open or the box has less free RAM, force GATE_JOBS=2 (or 1).
 #
+# 2026-11-23: the numbers above are from the UNPATCHED switch. On the required
+# switch katamaran-8.20-hc (Coq 8.20.1 + kernel hash-cons patch) peaks are ~4x
+# lower: load floor ~1.0-1.6 GB, heaviest gate-closure file MuladdParamTailVC
+# 3.4 GB. A from-scratch -j2 build of the closure plus 9 RSA files took 33 min.
+#
 # Tune this budget on the peak-RSS numbers, NOT the wall times. Multi-GB coqc
 # processes evict each other's .vo page cache, so a file's wall time depends on
 # what ran before it: TablesRel.v (unchanged) measured 22 s / 43 s / 32 s on
