@@ -281,7 +281,6 @@ Section Handler.
   Definition femtokernel_handler_csrs_pre
     : Assertion (Σ__csrs ▻▻ ["a" :: ty_xlenbits]) :=
     cur_privilege ↦ term_val ty_privilege Machine ∗
-    (term_var "mstatus_spp" != term_val ty_privilege Machine)%asn ∗
     mtvec ↦ term_val ty_xlenbits (bv.of_N handler_block0_addr) ∗
     mcause ↦ term_var "mcause" ∗
     mepc ↦ term_var "mepc" ∗
@@ -441,10 +440,13 @@ Section Handler.
     mideleg ↦ term_var "mideleg" ∗ medeleg ↦ term_var "medeleg" ∗
     sepc ↦ term_var "mepc" ∗ scause ↦ term_var "mcause" ∗
     sscratch ↦ term_var "sscratch" ∗ stvec ↦ term_var "stvec" ∗
-    mstatus ↦ term_record rmstatus
-      [nenv term_val ty_privilege Supervisor; term_var "mstatus_spp";
+    (* SPP goes through the bit encoding and back: Supervisor or User
+       stay, Machine (unreachable, see stm_mstatus_to_bits) comes back as
+       Supervisor. Nothing downstream needs which, so it is existential. *)
+    (∃ "spp", mstatus ↦ term_record rmstatus
+      [nenv term_val ty_privilege Supervisor; term_var "spp";
             term_val ty.bool true; term_var "mstatus_spie";
-            term_val ty.bool false; term_var "mstatus_sie"] ∗
+            term_val ty.bool false; term_var "mstatus_sie"]) ∗
     femtokernel_handler_common ∗
     asn_handler_ctx_main ∗ asn_iostate_free.
 

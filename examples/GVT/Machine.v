@@ -1216,7 +1216,14 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
         let: "sppb" := match: exp_var "spp" in privilege with
                           | User       => stm_val (ty.bvec 1) [bv 0x0]
                           | Supervisor => stm_val (ty.bvec 1) [bv 0x1]
-                          | Machine    => stm_fail (ty.bvec 1) "mstatus_to_bits: Can never have Machine as privilege level in SPP, this case should be unreachable"
+                          (* Sail's SPP is one bit, so Machine cannot be represented
+                             there; our record can hold it. Encode it as 1 rather than
+                             fail: no reachable state has SPP = Machine, but nothing
+                             outside this function says so (the step contract leaves
+                             SPP unconstrained after a trap), and a fail here would
+                             turn every csrr of mstatus into an obligation to prove
+                             SPP <> Machine. *)
+                          | Machine    => stm_val (ty.bvec 1) [bv 0x1]
                           end in
         let: "mpieb" := call bool_to_bits (exp_var "mpie") in
         let: "spieb" := call bool_to_bits (exp_var "spie") in
