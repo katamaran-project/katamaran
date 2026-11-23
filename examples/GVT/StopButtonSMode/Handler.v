@@ -827,7 +827,7 @@ Section Handler.
     intros Hlo.
     cbv [Pmp_access Gen_Pmp_access pmp_check_aux pmp_check_rec pmp_match_entry
          pmp_addr_range pmp_match_addr smode_pmpentries smode_cfg_rwx smode_cfg_rx
-         default_pmpcfg_ent].
+         smode_cfg_none default_pmpcfg_ent].
     cbn [A].
     assert (Hle : forall hi : Val ty_xlenbits,
                (bv.unsigned hi <= Z.of_N adv_addr)%Z -> (hi <=ᵘ? a) = true).

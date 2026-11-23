@@ -493,7 +493,8 @@ Module inv := invariants.
         ; CSRW MScratch sp
 
         (* PMP regions (TOR), deny-list for S-mode: even entries RWX, odd
-           entries R-X; see Layout.v for the regions. `li t0, REGIONn` is a
+           entries R-X, except entry 7 (PLIC threshold/claim, M context),
+           which S-mode cannot access at all; see Layout.v for the regions. `li t0, REGIONn` is a
            lone lui where the binary has one, which needs the low 12 bits
            of that region to be zero (checked below the layout). *)
         ; UTYPE (hi20 Layout.region0) t0 RISCV_LUI                (* REGION0_ADDR: CLINT *)
@@ -521,8 +522,8 @@ Module inv := invariants.
         ; UTYPE (hi20 Layout.region7) t0 RISCV_LUI
         ; ITYPE (lo12 Layout.region7) t0 t0 RISCV_ADDI            (* REGION7_ADDR: PLIC threshold, S context *)
         ; CSRW MPMPADDR7 t0
-        ; UTYPE [bv 0x0d0f1] t0 RISCV_LUI
-        ; ITYPE [bv 0xd0f] t0 t0 RISCV_ADDI                       (* PMPCFG1 = 0x0d0f0d0f *)
+        ; UTYPE [bv 0x080f1] t0 RISCV_LUI
+        ; ITYPE [bv 0xd0f] t0 t0 RISCV_ADDI                       (* PMPCFG1 = 0x080f0d0f: entry 7 no access *)
         ; CSRW MPMP1CFG t0
 
         ; UTYPE (hi20 Layout.region8) t0 RISCV_LUI

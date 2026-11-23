@@ -133,15 +133,17 @@ Section FemtoKernel.
       term_list (pmp_cfg_to_term femto_pmpentries).
 
     (* PMP configuration as programmed by init_block0: the regions of
-       Layout.v, all TOR, alternating RWX (0x0f) and R-X (0x0d); entries
-       13..15 keep their reset value. *)
-    Definition smode_cfg_rwx : Pmpcfg_ent := MkPmpcfg_ent false TOR true true true.
-    Definition smode_cfg_rx  : Pmpcfg_ent := MkPmpcfg_ent false TOR true false true.
+       Layout.v, all TOR, alternating RWX (0x0f) and R-X (0x0d), except
+       entry 7 (0x08: no access, so S-mode cannot read the M-context PLIC
+       claim register); entries 13..15 keep their reset value. *)
+    Definition smode_cfg_rwx  : Pmpcfg_ent := MkPmpcfg_ent false TOR true true true.
+    Definition smode_cfg_rx   : Pmpcfg_ent := MkPmpcfg_ent false TOR true false true.
+    Definition smode_cfg_none : Pmpcfg_ent := MkPmpcfg_ent false TOR false false false.
     Definition smode_pmpentries : list PmpEntryCfg :=
       [(smode_cfg_rwx, bv.of_N Layout.region0);  (smode_cfg_rx,  bv.of_N Layout.region1);
        (smode_cfg_rwx, bv.of_N Layout.region2);  (smode_cfg_rx,  bv.of_N Layout.region3);
        (smode_cfg_rwx, bv.of_N Layout.region4);  (smode_cfg_rx,  bv.of_N Layout.region5);
-       (smode_cfg_rwx, bv.of_N Layout.region6);  (smode_cfg_rx,  bv.of_N Layout.region7);
+       (smode_cfg_rwx, bv.of_N Layout.region6);  (smode_cfg_none, bv.of_N Layout.region7);
        (smode_cfg_rwx, bv.of_N Layout.region8);  (smode_cfg_rx,  bv.of_N Layout.region9);
        (smode_cfg_rwx, bv.of_N Layout.region10); (smode_cfg_rx,  bv.of_N Layout.region11);
        (smode_cfg_rwx, bv.of_N Layout.region12);

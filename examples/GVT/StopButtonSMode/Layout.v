@@ -28,7 +28,8 @@
 
 From Stdlib Require Import
      NArith.NArith
-     Lists.List.
+     Lists.List
+     Strings.String.
 From Katamaran Require Import
      RiscvPmp.GVT.Target.
 
@@ -68,7 +69,7 @@ Module Layout.
 
   (* ---------------------------------------------------------------------- *)
   (* PMP regions, as in init.S: pmpaddr values (address >> 2), all TOR.     *)
-  (* Deny-list for S-mode: even entries RWX, odd entries R-X.               *)
+  (* Deny-list for S-mode: even entries RWX, odd entries R-X, except 7.    *)
   (*   0 [0,                   CLINT)               RWX                     *)
   (*   1 [CLINT,               CLINT end)           R-X  mtimecmp, msip     *)
   (*   2 [..,                  PLIC prio[button])   RWX                     *)
@@ -76,7 +77,7 @@ Module Layout.
   (*   4 [..,                  PLIC enable0)        RWX                     *)
   (*   5 [PLIC enable0,        PLIC enable1)        R-X  M context          *)
   (*   6 [..,                  PLIC threshold0)     RWX                     *)
-  (*   7 [PLIC threshold0,     PLIC threshold1)     R-X  M context          *)
+  (*   7 [PLIC threshold0,     PLIC threshold1)     ---  M context (claim)  *)
   (*   8 [..,                  virtio slots)        RWX  PLIC S context     *)
   (*   9 [virtio slots,        adv_start)           R-X  virtio, device     *)
   (*                                                     memory, kernel code*)
@@ -130,4 +131,109 @@ Module Layout.
        /\ Target.virtio_slots_start <= Target.virtio_base
        /\ Target.proto_start + 0x1000 <= code_start.
   Proof. repeat split; now vm_compute. Qed.
+
+  (* ---------------------------------------------------------------------- *)
+  (* The board, and where each kernel object sits relative to the PMP       *)
+  (* ---------------------------------------------------------------------- *)
+
+  (* The addresses of the QEMU virt build (CMakeLists.txt, PLATFORM
+     qemu-virt; init.S; `nm -n init.elf`). Only used to check the model's
+     map against them, never in a proof about the kernel. *)
+  Module Board.
+    Definition kernel_rom_start    : N := 0x80000000.  (* KERNEL_ROM_START *)
+    Definition adv_start           : N := 0x80010000.  (* ADVERSARY_ROM_START *)
+    Definition kernel_ram_start    : N := 0x80030000.  (* KERNEL_RAM_START *)
+    Definition adversary_ram_start : N := 0x80040000.  (* ADVERSARY_RAM_START *)
+    Definition ram_end             : N := 0x88000000.  (* + ADVERSARY_RAM_LENGTH 0x7FC0000 *)
+
+    Definition clint_base         : N := 0x02000000.
+    Definition clint_end          : N := 0x02010000.  (* + CLINT_SIZE *)
+    Definition clint_mtimecmp0    : N := 0x02004000.
+    Definition plic_base          : N := 0x0c000000.
+    Definition plic_enable0       : N := 0x0c002000.
+    Definition plic_enable1       : N := 0x0c002080.
+    Definition plic_threshold0    : N := 0x0c200000.
+    Definition plic_claim0        : N := 0x0c200004.
+    Definition plic_threshold1    : N := 0x0c201000.
+    Definition virtio_slots_start : N := 0x10001000.
+    Definition virtio_base        : N := 0x10008000.
+    Definition virtio_irq         : N := 8.
+
+    Definition iostate          : N := 0x80030000.  (* KERNEL_RAM_IOSTATE *)
+    Definition led_sim          : N := 0x80030004.  (* KERNEL_RAM_LED_SIM *)
+    Definition virtq_mem        : N := 0x80031000.
+    Definition rx_buf           : N := 0x80033000.
+    Definition rx_used_seen     : N := 0x80033004.
+    Definition kernel_stack_bot : N := 0x8003f800.  (* __kernel_stack_bottom *)
+    Definition kernel_stack_top : N := 0x80040000.  (* __kernel_stack_top *)
+
+    (* The upper bounds of PMP entries 0..12 in bytes, as init.S computes
+       them (REGIONn_ADDR << 2). *)
+    Definition region_bounds : list N :=
+      [clint_base; clint_end;
+       plic_base + 4 * virtio_irq; plic_base + 4 * (virtio_irq + 1);
+       plic_enable0; plic_enable1; plic_threshold0; plic_threshold1;
+       virtio_slots_start; adv_start; kernel_ram_start; adversary_ram_start; ram_end].
+
+    (* The REGIONn_ADDR values of the ELF (nm -n init.elf). *)
+    Goal map (fun b => b / 4) region_bounds =
+         [0x00800000; 0x00804000; 0x03000008; 0x03000009; 0x03000800; 0x03000820;
+          0x03080000; 0x03080400; 0x04000400; 0x20004000; 0x2000c000; 0x20010000;
+          0x22000000].
+    Proof. now vm_compute. Qed.
+  End Board.
+
+  Definition region_bounds : list N := map (fun r => 4 * r) regions.
+
+  (* The TOR entry an address falls into: the first entry whose upper bound
+     lies above it (the bounds ascend, see above). length bounds means
+     "above every entry". *)
+  Fixpoint region_of (a : N) (bounds : list N) : nat :=
+    match bounds with
+    | []      => 0%nat
+    | b :: bs => if a <? b then 0%nat else S (region_of a bs)
+    end.
+
+  (* Every object the kernel relies on, on the board and in the model, as
+     half-open byte ranges [lo, hi). *)
+  Definition placements : list (string * (N * N) * (N * N)) :=
+    [("kernel code"%string,      (Board.kernel_rom_start, Board.adv_start),            (code_start, adv_start));
+     ("S-mode image"%string,     (Board.adv_start, Board.kernel_ram_start),            (adv_start, kernel_ram_start));
+     ("iostate"%string,          (Board.iostate, Board.iostate + 4),                   (iostate, iostate + 4));
+     ("LED_SIM"%string,          (Board.led_sim, Board.led_sim + 4),                   (led_sim, led_sim + 4));
+     ("virtq_mem"%string,        (Board.virtq_mem, Board.virtq_mem + 0x2000),          (virtq_mem, virtq_mem + 0x2000));
+     ("rx_buf"%string,           (Board.rx_buf, Board.rx_buf + 4),                     (rx_buf, rx_buf + 4));
+     ("rx_used_seen"%string,     (Board.rx_used_seen, Board.rx_used_seen + 4),         (rx_used_seen, rx_used_seen + 4));
+     ("kernel stack"%string,     (Board.kernel_stack_bot, Board.kernel_stack_top),     (kernel_stack_top - 52, kernel_stack_top));
+     ("S-mode RAM"%string,       (Board.adversary_ram_start, Board.ram_end),           (adversary_ram_start, ram_end));
+     ("mtimecmp0"%string,        (Board.clint_mtimecmp0, Board.clint_mtimecmp0 + 8),   (Target.clint_mtimecmp0, Target.clint_mtimecmp0 + 8));
+     ("PLIC priority[8]"%string, (Board.plic_base + 32, Board.plic_base + 36),         (Target.plic_priority Target.virtio_irq, Target.plic_priority Target.virtio_irq + 4));
+     ("PLIC enable0"%string,     (Board.plic_enable0, Board.plic_enable0 + 4),         (Target.plic_enable0, Target.plic_enable0 + 4));
+     ("PLIC claim0"%string,      (Board.plic_threshold0, Board.plic_claim0 + 4),       (Target.plic_threshold0, Target.plic_claim0 + 4));
+     ("button virtio"%string,    (Board.virtio_base, Board.virtio_base + 0x100),       (Target.virtio_base, Target.virtio_base + 0x100))].
+
+  (* An object is placed faithfully if, on both sides, it lies within a
+     single PMP entry, and that entry has the same index on the board and in
+     the model. With the same pmpcfg values (Kernel.v copies them from the
+     binary), that means S-mode gets the same access to it on both sides. *)
+  Definition placed_faithfully (p : string * (N * N) * (N * N)) : bool :=
+    let '(_, (blo, bhi), (mlo, mhi)) := p in
+    let rb := region_of blo Board.region_bounds in
+    let rm := region_of mlo region_bounds in
+    Nat.eqb rb (region_of (bhi - 1) Board.region_bounds)
+    && Nat.eqb rm (region_of (mhi - 1) region_bounds)
+    && Nat.eqb rb rm.
+
+  (* KNOWN MISMATCH. On the board LED_SIM, virtq_mem and rx_buf are kernel
+     RAM (entry 11, R-X for S-mode). The model needs them to be MMIO, and
+     the GVT Base.v currently has one contiguous RAM range and one
+     contiguous MMIO range, so Target.v placed them in the device window,
+     which is entry 9. Fixing this means MMIO windows inside the kernel-RAM
+     range, i.e. RAM with holes, in Base.v. This Goal records the mismatch:
+     it fails if any other object moves, and it fails once the three are
+     placed correctly -- then shrink the list, and replace the Goal by
+     forallb placed_faithfully placements = true when it is empty. *)
+  Goal map (fun '(name, _, _) => name) (filter (fun p => negb (placed_faithfully p)) placements)
+       = ["LED_SIM"; "virtq_mem"; "rx_buf"]%string.
+  Proof. now vm_compute. Qed.
 End Layout.
