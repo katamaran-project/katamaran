@@ -2264,14 +2264,20 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
   Definition fun_handle_mem_exception : Stm [addr ∷ ty_xlenbits; e ∷ ty_exception_type] ty.unit :=
     let: tmp1 := stm_read_register pc in
     let: tmp2 := stm_read_register cur_privilege in
-    let: tmp3 := call exception_handler tmp2 (CTL_TRAP e) tmp1 in
+    (* tval: Sail builds the sync_exception with excinfo = Some(addr) here. *)
+    let: tmp3 := call exception_handler tmp2 (CTL_TRAP e) tmp1 addr in
     call set_next_pc tmp3.
 
-  Definition fun_exception_handler : Stm [cur_priv ∷ ty_privilege; ctl ∷ ty_ctl_result; "pc" ∷ ty_xlenbits] ty_xlenbits :=
+  (* NOTE: in Sail, CTL_TRAP carries a sync_exception whose excinfo becomes
+           the trap value (mtval/stval, via tval). Our ctl_result only carries
+           the exception type, so the trap value is passed alongside as
+           "tval", already resolved: tval(None) = 0 in Sail, so callers
+           without excinfo pass zero. It is ignored for CTL_MRET/CTL_SRET. *)
+  Definition fun_exception_handler : Stm [cur_priv ∷ ty_privilege; ctl ∷ ty_ctl_result; "pc" ∷ ty_xlenbits; "tval" ∷ ty_xlenbits] ty_xlenbits :=
     match: ctl in union ctl_result with
     |> KCTL_TRAP (pat_var "e") => let: del_priv := call exception_delegatee e cur_priv in
                                   let: tmp := call exceptionType_to_bits e in
-                                  call trap_handler del_priv (exp_val ty.bool false) tmp (exp_var "pc")
+                                  call trap_handler del_priv (exp_val ty.bool false) tmp (exp_var "pc") (exp_var "tval")
     |> KCTL_MRET pat_unit      =>
       (* NOTE: normally the return address is computed with:
                prepare_xret_target(Machine) & pc_alignment_mask()
@@ -2383,7 +2389,7 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     then exp_var "p"
     else exp_var "deleg".
 
-  Definition fun_trap_handler : Stm [del_priv ∷ ty_privilege; "intr" ∷ ty.bool; c ∷ ty_exc_code; "pc" ∷ ty_xlenbits] ty_xlenbits :=
+  Definition fun_trap_handler : Stm [del_priv ∷ ty_privilege; "intr" ∷ ty.bool; c ∷ ty_exc_code; "pc" ∷ ty_xlenbits; "tval" ∷ ty_xlenbits] ty_xlenbits :=
     match: del_priv in privilege with
     | Machine =>
       let: "intrb" := call bool_to_bits (exp_var "intr") in
@@ -2396,7 +2402,7 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
           stm_write_register mstatus (exp_record rmstatus ([nenv tmp; exp_var "SPP"; exp_var "MIE"; exp_var "SPIE"; exp_val ty.bool false; exp_var "SIE"]
             ))
       end ;;
-      (* TODO: mtval           = tval(info); *)
+      stm_write_register mtval (exp_var "tval") ;;  (* mtval = tval(info) *)
       stm_write_register mepc (exp_var "pc") ;;
       stm_write_register cur_privilege del_priv ;;
       (* NOTE: the following let can be dropped by just reusing c (the value we are
@@ -2430,7 +2436,7 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
         ["MPP"; "SPP"; "MPIE"; "SPIE"; "MIE"; "SIE"] =>
           stm_write_register mstatus (exp_record rmstatus ([nenv exp_var "MPP"; exp_var "tmp_SPP"; exp_var "MPIE"; exp_var "SIE"; exp_var "MIE"; exp_val ty.bool false]))
       end ;;
-      (* TODO: stval           = tval(info); *)
+      (* stval = tval(info): stval is not modelled, so "tval" is dropped here. *)
       stm_write_register sepc (exp_var "pc") ;;
       stm_write_register cur_privilege del_priv ;;
       (* NOTE: the following let can be dropped by just reusing c (the value we are
@@ -2478,7 +2484,10 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     let: t := E_Illegal_Instr in
     let: tmp1 := stm_read_register cur_privilege in
     let: tmp2 := stm_read_register pc in
-    let: tmp3 := call exception_handler tmp1 (CTL_TRAP t) tmp2 in
+    (* Sail passes Some(instbits) only if plat_mtval_has_illegal_inst_bits()
+       holds, which is off by default; the model does not keep the
+       instruction bits anyway. tval(None) = 0. *)
+    let: tmp3 := call exception_handler tmp1 (CTL_TRAP t) tmp2 (exp_val ty_xlenbits Bitvector.bv.zero) in
     call set_next_pc tmp3.
 
   Definition fun_lower_mstatus : Stm [m ∷ ty_mstatus] ty_sstatus :=
@@ -3058,21 +3067,33 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
                         ((exp_var "priv" = exp_val ty_privilege Machine) && exp_var "MIE") in
         let: "sIE" := (exp_var "priv" = exp_val ty_privilege User) ||
                         ((exp_var "priv" = exp_val ty_privilege Supervisor) && exp_var "SIE") in
-        let: "mip" := stm_read_register mip in
-        let: "mie" := stm_read_register mie in
-        let: "mideleg" := stm_read_register mideleg in
-        match: call processPending (exp_var "mip") (exp_var "mie") (exp_var "mideleg") (exp_var "mIE") in union interrupt_set with
-        |> KInts_Empty pat_unit => stm_exp None
-        |> KInts_Pending (pat_var "p") =>
-             stm_exp (Some (exp_binop bop.pair (exp_var "p") (exp_val ty_privilege Machine)))
-        |> KInts_Delegated (pat_var "p") =>
-             match: call processPending (exp_var "p") (exp_var "mie") (exp_val ty_Minterrupts Minterrupts_zero) (exp_var "sIE") in union interrupt_set with
-             |> KInts_Empty pat_unit => stm_exp None
-             |> KInts_Pending (pat_var "p") =>
-                  stm_exp (Some (exp_binop bop.pair (exp_var "p") (exp_val ty_privilege Supervisor)))
-             |> KInts_Delegated (pat_var "p") => fail "N extension not supported"
-             end
-        end
+        (* With neither level enabled the result is None whatever mip holds:
+           Pending needs mIE in the first processPending, and the Delegated
+           case calls processPending with sIE and no further delegation, so it
+           is Pending only if sIE and Empty otherwise. Deciding this up front
+           matters for symbolic execution: in M-mode with MIE = 0 both flags
+           are concrete, but without the guard the executor still splits on
+           mip & mideleg (Delegated vs Empty), keeps both sides, and the paths
+           of a straight-line block double with every instruction, because
+           step re-randomises mip (externalWorldUpdates) each time. *)
+        if: exp_var "mIE" || exp_var "sIE"
+        then
+          let: "mip" := stm_read_register mip in
+          let: "mie" := stm_read_register mie in
+          let: "mideleg" := stm_read_register mideleg in
+          match: call processPending (exp_var "mip") (exp_var "mie") (exp_var "mideleg") (exp_var "mIE") in union interrupt_set with
+          |> KInts_Empty pat_unit => stm_exp None
+          |> KInts_Pending (pat_var "p") =>
+               stm_exp (Some (exp_binop bop.pair (exp_var "p") (exp_val ty_privilege Machine)))
+          |> KInts_Delegated (pat_var "p") =>
+               match: call processPending (exp_var "p") (exp_var "mie") (exp_val ty_Minterrupts Minterrupts_zero) (exp_var "sIE") in union interrupt_set with
+               |> KInts_Empty pat_unit => stm_exp None
+               |> KInts_Pending (pat_var "p") =>
+                    stm_exp (Some (exp_binop bop.pair (exp_var "p") (exp_val ty_privilege Supervisor)))
+               |> KInts_Delegated (pat_var "p") => fail "N extension not supported"
+               end
+          end
+        else stm_exp None
     end.
 
   Definition fun_dispatchInterrupt : Stm ["priv" ∷ ty_privilege] (ty.option (ty.prod ty_interruptType ty_privilege)) :=
@@ -3090,7 +3111,8 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
   Definition fun_handle_interrupt : Stm ["i" ∷ ty_interruptType; "del_priv" ∷ ty_privilege] ty.unit :=
     let: "pc" := stm_read_register pc in
     let: "ib" := call interruptType_to_bits (exp_var "i") in
-    let: "npc" := call trap_handler (exp_var "del_priv") (exp_val ty.bool true) (exp_var "ib") (exp_var "pc") in
+    (* Interrupts carry no trap value: tval(None) = 0. *)
+    let: "npc" := call trap_handler (exp_var "del_priv") (exp_val ty.bool true) (exp_var "ib") (exp_var "pc") (exp_val ty_xlenbits Bitvector.bv.zero) in
     stm_write_register nextpc (exp_var "npc");;
     stm_val ty.unit ().
 
@@ -3295,7 +3317,7 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
               | User       => E_U_EnvCall
               end in
     let: tmp2 := stm_read_register pc in
-    let: tmp3 := call exception_handler tmp1 (CTL_TRAP t) tmp2 in
+    let: tmp3 := call exception_handler tmp1 (CTL_TRAP t) tmp2 (exp_val ty_xlenbits Bitvector.bv.zero) in
     call set_next_pc tmp3 ;;
     stm_val ty_retired RETIRE_FAIL.
 
@@ -3317,7 +3339,7 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
       stm_val ty_retired RETIRE_FAIL
     else
       let: tmp2 := stm_read_register pc in
-      let: tmp3 := call exception_handler tmp1 CTL_SRET tmp2 in
+      let: tmp3 := call exception_handler tmp1 CTL_SRET tmp2 (exp_val ty_xlenbits Bitvector.bv.zero) in
       call set_next_pc tmp3 ;;
       stm_val ty_retired RETIRE_SUCCESS.
 
@@ -3329,7 +3351,7 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
       stm_val ty_retired RETIRE_FAIL
     else
       let: tmp2 := stm_read_register pc in
-      let: tmp3 := call exception_handler tmp1 CTL_MRET tmp2 in
+      let: tmp3 := call exception_handler tmp1 CTL_MRET tmp2 (exp_val ty_xlenbits Bitvector.bv.zero) in
       call set_next_pc tmp3 ;;
       stm_val ty_retired RETIRE_SUCCESS.
 

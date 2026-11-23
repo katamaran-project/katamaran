@@ -587,6 +587,7 @@ Module Import RiscvPmpSpecification.
              ∗             mtvec         ↦ term_var tvec
              ∗             stvec         ↦ term_var "stvec"
              ∗             mepc          ↦ term_var "mepc"
+             ∗             mtval         ↦ term_var "mtval"
              ∗             sepc          ↦ term_var "sepc" }}
             fn handle_mem_exception [addr :: ty_xlenbits; e :: ty_exception_type] ty.unit
           {{ "result_handle_mem_exception",
@@ -598,6 +599,7 @@ Module Import RiscvPmpSpecification.
                   ∗ medeleg ↦ term_var "medeleg"
                   ∗ term_var "medeleg" != term_val ty_Medeleg Medeleg_zero
                   ∗ mepc ↦ term_var "mepc"
+                  ∗ mtval ↦ term_var "mtval"
                   ∗ ∃ "scause", scause ↦ term_var "scause"
                   ∗ sepc ↦ term_var "i"
                   ∗ mtvec ↦ term_var tvec
@@ -609,6 +611,7 @@ Module Import RiscvPmpSpecification.
                   ∗ ∃ "mpie", mstatus ↦ term_record rmstatus [nenv term_var p; term_var "spp"; term_var "mpie"; term_var "spie"; term_val ty.bool false; term_var "sie" ]
                   ∗ medeleg ↦ term_var "medeleg"
                   ∗ mepc ↦ term_var "i"
+                  ∗ mtval ↦ term_var addr
                   ∗ scause ↦ term_var "scause"
                   ∗ sepc ↦ term_var "sepc"
                   ∗ mtvec ↦ term_var tvec
@@ -619,7 +622,7 @@ Module Import RiscvPmpSpecification.
                 "mpp" :: ty_privilege; "spp" :: ty_privilege; "mepc" :: ty_xlenbits;
                 "sepc" :: ty_xlenbits; "mcause" :: ty_xlenbits; "scause" :: ty_xlenbits;
                 "mpie" :: ty.bool; "spie" :: ty.bool; "mie" :: ty.bool; "sie" :: ty.bool;
-                "medeleg" :: ty_Medeleg].
+                "medeleg" :: ty_Medeleg; "mtval" :: ty_xlenbits].
 
         Definition sep_contract_exception_handler : SepContractFun exception_handler :=
           {{ cur_privilege ↦ term_var cur_priv
@@ -627,11 +630,12 @@ Module Import RiscvPmpSpecification.
              ∗             mstatus       ↦ (term_record rmstatus [ term_var "mpp"; term_var "spp"; term_var "mpie"; term_var "spie"; term_var "mie"; term_var "sie" ])
              ∗             mtvec         ↦ (term_var "mtvec")
              ∗             mepc          ↦ (term_var "mepc")
+             ∗             mtval         ↦ (term_var "mtval")
              ∗             medeleg       ↦ (term_var "medeleg")
              ∗             scause        ↦ term_var "scause"
              ∗             stvec         ↦ (term_var "stvec")
              ∗             sepc          ↦ (term_var "sepc") }}
-            fn exception_handler [cur_priv :: ty_privilege; ctl :: ty_ctl_result; "pc" :: ty_xlenbits] ty_xlenbits
+            fn exception_handler [cur_priv :: ty_privilege; ctl :: ty_ctl_result; "pc" :: ty_xlenbits; "tval" :: ty_xlenbits] ty_xlenbits
           {{ "result_exception_handler",
              asn.match_union_alt ctl_result (term_var ctl)
              (fun K => match K with
@@ -643,6 +647,7 @@ Module Import RiscvPmpSpecification.
                                                ∗ mcause ↦ term_var "mcause"
                                                ∗ ∃ "spie", mstatus ↦ term_record rmstatus [nenv term_var "mpp"; term_var cur_priv; term_var "mpie"; term_var "spie"; term_var "mie"; term_val ty.bool false]
                                                ∗ mepc ↦ term_var "mepc"
+                                               ∗ mtval ↦ term_var "mtval"
                                                ∗ medeleg ↦ term_var "medeleg"
                                                ∗ ∃ "scause", scause ↦ term_var "scause"
                                                ∗ sepc ↦ term_var "pc"
@@ -654,6 +659,7 @@ Module Import RiscvPmpSpecification.
                                                ∗ ∃ "mcause", mcause ↦ term_var "mcause"
                                                ∗ ∃ "mpie", mstatus ↦ term_record rmstatus [nenv term_var cur_priv; term_var "spp"; term_var "mpie"; term_var "spie"; term_val ty.bool false; term_var "sie" ]
                                                ∗ mepc ↦ term_var "pc"
+                                               ∗ mtval ↦ term_var "tval"
                                                ∗ medeleg ↦ term_var "medeleg"
                                                ∗ scause ↦ term_var "scause"
                                                ∗ sepc ↦ term_var "sepc"
@@ -667,6 +673,7 @@ Module Import RiscvPmpSpecification.
                                          ∗ ∃ "sie", mstatus ↦ term_record rmstatus [nenv term_var "mpp"; term_val ty_privilege User; term_var "mpie"; term_val ty.bool true; term_var "mie"; term_var "sie" ]
                                          ∗             mtvec          ↦ term_var "mtvec"
                                          ∗             mepc           ↦ term_var "mepc"
+                                         ∗             mtval          ↦ term_var "mtval"
                                          ∗             medeleg        ↦ term_var "medeleg"
                                          ∗             scause         ↦ term_var "scause"
                                          ∗             stvec          ↦ term_var "stvec"
@@ -678,6 +685,7 @@ Module Import RiscvPmpSpecification.
                                          ∗ ∃ "mie", mstatus          ↦ term_record rmstatus [nenv term_val ty_privilege User; term_var "spp"; term_val ty.bool true; term_var "spie"; term_var "mie"; term_var "sie" ]
                                          ∗             mtvec         ↦ term_var "mtvec"
                                          ∗             mepc          ↦ term_var "mepc"
+                                         ∗             mtval         ↦ term_var "mtval"
                                          ∗             medeleg       ↦ term_var "medeleg"
                                          ∗             scause        ↦ term_var "scause"
                                          ∗             stvec         ↦ term_var "stvec"
@@ -686,7 +694,8 @@ Module Import RiscvPmpSpecification.
           with ["mpp" :: ty_privilege; "mepc" :: ty_xlenbits; "mtvec" :: ty_xlenbits;
                 "spp" :: ty_privilege; "stvec" :: ty_xlenbits; "sepc" :: ty_xlenbits;
                 "mcause" :: ty_xlenbits; "scause" :: ty_xlenbits; "mpie" :: ty.bool;
-                "spie" :: ty.bool; "mie" :: ty.bool; "sie" :: ty.bool; "medeleg" :: ty_Medeleg].
+                "spie" :: ty.bool; "mie" :: ty.bool; "sie" :: ty.bool; "medeleg" :: ty_Medeleg;
+                "mtval" :: ty_xlenbits].
 
         Definition sep_contract_handle_illegal : SepContractFun handle_illegal :=
           {{ cur_privilege ↦ term_var p
@@ -695,6 +704,7 @@ Module Import RiscvPmpSpecification.
              ∗ mstatus ↦ term_record rmstatus [term_var "mpp"; term_var "spp"; term_var "mpie"; term_var "spie"; term_var "mie"; term_var "sie" ]
              ∗ medeleg ↦ term_var "medeleg"
              ∗ mepc ↦ term_var "mepc"
+             ∗ mtval ↦ term_var "mtval"
              ∗ mtvec ↦ term_var tvec
              ∗ stvec ↦ term_var "stvec"
              ∗ sepc ↦ term_var "sepc"
@@ -708,6 +718,7 @@ Module Import RiscvPmpSpecification.
                  ∗ nextpc ↦ term_var "stvec"
                  ∗ term_var "medeleg" != term_val ty_Medeleg Medeleg_zero
                  ∗ mepc ↦ term_var "mepc"
+                 ∗ mtval ↦ term_var "mtval"
                  ∗ sepc ↦ term_var "pc"
                  ∗ mcause ↦ term_var "mcause"
                  ∗ ∃ "spie", mstatus ↦ term_record rmstatus [nenv term_var "mpp"; term_var p; term_var "mpie"; term_var "spie"; term_var "mie"; term_val ty.bool false])
@@ -715,6 +726,7 @@ Module Import RiscvPmpSpecification.
                  (cur_privilege ↦ term_val ty_privilege Machine
                  ∗ nextpc ↦ term_var tvec
                  ∗ mepc ↦ term_var "pc"
+                 ∗ mtval ↦ term_val ty_xlenbits Bitvector.bv.zero
                  ∗ sepc ↦ term_var "sepc"
                  ∗ ∃ "mcause", mcause ↦ term_var "mcause"
                  ∗ ∃ "mpie", mstatus ↦ term_record rmstatus [nenv term_var p; term_var "spp"; term_var "mpie"; term_var "spie"; term_val ty.bool false; term_var "sie"]))
@@ -726,7 +738,8 @@ Module Import RiscvPmpSpecification.
           with [p :: ty_privilege; "pc" :: ty_xlenbits; tvec :: ty_xlenbits; "stvec" :: ty_xlenbits;
                 "mepc" :: ty_xlenbits; "sepc" :: ty_xlenbits; "mpp" :: ty_privilege;
                 "spp" :: ty_privilege; "mpie" :: ty.bool; "spie" :: ty.bool; "mie" :: ty.bool;
-                "sie" :: ty.bool; "medeleg" :: ty_Medeleg; "mcause" :: ty_xlenbits].
+                "sie" :: ty.bool; "medeleg" :: ty_Medeleg; "mcause" :: ty_xlenbits;
+                "mtval" :: ty_xlenbits].
 
         Definition sep_contract_trap_handler : SepContractFun trap_handler :=
           {{ term_var del_priv != term_val ty_privilege User
@@ -734,11 +747,12 @@ Module Import RiscvPmpSpecification.
              ∗ mcause  ↦ term_var "mcause"
              ∗ mstatus ↦ term_record rmstatus [term_var "mpp"; term_var "spp"; term_var "mpie"; term_var "spie"; term_var "mie"; term_var "sie"]
              ∗ mepc    ↦ term_var "mepc"
+             ∗ mtval   ↦ term_var "mtval"
              ∗ mtvec ↦ term_var "mtvec"
              ∗ scause  ↦ term_var "scause"
              ∗ sepc    ↦ term_var "sepc"
              ∗ stvec ↦ term_var "stvec" }}
-            fn trap_handler [del_priv :: ty_privilege; "intr" :: ty.bool; c :: ty_exc_code; "pc" :: ty_xlenbits] ty_xlenbits
+            fn trap_handler [del_priv :: ty_privilege; "intr" :: ty.bool; c :: ty_exc_code; "pc" :: ty_xlenbits; "tval" :: ty_xlenbits] ty_xlenbits
           {{ "result_trap_handler",
              cur_privilege ↦ term_var del_priv
              ∗ asn.match_enum privilege (term_var del_priv)
@@ -748,6 +762,7 @@ Module Import RiscvPmpSpecification.
                                ∗ mcause ↦ term_zext (term_var c)
                                ∗ ∃ "mpie", mstatus ↦ term_record rmstatus [nenv term_var p; term_var "spp"; term_var "mpie"; term_var "spie"; term_val ty.bool false; term_var "sie"]
                                ∗ mepc ↦ term_var "pc"
+                               ∗ mtval ↦ term_var "tval"
                                ∗ scause ↦ term_var "scause"
                                ∗ sepc ↦ term_var "sepc"
                            | Supervisor =>
@@ -756,6 +771,7 @@ Module Import RiscvPmpSpecification.
                                ∗ mcause ↦ term_var "mcause"
                                ∗ ∃ "spie", mstatus ↦ term_record rmstatus [nenv term_var "mpp"; term_var p; term_var "mpie"; term_var "spie"; term_var "mie"; term_val ty.bool false]
                                ∗ mepc ↦ term_var "mepc"
+                               ∗ mtval ↦ term_var "mtval"
                                ∗ scause ↦ term_zext (term_var c)
                                ∗ sepc ↦ term_var "pc"
                            | User       => ⊥
@@ -765,7 +781,8 @@ Module Import RiscvPmpSpecification.
           with [p :: ty_privilege; "mcause" :: ty_xlenbits; "mpp" :: ty_privilege;
                 "spp" :: ty_privilege; "mpie" :: ty.bool; "spie" :: ty.bool; "mie" :: ty.bool;
                 "sie" :: ty.bool; "mepc" :: ty_xlenbits; "mtvec" :: ty_xlenbits;
-                "scause" :: ty_xlenbits; "sepc" :: ty_xlenbits; "stvec" :: ty_xlenbits].
+                "scause" :: ty_xlenbits; "sepc" :: ty_xlenbits; "stvec" :: ty_xlenbits;
+                "mtval" :: ty_xlenbits].
 
         Definition sep_contract_prepare_trap_vector : SepContractFun prepare_trap_vector :=
           {{ mtvec ↦ term_var tvec ∗ stvec ↦ term_var "stvec" }}
