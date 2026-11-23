@@ -52,14 +52,19 @@ unchanged. If it now succeeds, the failure was pure memory pressure.
 ## Cause 2: a parallel build (`make -jN`)
 
 No orphans, and `-j1` of the same target is clean. Every `coqc` loading the
-CFGVer/µSail closure has a ~3.6 GB floor (the transparent RISC-V model terms,
-see the `project-compile-cost` memory), so `-jN` needs N × that at once. It
+CFGVer/µSail closure pays a load floor, so `-jN` needs N × that at once. On the
+patched switch `katamaran-8.20-hc` (kernel hash-cons patch, 2026-11-23) the floor
+is ~1.0–1.6 GB and only `RsaMontymul` (7.4 GB) and `MuladdParamTailVC` (3.4 GB)
+exceed 3 GB; on the unpatched `katamaran-8.20` it was ~3.6–4.4 GB (see the
+`project-compile-cost` memory). If peaks look 4× too high, check `which coqc`. It
 strikes right after a checkout or merge bumps `.vo` mtimes.
 
-**Fix: bound `-j` by RAM, not cores.** Budget ~6 GB per job (`jobs = mem_gb / 6`,
-clamped to `[1, nproc]`). `scripts/gate.sh` does this and honours `GATE_JOBS=N`.
-The floor is not reducible: `vm_compute` needs the terms transparent, and a
-`vos` load costs the same as a `vo` load. Don't chase it in the model.
+**Fix: bound `-j` by RAM, not cores.** `scripts/gate.sh` budgets
+`(MemTotal − 6 GB reserve) / 3 GB` per job, clamped to `[1, nproc]`, and honours
+`GATE_JOBS=N`. The floor is not reducible in the MODEL (`vm_compute` needs the
+terms transparent, and a `vos` load costs the same as a `vo` load). What did cut
+it was the kernel: unshared functor-parameter / Include signatures, fixed by the
+hash-cons patch. Don't chase it in the model.
 
 ## Not this skill: a hang at the IDENTICAL position
 

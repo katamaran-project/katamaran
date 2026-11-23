@@ -39,6 +39,10 @@ TRUSTED statement surface is `Noninterference.v`, `Layout.v`,
 `Example/*Result.v` statements and the `*_instrs` lists. Details:
 `case_study/RiscvPmp/CFGVer/CLAUDE.md` (auto-loaded in that subtree).
 
+Toolchain: opam switch `katamaran-8.20-hc` (Coq 8.20.1 + the kernel hash-cons
+patch, source `~/src/coq-8.20.1-hc`; ~4× less memory). `.vo`s from the old
+`katamaran-8.20` are incompatible: rebuild.
+
 ## rocq-mcp workflow
 
 Prefer rocq-mcp over spawning `coqc` (~3 orders of magnitude per iteration):
