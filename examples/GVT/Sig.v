@@ -1033,6 +1033,35 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
     | _       , _           , _         => Some [formula_user prev_addr [cfg; entries; prev]]
     end%ctx.
 
+  (* Decide in_mmio when the address is a value. Without this, the
+     checked_mem_read/write contracts, which take the RAM/MMIO split as an
+     angelic "mmio" logic variable, cannot refute the MMIO case of a RAM
+     access during execution: both cases run on to the end of the block, and
+     a block with n RAM accesses executes its continuation up to 2^n times.
+     (StopButtonSMode handler_block0, twelve stores: 1.4s for the first two
+     instructions, 159s for the first four.)
+
+     The decision must compute under vm_compute, so it cannot go through
+     withinMMIODec (Base.v), which ends in Qed: a stuck decide leaves the
+     whole VC stuck. decide_in_mmio is the proposition that instance decides,
+     through transparent instances. *)
+  Definition decide_in_mmio (a : Addr) (bytes : nat) : bool :=
+    bool_decide (bytes ≠ 0%nat ∧ List.Forall (λ i, bv.add a (bv.of_nat i) ∈ mmioAddrs) (List.seq 0 bytes)).
+
+  Lemma decide_in_mmio_spec (a : Addr) (bytes : nat) :
+    decide_in_mmio a bytes = true ↔ withinMMIO a bytes.
+  Proof.
+    unfold decide_in_mmio, withinMMIO.
+    rewrite bool_decide_eq_true. rewrite List.Forall_forall.
+    setoid_rewrite in_seq. naive_solver lia.
+  Qed.
+
+  Definition simplify_in_mmio {Σ} (bytes : nat) (a : Term Σ ty_xlenbits) : option (PathCondition Σ) :=
+    match term_get_val a with
+    | Some a => if decide_in_mmio a bytes then Some [] else None
+    | None   => Some [formula_user (in_mmio bytes) [a]]
+    end%ctx.
+
   Import DList.
 
   Equations(noeqns) simplify_user [Σ] (p : 𝑷) : Env (Term Σ) (𝑷_Ty p) -> option (PathCondition Σ) :=
@@ -1046,7 +1075,7 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
   | not_within_cfg           | [ paddr; entries ]             => Some [formula_user not_within_cfg [paddr; entries]]%ctx
   | prev_addr                | [ cfg; entries; prev ]         => simplify_prev_addr cfg entries prev
   | in_entries               | [ cfg; entries; prev ]         => Some [formula_user in_entries [cfg; entries; prev]]%ctx
-  | in_mmio bytes            | [ a ]                          => Some [formula_user (in_mmio bytes) [a]]%ctx
+  | in_mmio bytes            | [ a ]                          => simplify_in_mmio bytes a
   | mmio_event width    | [a; w; t; s; s']                      => Some [formula_user (mmio_event width) [a; w; t; s; s']]%ctx
   | mmio_read_valid width | [a; s]                      => Some [formula_user (mmio_read_valid width) [a; s]]%ctx
   .
@@ -1139,6 +1168,17 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
     now destruct decide_prev_addr.
   Qed.
 
+  Lemma simplify_in_mmio_spec {Σ} (bytes : nat) (a : Term Σ ty_xlenbits) :
+    simplify_in_mmio bytes a ⊣⊢ Some [formula_user (in_mmio bytes) [a]].
+  Proof.
+    unfold simplify_in_mmio. lsolve.
+    intros ι; cbn.
+    match goal with
+    | |- context [decide_in_mmio ?a ?b] =>
+        pose proof (decide_in_mmio_spec a b); destruct (decide_in_mmio a b)
+    end; cbn in *; try contradiction; intuition; discriminate.
+  Qed.
+
   Lemma simplify_user_spec : SolverUserOnlySpec simplify_user.
   Proof.
     intros Σ p ts.
@@ -1151,6 +1191,7 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
     - simple apply simplify_access_pmp_perm_spec.
     - simple apply simplify_within_cfg_spec.
     - simple apply simplify_prev_addr_spec.
+    - simple apply simplify_in_mmio_spec.
   Qed.
 
   Definition solver : Solver :=

@@ -627,8 +627,11 @@ Section FemtoKernel.
     Proof.
       vm_compute. constructor; cbn.
       solve_dev_chain.
-      intros v0 v1 Hev. right. solve_dev_chain.
-      symmetry. eapply Mmio_event_prot_below_dev; [ | exact Hev ]. now vm_compute.
+      intros.
+      match goal with
+      | Hev : Mmio_event_prot _ _ _ _ _ |- _ =>
+          symmetry; eapply Mmio_event_prot_below_dev; [ | exact Hev ]; now vm_compute
+      end.
     Qed.
 
     Lemma sat__femtovirtio_v4 : safeE vc__femtovirtio_v4.
