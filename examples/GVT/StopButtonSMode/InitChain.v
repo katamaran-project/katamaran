@@ -135,7 +135,10 @@ Section FemtoKernel.
     (* PMP configuration as programmed by init_block0: the regions of
        Layout.v, all TOR, alternating RWX (0x0f) and R-X (0x0d), except
        entry 7 (0x08: no access, so S-mode cannot read the M-context PLIC
-       claim register); entries 13..15 keep their reset value. *)
+       claim register), entry 12 (0x08: the private part of kernel RAM, so
+       S-mode cannot read the virtqueue memory the button device writes)
+       and entry 13 (0x0f: S-mode RAM); entries 14 and 15 keep their reset
+       value. *)
     Definition smode_cfg_rwx  : Pmpcfg_ent := MkPmpcfg_ent false TOR true true true.
     Definition smode_cfg_rx   : Pmpcfg_ent := MkPmpcfg_ent false TOR true false true.
     Definition smode_cfg_none : Pmpcfg_ent := MkPmpcfg_ent false TOR false false false.
@@ -146,8 +149,8 @@ Section FemtoKernel.
        (smode_cfg_rwx, bv.of_N Layout.region6);  (smode_cfg_none, bv.of_N Layout.region7);
        (smode_cfg_rwx, bv.of_N Layout.region8);  (smode_cfg_rx,  bv.of_N Layout.region9);
        (smode_cfg_rwx, bv.of_N Layout.region10); (smode_cfg_rx,  bv.of_N Layout.region11);
-       (smode_cfg_rwx, bv.of_N Layout.region12);
-       (default_pmpcfg_ent, bv.zero); (default_pmpcfg_ent, bv.zero); (default_pmpcfg_ent, bv.zero)]%list.
+       (smode_cfg_none, bv.of_N Layout.region12); (smode_cfg_rwx, bv.of_N Layout.region13);
+       (default_pmpcfg_ent, bv.zero); (default_pmpcfg_ent, bv.zero)]%list.
 
     Definition term_smode_pmpentries {Σ} : Term Σ (ty.list (ty.prod ty_pmpcfg_ent ty_xlenbits)) :=
       term_list (pmp_cfg_to_term smode_pmpentries).
@@ -360,7 +363,7 @@ Section FemtoKernel.
     Definition init0a2_addr : N := Eval compute in (init_block0_addr + 4 * 10)%N.
     Definition init0b_addr : N := Eval compute in (init_block0_addr + 4 * 23)%N.
     Definition init0c_addr : N := Eval compute in (init_block0_addr + 4 * 37)%N.
-    Definition init0d_addr : N := Eval compute in (init_block0_addr + 4 * 49)%N.
+    Definition init0d_addr : N := Eval compute in (init_block0_addr + 4 * 50)%N.
 
     Example femtokernel_init0a_pre       := init_pre_at  init_block0_addr (@femtokernel_init_boot).
     Example femtokernel_init0a_post      := init_post_to init0a2_addr     (fun Σ => @femtokernel_init_setup Σ 0).
@@ -483,8 +486,8 @@ Section FemtoKernel.
          1..10  mtvec, iostate, mhartid, sp/mscratch  (no PMP write)
          11..23 entries 0..3,                          pmpcfg0
          24..37 entries 4..7,                          pmpcfg1
-         38..49 entries 8..11,                         pmpcfg2
-         50..54 entry 12, pmpcfg3, jal virtio_init *)
+         38..50 entries 8..11,                         pmpcfg2
+         51..58 entries 12..13, pmpcfg3, jal virtio_init *)
     Definition femtokernel_init0_gen :=
       femtokernel_init_block0' init_block0_addr handler_block0_addr iostate_addr
         kernel_stack_top_addr virtio_init_addr.
@@ -492,8 +495,8 @@ Section FemtoKernel.
     Definition femtokernel_init0a_gen := firstn 10 femtokernel_init0_gen.
     Definition femtokernel_init0a2_gen := firstn 13 (skipn 10 femtokernel_init0_gen).
     Definition femtokernel_init0b_gen := firstn 14 (skipn 23 femtokernel_init0_gen).
-    Definition femtokernel_init0c_gen := firstn 12 (skipn 37 femtokernel_init0_gen).
-    Definition femtokernel_init0d_gen := skipn 49 femtokernel_init0_gen.
+    Definition femtokernel_init0c_gen := firstn 13 (skipn 37 femtokernel_init0_gen).
+    Definition femtokernel_init0d_gen := skipn 50 femtokernel_init0_gen.
 
     (* The pieces cover the block exactly. *)
     Goal (femtokernel_init0a_gen ++ femtokernel_init0a2_gen ++ femtokernel_init0b_gen

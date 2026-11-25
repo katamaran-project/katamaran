@@ -51,6 +51,7 @@ Module Layout.
   Definition code_start          : N := Target.ram_start.            (* KERNEL_ROM_START     0x80000000 *)
   Definition adv_start           : N := Target.ram_start + 0x4000.   (* ADVERSARY_ROM_START  0x80010000 *)
   Definition kernel_ram_start    : N := Target.kernel_ram_start.     (* KERNEL_RAM_START     0x80030000 *)
+  Definition kernel_ram_private  : N := Target.kernel_ram_start + 0x1000. (* KERNEL_RAM_PRIVATE 0x80031000 *)
   Definition adversary_ram_start : N := Target.ram_start + 0xc000.   (* ADVERSARY_RAM_START  0x80040000 *)
   Definition ram_end             : N := Target.ram_end.              (* RAM_END              0x88000000 *)
 
@@ -60,16 +61,17 @@ Module Layout.
 
   (* ---------------------------------------------------------------------- *)
   (* Kernel RAM that is MMIO in the model (see Target.v): the IO register,  *)
-  (* the LED word and the DMA area.                                         *)
+  (* the LED word and the virtqueue memory shared with the button device.  *)
   (* ---------------------------------------------------------------------- *)
   Definition iostate   : N := Target.io_register.                    (* KERNEL_RAM_IOSTATE   0x80030000 *)
   Definition led_sim   : N := Target.io_led.                         (* KERNEL_RAM_LED_SIM   0x80030004 *)
-  Definition virtq_mem : N := Target.dma_virtq.                      (* virtq_mem            0x80031000 *)
-  Definition rx_buf    : N := Target.dma_rx_buf.                     (* rx_buf               0x80033000 *)
+  Definition virtq_mem : N := Target.vq_mem.                         (* virtq_mem            0x80031000 *)
+  Definition rx_buf    : N := Target.vq_rx_buf.                      (* rx_buf               0x80033000 *)
 
   (* ---------------------------------------------------------------------- *)
   (* PMP regions, as in init.S: pmpaddr values (address >> 2), all TOR.     *)
-  (* Deny-list for S-mode: even entries RWX, odd entries R-X, except 7.    *)
+  (* Deny-list for S-mode: among 0..11 even entries RWX, odd R-X; 7 and 12 *)
+  (* deny all access, 13 is RWX.                                           *)
   (*   0 [0,                   CLINT)               RWX                     *)
   (*   1 [CLINT,               CLINT end)           R-X  mtimecmp, msip     *)
   (*   2 [..,                  PLIC prio[button])   RWX                     *)
@@ -82,8 +84,14 @@ Module Layout.
   (*   9 [virtio slots,        adv_start)           R-X  virtio, device     *)
   (*                                                     memory, kernel code*)
   (*  10 [adv_start,           kernel_ram_start)    RWX  S-mode image       *)
-  (*  11 [kernel_ram_start,    adversary_ram_start) R-X  kernel RAM         *)
-  (*  12 [adversary_ram_start, ram_end)             RWX  S-mode RAM         *)
+  (*  11 [kernel_ram_start,    kernel_ram_private)  R-X  iostate, LED word  *)
+  (*  12 [kernel_ram_private,  adversary_ram_start) ---  virtqueue memory, *)
+  (*                                                     kernel data, stack *)
+  (*  13 [adversary_ram_start, ram_end)             RWX  S-mode RAM         *)
+  (* Kernel RAM is split so S-mode can still read the decision and the LED *)
+  (* (legacy applications do), but not the virtqueue memory the button     *)
+  (* device writes: the IO protocol about button presses needs the kernel  *)
+  (* to be the only reader of rx_buf.                                      *)
   (* ---------------------------------------------------------------------- *)
   Definition pmpaddr (a : N) : N := a / 4.
 
@@ -98,12 +106,13 @@ Module Layout.
   Definition region8  : N := pmpaddr Target.virtio_slots_start.                    (* 0x04000400 *)
   Definition region9  : N := pmpaddr adv_start.                                    (* 0x20004000 *)
   Definition region10 : N := pmpaddr kernel_ram_start.                             (* 0x2000c000 *)
-  Definition region11 : N := pmpaddr adversary_ram_start.                          (* 0x20010000 *)
-  Definition region12 : N := pmpaddr ram_end.                                      (* 0x22000000 *)
+  Definition region11 : N := pmpaddr kernel_ram_private.                           (* 0x2000c400 *)
+  Definition region12 : N := pmpaddr adversary_ram_start.                          (* 0x20010000 *)
+  Definition region13 : N := pmpaddr ram_end.                                      (* 0x22000000 *)
 
   Definition regions : list N :=
     [region0; region1; region2; region3; region4; region5; region6;
-     region7; region8; region9; region10; region11; region12].
+     region7; region8; region9; region10; region11; region12; region13].
 
   (* ---------------------------------------------------------------------- *)
   (* Obligations                                                            *)
@@ -112,7 +121,8 @@ Module Layout.
   (* TOR needs ascending bounds (the .if/.error checks in init.S). *)
   Goal region0 <= region1 /\ region1 <= region2 /\ region2 <= region3 /\ region3 <= region4
        /\ region4 <= region5 /\ region5 <= region6 /\ region6 <= region7 /\ region7 <= region8
-       /\ region8 <= region9 /\ region9 <= region10 /\ region10 <= region11 /\ region11 <= region12.
+       /\ region8 <= region9 /\ region9 <= region10 /\ region10 <= region11 /\ region11 <= region12
+       /\ region12 <= region13.
   Proof. repeat split; now vm_compute. Qed.
 
   (* The region bounds are word aligned, so `>> 2` loses nothing. *)
@@ -121,12 +131,15 @@ Module Layout.
         Target.plic_priority Target.virtio_irq; Target.plic_priority (Target.virtio_irq + 1);
         Target.plic_enable0; Target.plic_enable1;
         Target.plic_threshold0; Target.plic_threshold1;
-        Target.virtio_slots_start; adv_start; kernel_ram_start; adversary_ram_start; ram_end].
+        Target.virtio_slots_start; adv_start; kernel_ram_start; kernel_ram_private;
+        adversary_ram_start; ram_end].
   Proof. now vm_compute. Qed.
 
   (* The layout fits the target, in the order the PMP regions rely on. *)
   Goal code_start < adv_start /\ adv_start < kernel_ram_start
-       /\ kernel_ram_start < adversary_ram_start /\ adversary_ram_start < ram_end
+       /\ kernel_ram_start < kernel_ram_private /\ kernel_ram_private < adversary_ram_start
+       /\ adversary_ram_start < ram_end
+       /\ led_sim + 4 <= kernel_ram_private /\ kernel_ram_private <= virtq_mem
        /\ rx_buf + 4 <= rx_used_seen /\ rx_used_seen + 4 <= kernel_stack_top
        /\ Target.virtio_slots_start <= Target.virtio_base.
   Proof. repeat split; now vm_compute. Qed.
@@ -142,6 +155,7 @@ Module Layout.
     Definition kernel_rom_start    : N := 0x80000000.  (* KERNEL_ROM_START *)
     Definition adv_start           : N := 0x80010000.  (* ADVERSARY_ROM_START *)
     Definition kernel_ram_start    : N := 0x80030000.  (* KERNEL_RAM_START *)
+    Definition kernel_ram_private  : N := 0x80031000.  (* KERNEL_RAM_PRIVATE *)
     Definition adversary_ram_start : N := 0x80040000.  (* ADVERSARY_RAM_START *)
     Definition ram_end             : N := 0x88000000.  (* + ADVERSARY_RAM_LENGTH 0x7FC0000 *)
 
@@ -166,19 +180,20 @@ Module Layout.
     Definition kernel_stack_bot : N := 0x8003f800.  (* __kernel_stack_bottom *)
     Definition kernel_stack_top : N := 0x80040000.  (* __kernel_stack_top *)
 
-    (* The upper bounds of PMP entries 0..12 in bytes, as init.S computes
+    (* The upper bounds of PMP entries 0..13 in bytes, as init.S computes
        them (REGIONn_ADDR << 2). *)
     Definition region_bounds : list N :=
       [clint_base; clint_end;
        plic_base + 4 * virtio_irq; plic_base + 4 * (virtio_irq + 1);
        plic_enable0; plic_enable1; plic_threshold0; plic_threshold1;
-       virtio_slots_start; adv_start; kernel_ram_start; adversary_ram_start; ram_end].
+       virtio_slots_start; adv_start; kernel_ram_start; kernel_ram_private;
+       adversary_ram_start; ram_end].
 
     (* The REGIONn_ADDR values of the ELF (nm -n init.elf). *)
     Goal map (fun b => b / 4) region_bounds =
          [0x00800000; 0x00804000; 0x03000008; 0x03000009; 0x03000800; 0x03000820;
-          0x03080000; 0x03080400; 0x04000400; 0x20004000; 0x2000c000; 0x20010000;
-          0x22000000].
+          0x03080000; 0x03080400; 0x04000400; 0x20004000; 0x2000c000; 0x2000c400;
+          0x20010000; 0x22000000].
     Proof. now vm_compute. Qed.
   End Board.
 
@@ -198,6 +213,8 @@ Module Layout.
   Definition placements : list (string * (N * N) * (N * N)) :=
     [("kernel code"%string,      (Board.kernel_rom_start, Board.adv_start),            (code_start, adv_start));
      ("S-mode image"%string,     (Board.adv_start, Board.kernel_ram_start),            (adv_start, kernel_ram_start));
+     ("kernel RAM, S-readable"%string, (Board.kernel_ram_start, Board.kernel_ram_private), (kernel_ram_start, kernel_ram_private));
+     ("kernel RAM, private"%string, (Board.kernel_ram_private, Board.adversary_ram_start), (kernel_ram_private, adversary_ram_start));
      ("iostate"%string,          (Board.iostate, Board.iostate + 4),                   (iostate, iostate + 4));
      ("LED_SIM"%string,          (Board.led_sim, Board.led_sim + 4),                   (led_sim, led_sim + 4));
      ("virtq_mem"%string,        (Board.virtq_mem, Board.virtq_mem + 0x2000),          (virtq_mem, virtq_mem + 0x2000));

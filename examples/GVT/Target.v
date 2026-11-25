@@ -103,8 +103,8 @@ Module Target.
   Definition kernel_ram_start : N := ram_start + 0x8000.   (* KERNEL_RAM_START   0x80030000 *)
   Definition io_register      : N := kernel_ram_start.     (* KERNEL_RAM_IOSTATE 0x80030000 *)
   Definition io_led           : N := kernel_ram_start + 0x4.    (* KERNEL_RAM_LED_SIM 0x80030004 *)
-  Definition dma_virtq        : N := kernel_ram_start + 0x1000. (* virtq_mem 0x80031000: two pages, used ring at +0x1000 *)
-  Definition dma_rx_buf       : N := kernel_ram_start + 0x3000. (* rx_buf    0x80033000 *)
+  Definition vq_mem           : N := kernel_ram_start + 0x1000. (* virtq_mem 0x80031000: two pages, used ring at +0x1000 *)
+  Definition vq_rx_buf        : N := kernel_ram_start + 0x3000. (* rx_buf    0x80033000 *)
 
   (* MMIO inside RAM. Base.v counts these addresses as MMIO and takes them
      out of the live RAM addresses, so a RAM access can only reach them by
@@ -121,13 +121,15 @@ Module Target.
        return anything):
        * the LED word, the device the IO protocol is about; on the board a
          PMP-guarded word of kernel RAM, written only by the kernel;
-       * memory the button device writes by DMA (the virtqueue and its
-         receive buffer). The model has no DMA, so it treats this memory as
-         part of the device. *)
+       * the memory shared with the button device: the virtqueue and its
+         receive buffer. The kernel hands their addresses to the virtio
+         device, which then writes the used ring and the button byte there
+         itself, not through CPU stores. The model has no such device-side
+         writes, so it treats this memory as part of the device. *)
   Definition ram_mmio_register : N := io_register.
   Definition io_led_range : N * N := (io_led, 4).
   Definition ram_mmio_windows : list (N * N) :=
-    cons io_led_range (cons (dma_virtq, (dma_rx_buf + 4) - dma_virtq) nil).
+    cons io_led_range (cons (vq_mem, (vq_rx_buf + 4) - vq_mem) nil).
 
   (* The map is ordered as on the board and nothing overlaps. *)
   Goal mmio_start <= clint_base /\ clint_end <= plic_base
@@ -135,8 +137,8 @@ Module Target.
        /\ virtio_slots_start <= virtio_base /\ virtio_base + 0x1000 <= mmio_end
        /\ mmio_end <= ram_start
        /\ ram_start <= kernel_ram_start /\ io_register + 4 <= io_led
-       /\ io_led + 4 <= dma_virtq /\ dma_virtq + 0x2000 <= dma_rx_buf
-       /\ dma_rx_buf + 4 <= ram_end.
+       /\ io_led + 4 <= vq_mem /\ vq_mem + 0x2000 <= vq_rx_buf
+       /\ vq_rx_buf + 4 <= ram_end.
   Proof. repeat split; now vm_compute. Qed.
 
   (* The layout inherited from the RiscvPmp case study, which

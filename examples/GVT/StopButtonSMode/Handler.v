@@ -817,8 +817,8 @@ Section Handler.
 
   (* skip_done_loop reads the parcel at the symbolic mepc in M-mode. Above
      adv_addr the entries are 10 [adv_start, kernel_ram_start),
-     11 [kernel_ram_start, adversary_ram_start) and 12 [.., ram_end), and
-     above ram_end none. M-mode ignores the permissions of an unlocked
+     11 [kernel_ram_start, kernel_ram_private), 12 [.., adversary_ram_start)
+     and 13 [.., ram_end), and above ram_end none. M-mode ignores the permissions of an unlocked
      entry, so the read is allowed unless it straddles one of those bounds
      (PMP_PartialMatch fails even in M-mode). The bounds are multiples of
      four, so an even address and a width of two rule that out. *)
