@@ -50,20 +50,20 @@ Module Layout.
   (* ---------------------------------------------------------------------- *)
   Definition code_start          : N := Target.ram_start.            (* KERNEL_ROM_START     0x80000000 *)
   Definition adv_start           : N := Target.ram_start + 0x4000.   (* ADVERSARY_ROM_START  0x80010000 *)
-  Definition kernel_ram_start    : N := Target.ram_start + 0x8000.   (* KERNEL_RAM_START     0x80030000 *)
+  Definition kernel_ram_start    : N := Target.kernel_ram_start.     (* KERNEL_RAM_START     0x80030000 *)
   Definition adversary_ram_start : N := Target.ram_start + 0xc000.   (* ADVERSARY_RAM_START  0x80040000 *)
   Definition ram_end             : N := Target.ram_end.              (* RAM_END              0x88000000 *)
 
-  (* Kernel data *)
-  Definition iostate          : N := kernel_ram_start.               (* KERNEL_RAM_IOSTATE   0x80030000 *)
-  Definition rx_used_seen     : N := kernel_ram_start + 8.           (* rx_used_seen         0x80033004 *)
+  (* Kernel data, at the board offsets from KERNEL_RAM_START. *)
+  Definition rx_used_seen     : N := kernel_ram_start + 0x3004.      (* rx_used_seen         0x80033004 *)
   Definition kernel_stack_top : N := adversary_ram_start.            (* __kernel_stack_top   0x80040000 *)
 
   (* ---------------------------------------------------------------------- *)
-  (* Symbols that are kernel RAM on the board but device memory in the      *)
-  (* model (see Target.v)                                                   *)
+  (* Kernel RAM that is MMIO in the model (see Target.v): the IO register,  *)
+  (* the LED word and the DMA area.                                         *)
   (* ---------------------------------------------------------------------- *)
-  Definition led_sim   : N := Target.proto_led.                      (* KERNEL_RAM_LED_SIM   0x80030004 *)
+  Definition iostate   : N := Target.io_register.                    (* KERNEL_RAM_IOSTATE   0x80030000 *)
+  Definition led_sim   : N := Target.io_led.                         (* KERNEL_RAM_LED_SIM   0x80030004 *)
   Definition virtq_mem : N := Target.dma_virtq.                      (* virtq_mem            0x80031000 *)
   Definition rx_buf    : N := Target.dma_rx_buf.                     (* rx_buf               0x80033000 *)
 
@@ -127,9 +127,8 @@ Module Layout.
   (* The layout fits the target, in the order the PMP regions rely on. *)
   Goal code_start < adv_start /\ adv_start < kernel_ram_start
        /\ kernel_ram_start < adversary_ram_start /\ adversary_ram_start < ram_end
-       /\ rx_used_seen + 4 <= kernel_stack_top
-       /\ Target.virtio_slots_start <= Target.virtio_base
-       /\ Target.proto_start + 0x1000 <= code_start.
+       /\ rx_buf + 4 <= rx_used_seen /\ rx_used_seen + 4 <= kernel_stack_top
+       /\ Target.virtio_slots_start <= Target.virtio_base.
   Proof. repeat split; now vm_compute. Qed.
 
   (* ---------------------------------------------------------------------- *)
@@ -224,16 +223,13 @@ Module Layout.
     && Nat.eqb rm (region_of (mhi - 1) region_bounds)
     && Nat.eqb rb rm.
 
-  (* KNOWN MISMATCH. On the board LED_SIM, virtq_mem and rx_buf are kernel
-     RAM (entry 11, R-X for S-mode). The model needs them to be MMIO, and
-     the GVT Base.v currently has one contiguous RAM range and one
-     contiguous MMIO range, so Target.v placed them in the device window,
-     which is entry 9. Fixing this means MMIO windows inside the kernel-RAM
-     range, i.e. RAM with holes, in Base.v. This Goal records the mismatch:
-     it fails if any other object moves, and it fails once the three are
-     placed correctly -- then shrink the list, and replace the Goal by
-     forallb placed_faithfully placements = true when it is empty. *)
-  Goal map (fun '(name, _, _) => name) (filter (fun p => negb (placed_faithfully p)) placements)
-       = ["LED_SIM"; "virtq_mem"; "rx_buf"]%string.
+  (* Inside kernel RAM, the kernel's objects sit at their board offsets. *)
+  Goal map (fun a => a - kernel_ram_start) [iostate; led_sim; virtq_mem; rx_buf; rx_used_seen]
+       = map (fun a => a - Board.kernel_ram_start)
+             [Board.iostate; Board.led_sim; Board.virtq_mem; Board.rx_buf; Board.rx_used_seen].
+  Proof. now vm_compute. Qed.
+
+  (* Every object is placed faithfully. *)
+  Goal forallb placed_faithfully placements = true.
   Proof. now vm_compute. Qed.
 End Layout.

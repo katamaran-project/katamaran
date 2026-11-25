@@ -249,10 +249,10 @@ Section FemtoKernel.
       mstatus ↦ term_record rmstatus [nenv term_val ty_privilege User; term_val ty_privilege User; term_val ty.bool false; term_val ty.bool false; term_val ty.bool false; term_val ty.bool false ] ∗
       cur_privilege ↦ term_val ty_privilege Machine ∗
       asn_regs_ptsto ∅ ∗
-      (∃ "v", term_val ty_xlenbits (bv.of_N iostate_addr) ↦ₘ term_var "v") ∗
       (∃ "v", term_val ty_xlenbits (bv.of_N rx_used_seen_addr) ↦ₘ term_var "v") ∗
       asn_pmp_entries (term_list (repeat (term_val ty_pmpcfg_ent default_pmpcfg_ent ,ₜ term_val ty_xlenbits bv.zero) 16)) ∗
-      (* IO protocol: the trace invariant, and the protocol starts in SGo (0) *)
+      (* IO protocol: the trace invariant (which owns the IO register,
+         iostate), and the protocol starts in SGo (0) *)
       asn_mmio_trace_state_inv ∗
       asn_mmio_state_pred (term_val ty_iostate bv.zero).
 
@@ -270,9 +270,8 @@ Section FemtoKernel.
       (∃ "v", scause ↦ term_var "v") ∗ (∃ "v", sscratch ↦ term_var "v") ∗
       mstatus ↦ term_record rmstatus [nenv term_val ty_privilege User; term_val ty_privilege User; term_val ty.bool false; term_val ty.bool false; term_val ty.bool false; term_val ty.bool false ] ∗
       cur_privilege ↦ term_val ty_privilege Machine ∗
-      term_val ty_xlenbits (bv.of_N iostate_addr) ↦ₘ term_val ty_word bv.zero ∗  (* iostate = SGo *)
       (∃ "v", term_val ty_xlenbits (bv.of_N rx_used_seen_addr) ↦ₘ term_var "v") ∗
-      (* IO protocol: still in SGo, in step with the iostate word *)
+      (* IO protocol: SGo, the decision init_block0 wrote to iostate *)
       asn_mmio_trace_state_inv ∗
       asn_mmio_state_pred (term_val ty_iostate bv.zero).
 
@@ -331,7 +330,6 @@ Section FemtoKernel.
       (∃ "v", scause ↦ term_var "v") ∗ (∃ "v", sscratch ↦ term_var "v") ∗
       mstatus ↦ term_record rmstatus [nenv term_val ty_privilege mpp; term_val ty_privilege User; term_val ty.bool false; term_val ty.bool false; term_val ty.bool false; term_val ty.bool false ] ∗
       cur_privilege ↦ term_val ty_privilege Machine ∗
-      term_val ty_xlenbits (bv.of_N iostate_addr) ↦ₘ term_val ty_word bv.zero ∗
       (∃ "v", term_val ty_xlenbits (bv.of_N rx_used_seen_addr) ↦ₘ term_var "v") ∗
       asn_mmio_trace_state_inv ∗
       asn_mmio_state_pred (term_val ty_iostate bv.zero).
@@ -441,7 +439,6 @@ Section FemtoKernel.
       asn_regs_ptsto {[x1; x2]} ∗
       x1 ↦ term_val ty_xlenbits (bv.of_N init_block1_addr) ∗
       x2 ↦ term_val ty_xlenbits (bv.of_N kernel_stack_top_addr) ∗
-      term_val ty_xlenbits (bv.of_N iostate_addr) ↦ₘ term_val ty_word bv.zero ∗
       (∃ "v", term_val ty_xlenbits (bv.of_N rx_used_seen_addr) ↦ₘ term_var "v") ∗
       asn_pmp_entries term_smode_pmpentries ∗
       asn_mmio_trace_state_inv ∗
@@ -524,11 +521,26 @@ Section FemtoKernel.
                       femtokernel_init0a_pre (firstn n femtokernel_init0_gen)
                       (term_var "an" = term_var "an")%asn wnil).
 
+    (* MMIO obligations at a concrete address: the access is MMIO, and its
+       event is one the protocol allows -- an access that overlaps neither
+       the IO register nor the LED word and leaves the state alone (IOdev),
+       or a write of the IO register, which sets the state to the low bit of
+       the written word (IOWreg; bv2s_s2bv picks the new state). *)
+    Ltac solve_io_event :=
+      first
+        [ apply decide_withinMMIO_spec; now vm_compute
+        | apply IOdev; [ now vm_compute | reflexivity ]
+        | apply IOWreg; [ reflexivity | split; reflexivity
+                        | first [ apply bv2s_s2bv | now vm_compute ] ] ].
+
+    (* Piece a holds the store of 0 to iostate, a write of the IO register:
+       the protocol goes to SGo, the state the postcondition names. *)
     Lemma sat__femtoinit0a : safeE vc__femtoinit0a.
     Proof.
       vm_compute.
       constructor; cbn.
-      intuition bv_solve_Ltac.solveBvManual.
+      repeat first [ exact I | solve_io_event | split | eexists | intro | reflexivity ];
+        intuition bv_solve_Ltac.solveBvManual.
     Qed.
 
     Lemma sat__femtoinit0a2 : safeE vc__femtoinit0a2.
@@ -602,8 +614,7 @@ Section FemtoKernel.
     Ltac solve_dev_chain :=
       repeat first
         [ exact I
-        | apply bounds_withinMMIO; now vm_compute
-        | apply IOdev; [ now vm_compute | reflexivity ]
+        | solve_io_event
         | split
         | eexists ].
 
@@ -611,7 +622,7 @@ Section FemtoKernel.
        used.idx and the store to rx_used_seen: the read leaves an event
        hypothesis, and the store splits on MMIO versus RAM -- rx_used_seen is
        in RAM, so the MMIO branch is the false one and [right] picks the
-       other. Mmio_event_prot_below_dev then turns the event hypothesis into
+       other. Mmio_event_prot_dev then turns the event hypothesis into
        "the protocol state did not change". *)
     Lemma sat__femtovirtio_v1 : safeE vc__femtovirtio_v1.
     Proof.
@@ -632,7 +643,7 @@ Section FemtoKernel.
       intros.
       match goal with
       | Hev : Mmio_event_prot _ _ _ _ _ |- _ =>
-          symmetry; eapply Mmio_event_prot_below_dev; [ | exact Hev ]; now vm_compute
+          symmetry; eapply Mmio_event_prot_dev; [ | exact Hev ]; now vm_compute
       end.
     Qed.
 

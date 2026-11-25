@@ -71,16 +71,18 @@ Module RiscvPmpIrisAdeqParameters <: IrisAdeqParameters RiscvPmpBase RiscvPmpIri
 
   #[global] Arguments liveAddrs : simpl never.
 
-  Definition initMemMap μ := (list_to_map (map (fun a => (a , memory_ram μ a)) liveAddrs) : gmap Addr MemVal).
+  (* The heap holds live RAM and the IO register (Base.memAddrs). *)
+  Definition initMemMap μ := (list_to_map (map (fun a => (a , memory_ram μ a)) memAddrs) : gmap Addr MemVal).
 
   Definition memΣ_GpreS : forall {Σ}, subG memΣ Σ -> memGpreS Σ.
   Proof. intros. solve_inG. Defined.
 
   (* mem_res is the predicate representing full ownership of the entire memory
-   * which is given to the verifier in the adequacy lemma.
+   * which is given to the verifier in the adequacy lemma: live RAM and the IO
+   * register, whose bytes go into the IO invariant.
    *)
   Definition mem_res `{hG : mcMemGS Σ} : Memory -> iProp Σ :=
-    fun μ => (([∗ list] a' ∈ liveAddrs, pointsto a' (DfracOwn 1) (memory_ram μ a')) ∗ tr_frag1 (memory_trace μ))%I.
+    fun μ => (([∗ list] a' ∈ memAddrs, pointsto a' (DfracOwn 1) (memory_ram μ a')) ∗ tr_frag1 (memory_trace μ))%I.
 
   Definition iost_res `{hG : mcMemGS Σ} {rG : iostateG IOState Σ} : IOState -> iProp Σ :=
     fun σ => (st_auth1 σ )%I.
@@ -132,7 +134,7 @@ Module RiscvPmpIrisAdeqParameters <: IrisAdeqParameters RiscvPmpBase RiscvPmpIri
       apply initMemMap_works.
     - unfold mem_res, initMemMap in *. iFrame.
         iApply (big_sepM_list_to_map (f := memory_ram μ) (fun a v => pointsto a (DfracOwn 1) v) with "[$]").
-        eapply NoDup_liveAddrs.
+        eapply NoDup_memAddrs.
   Qed.
 
 End RiscvPmpIrisAdeqParameters.
@@ -321,9 +323,6 @@ Module RiscvPmpIrisInstancePredicates.
     Definition femto_inv_mmio_ns : ns.namespace := (ns.ndot ns.nroot "inv_mmio").
     Definition interp_inv_mmio `{invGS Σ} (width : nat) : iProp Σ :=
       inv femto_inv_mmio_ns (∃ t, tr_frag1 t).
-    Definition interp_mmio_trace_state_inv `{invGS Σ, iostateG IOState Σ} : iProp Σ :=
-      inv femto_inv_mmio_ns (∃ (s : IOState) (t : Trace) , tr_frag1 t ∗ st_auth1 s ∗ ⌜mmio_trace_state_pred t s⌝).
-
     Definition interp_mmio_ptsto (addr : Addr) (b : Byte) : iProp Σ :=
       pointsto addr (DfracOwn 1) b ∗ ⌜withinMMIO addr 1⌝.
     Definition interp_mmio_ptstommio' {width : nat} (addr : Addr) (bytes : bv (width * byte)) : iProp Σ :=
@@ -338,6 +337,17 @@ Module RiscvPmpIrisInstancePredicates.
             interp_mmio_ptsto addr byte ∗ interp_mmio_ptstommio (bv.one + addr) bytes
       end%I.
     Global Arguments interp_mmio_ptstommio {width} addr v : simpl never.
+
+    (* The IO register (Base.v): its bytes, holding the protocol state. *)
+    Definition interp_io_register (s : IOState) : iProp Σ :=
+      ∃ v : bv (bytes_per_word * byte),
+        @interp_mmio_ptstommio bytes_per_word ioRegBase v ∗ ⌜iostate_of_word v = s⌝.
+
+    (* The IO invariant: the trace satisfies the protocol, ending in the
+       current state, and the IO register holds that state. *)
+    Definition interp_mmio_trace_state_inv `{invGS Σ, iostateG IOState Σ} : iProp Σ :=
+      inv femto_inv_mmio_ns (∃ (s : IOState) (t : Trace) ,
+          tr_frag1 t ∗ st_auth1 s ∗ ⌜mmio_trace_state_pred t s⌝ ∗ interp_io_register s).
 
     Definition interp_mmio_state_checked_read `{invGS Σ} {width : nat} (addr : Addr) (bytes : bv (width * byte)) (s s': bv iostate_bits)  : iProp Σ :=
       ⌜withinMMIO addr width⌝ ∗
@@ -813,6 +823,48 @@ Module RiscvPmpIrisInstance <:
         (interp_ptsto a b ∗ interp_ptstomem (bv.one + a) bs).
     Proof. intros; unfold interp_ptstomem; now rewrite bv.appView_app. Qed.
 
+    Lemma mmio_ptstommio_bv_app :
+      forall {n} (a : Addr) (b : bv byte) (bs : bv (n * byte)),
+        @interp_mmio_ptstommio _ _ (S n)%nat a (bv.app b bs)
+        ⊣⊢
+        (interp_mmio_ptsto a b ∗ interp_mmio_ptstommio (bv.one + a) bs).
+    Proof. intros; unfold interp_mmio_ptstommio; now rewrite bv.appView_app. Qed.
+
+    (* Needed to take the IO register out of the IO invariant. *)
+    #[global] Instance interp_mmio_ptstommio_timeless {width} (a : Addr) (v : bv (width * byte)) :
+      Timeless (interp_mmio_ptstommio a v).
+    Proof.
+      revert a v. induction width as [|width IH]; intros a v.
+      - change (Timeless (True%I : iProp Σ)). apply _.
+      - destruct (bv.appView byte (width * byte) v) as [b bs].
+        rewrite mmio_ptstommio_bv_app. apply _.
+    Qed.
+
+    (* Owned RAM bytes are not MMIO: interp_ptsto contains ¬ withinMMIO for
+       the first byte, and an MMIO access has its first byte in mmioAddrs. *)
+    Lemma interp_ptstomem_not_mmio {bytes} (a : Addr) (w : bv (bytes * byte)) :
+      interp_ptstomem a w ⊢ interp_ptstomem a w ∗ ⌜¬ withinMMIO a bytes⌝.
+    Proof.
+      destruct bytes as [|bytes].
+      - iIntros "$ !%". intros [? _]. lia.
+      - destruct (bv.appView byte (bytes * byte) w) as [b bs].
+        rewrite ptstomem_bv_app.
+        iIntros "[Hb Hbs]". iDestruct "Hb" as "[Hb %Hnm]".
+        iSplitL.
+        + iFrame "Hbs". rewrite /interp_ptsto. iFrame (Hnm) "Hb".
+        + iPureIntro. intros Hw.
+          apply Hnm, withinMMIO_one, (withinMMIO_elem_of_base Hw).
+    Qed.
+
+    Lemma interp_ptstomem_readonly_not_mmio {bytes} (a : Addr) (w : bv (bytes * byte)) :
+      interp_ptstomem_readonly a w ={⊤}=∗ ⌜¬ withinMMIO a bytes⌝.
+    Proof.
+      iIntros "#Hinv". iInv "Hinv" as "Hpt" "Hclose".
+      iDestruct (bi.later_mono _ _ (interp_ptstomem_not_mmio a w) with "Hpt") as "[Hpt >%Hnm]".
+      iMod ("Hclose" with "Hpt") as "_".
+      iModIntro. iPureIntro. exact Hnm.
+    Qed.
+
     Lemma pmp_entries_ptsto : ∀ (entries : list PmpEntryCfg),
         interp_pmp_entries entries ⊣⊢
           ∃ (cfg0 : Pmpcfg_ent) (addr0 : Addr) (cfg1 : Pmpcfg_ent) (addr1 : Addr) (cfg2 : Pmpcfg_ent) (addr2 : Addr) (cfg3 : Pmpcfg_ent) (addr3 : Addr) (cfg4 : Pmpcfg_ent) (addr4 : Addr) (cfg5 : Pmpcfg_ent) (addr5 : Addr) (cfg6 : Pmpcfg_ent) (addr6 : Addr) (cfg7 : Pmpcfg_ent) (addr7 : Addr) (cfg8 : Pmpcfg_ent) (addr8 : Addr) (cfg9 : Pmpcfg_ent) (addr9 : Addr) (cfg10 : Pmpcfg_ent) (addr10 : Addr) (cfg11 : Pmpcfg_ent) (addr11 : Addr) (cfg12 : Pmpcfg_ent) (addr12 : Addr) (cfg13 : Pmpcfg_ent) (addr13 : Addr) (cfg14 : Pmpcfg_ent) (addr14 : Addr) (cfg15 : Pmpcfg_ent) (addr15 : Addr),
@@ -972,7 +1024,8 @@ Module RiscvPmpIrisInstance <:
       - case_decide; auto.
     Qed.
 
-    (* Use knowledge of RAM to extract range *)
+    (* Use knowledge of RAM to extract range. A byte in the RAM range is live
+       or lies in an MMIO window, where interp_addr_access_byte is False. *)
     Lemma interp_addr_access_extr base width :
       (Z.of_N minAddr ≤ bv.unsigned base)%Z →
       (bv.unsigned base + Z.of_nat width ≤ Z.of_N maxAddr)%Z →
@@ -985,10 +1038,12 @@ Module RiscvPmpIrisInstance <:
       unfold interp_addr_access, ptstoSthL.
       iApply big_sepL_mono.
       iIntros (? y Hseq) "//".
-      iApply interp_addr_access_byte_extr.
-      rewrite liveAddrs_eq.
-      eapply bv.seq_subseteq, list_elem_of_lookup_2, Hseq; unfold maxAddr in *;
-        change (bv.unsigned (bv.of_N minAddr)) with (Z.of_N minAddr); lia.
+      apply list_elem_of_lookup_2 in Hseq.
+      apply bv.elem_of_seq_bounds in Hseq; try lia.
+      assert (Hram : (Z.of_N minAddr ≤ bv.unsigned y < Z.of_N maxAddr)%Z) by lia.
+      destruct (ram_live_or_mmio y Hram) as [Hlive|Hmmio].
+      - by iApply interp_addr_access_byte_extr.
+      - rewrite /interp_addr_access_byte (decide_True _ _ Hmmio). iIntros "[]".
     Qed.
 
     (* Inserting a range is always possible *)

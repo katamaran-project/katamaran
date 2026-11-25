@@ -181,22 +181,13 @@ Section Handler.
   (* The iostate word and the IO-protocol ghost state                       *)
   (* ---------------------------------------------------------------------- *)
 
-  (* The coupled form is the invariant the design wants, and the one the
-     U-mode handler carried through all of its blocks: the low bit of the
-     word the kernel keeps at KERNEL_RAM_IOSTATE agrees with the
-     protocol's ghost state. Known gap 2 above explains why the current
-     protocol cannot maintain it across a button interrupt; until the
-     protocol is reworked, the handler carries the free form, and only
-     update_mmio takes (and preserves) the coupled one. *)
+  (* The word itself is the IO register: the IO invariant
+     (asn_mmio_trace_state_inv) owns it, in step with the ghost state, so a
+     block owns only the ghost state fragment. Reads of the word tell the
+     block the current state (Mmio_event_prot_reg_read), writes set it
+     (IOWreg). *)
   Definition asn_iostate_free {Σ} : Assertion Σ :=
-    (∃ "v", term_val ty_xlenbits (bv.of_N iostate_addr) ↦ₘ term_var "v") ∗
     (∃ "s", asn_mmio_state_pred (term_var "s")).
-
-  Definition asn_iostate_coupled {Σ} : Assertion Σ :=
-    ∃ "s", ∃ "sv",
-      (term_val ty_xlenbits (bv.of_N iostate_addr) ↦ₘ term_var "sv" ∗
-       term_unop (uop.bvtake 1) (term_var "sv") = term_var "s" ∗
-       asn_mmio_state_pred (term_var "s")).
 
   (* ---------------------------------------------------------------------- *)
   (* Register context bundles                                               *)
@@ -389,9 +380,8 @@ Section Handler.
     handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_free).
 
   (* __isr: interrupt dispatch. isr_block0 reads BUTTON_INTERRUPT, a
-     device register below mmioProtoStartAddr, so the read's event leaves
-     the ghost state alone (IOdev) and the free iostate form passes
-     through. *)
+     device register outside the protocol's ranges, so the read's event
+     leaves the ghost state alone (IOdev). *)
 
   Example femtokernel_isr0_pre :=
     handler_pre_at isr_block0_addr (asn_handler_ctx_main ∗ asn_iostate_free).
@@ -530,7 +520,7 @@ Section Handler.
 
   (* virtio_btn_irq_handler, block 0: push ra, read and acknowledge
      BUTTON_INTERRUPT, read used.idx and rx_used_seen. The device
-     accesses are all below mmioProtoStartAddr; rx_used_seen is kernel
+     accesses are all outside the protocol's ranges; rx_used_seen is kernel
      RAM owned by femtokernel_handler_common. *)
   Example femtokernel_virq0_pre :=
     handler_pre_at virtio_irq_block0_addr (asn_handler_ctx_call ∗ asn_iostate_free).
@@ -596,17 +586,9 @@ Section Handler.
     handler_post_to virtio_irq_tail_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
 
   (* __button, after the call: fold the accumulated events into the
-     iostate word, claim and complete at the PLIC (device memory).
-
-     NOTE (gap 2): this is where the coupled invariant breaks today. The
-     block computes the new word from t6, but no protocol event in the
-     whole interrupt path can move the ghost state, so with
-     asn_iostate_coupled on both sides the VC is unprovable -- the final
-     state_pred would still hold the old state while the word changed.
-     With the free form on both sides everything closes. When the
-     protocol gains a transition the kernel can actually take, restore
-     asn_iostate_coupled here and thread it back through the virq blocks
-     to isr_block0. *)
+     iostate word, claim and complete at the PLIC (device memory). The
+     store of the new word is the kernel's decision: a write of the IO
+     register, which sets the ghost state to its low bit (IOWreg). *)
   Example femtokernel_button1_pre :=
     handler_pre_at button_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
   Example femtokernel_button1_post :=
@@ -615,14 +597,14 @@ Section Handler.
   (* __update_mmio: the guarded LED write, the one block whose safety
      argument is the IO protocol. The write's value is a0 masked with
      ((iostate & 1) xor 1) << 5: if the word's low bit says stopped the
-     value is zero (IOW0, any state), otherwise the coupling says the
+     value is zero (IOW0, any state), otherwise the register read says the
      ghost state is SGo and the write is IOW. Falls through into
      __skip_done. Reached when mtval names the LED word; the triple
-     stands on its own (gap 1). *)
+     stands on its own. *)
   Example femtokernel_ummio_pre :=
-    handler_pre_at update_mmio_addr (asn_handler_ctx_main ∗ asn_iostate_coupled).
+    handler_pre_at update_mmio_addr (asn_handler_ctx_main ∗ asn_iostate_free).
   Example femtokernel_ummio_post :=
-    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_coupled).
+    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_free).
 
   (* __skip_done: advance mepc past the trapping instruction. The loop
      reads the parcel at mepc, which is a symbolic address: the block
@@ -904,8 +886,10 @@ Section Handler.
   Ltac solve_handler_step :=
     first
       [ exact I
-      | apply bounds_withinMMIO; now vm_compute
+      | apply decide_withinMMIO_spec; now vm_compute
       | apply IOdev; [ now vm_compute | reflexivity ]
+      | apply IOWreg; [ reflexivity | split; reflexivity
+                      | first [ apply bv2s_s2bv | now vm_compute ] ]
       | split
       | eexists
       | intro
@@ -921,8 +905,8 @@ Section Handler.
   (* The sat proofs. Each follows one of three shapes, all established in
      InitChain.v and StopButtonUMode.v:
        - register/CSR-only blocks: vm_compute, then bitvector reasoning;
-       - blocks touching device memory below mmioProtoStartAddr: the
-         IOdev chain;
+       - blocks touching device memory outside the protocol's ranges: the
+         IOdev chain (button_block1 adds a register write, IOWreg);
        - update_mmio: the protocol argument for the LED write.
      The mip-reading blocks (mtip, sbi_time_block1) pay the same price
      the init chain measured for reading an existential interrupt
@@ -1004,9 +988,8 @@ Section Handler.
   Lemma sat__femtobutton0 : safeE vc__femtobutton0.
   Proof. vm_compute. constructor; cbn. solve_handler. Qed.
 
-  (* See the note at femtokernel_button1_pre: with asn_iostate_coupled on
-     both sides this VC is unprovable against the current protocol; with
-     the free form it is an IOdev chain like any other device block. *)
+  (* The store of the new iostate word is a register write (IOWreg); the
+     PLIC accesses are IOdev. *)
   Lemma sat__femtobutton1 : safeE vc__femtobutton1.
   Proof. vm_compute. constructor; cbn. solve_handler. Qed.
 
@@ -1026,38 +1009,41 @@ Section Handler.
   Qed.
 
 
-  (* The LED write. Ported from StopButtonUMode's sat__femtohandler_block2:
-     split on the low bit of the loaded iostate word. If it is set, the
-     mask is zero, the stored value is zero and IOW0 applies in any
-     state; if it is clear, the coupling makes the ghost state SGo and
-     IOW applies. The bv.view names below are from the U-mode proof and
-     will shift with the VC's binder order. *)
+  (* The LED write. Ported from StopButtonUMode's sat__femtohandler_block2.
+     The block reads the IO register first: Mmio_event_prot_reg_read turns
+     the read's event into "the low bit of the word is the state, and the
+     read left it alone". Then split on that bit. If it is set, the mask is
+     zero, the stored value is zero and IOW0 applies in any state; if it is
+     clear, the state is SGo and IOW applies. *)
   Lemma sat__femtoummio : safeE vc__femtoummio.
   Proof.
     vm_compute. constructor; cbn.
-    solve_handler_step; intros.
     repeat solve_handler_step.
-    rewrite sext'_32_0.
-    match goal with |- context [bv.take 1 ?w] => destruct (bv.view w) as [b r] end.
-    rewrite bv.take_cons.
+    rewrite ?sext'_32_0.
+    match goal with
+    | Hrd : Mmio_event_prot _ ?w IORead _ _ |- _ =>
+        destruct (@Mmio_event_prot_reg_read _ _ _ Hrd) as [Hc Hs];
+        destruct (bv.view w) as [b r]
+    end.
+    unfold iostate_of_word in Hc. rewrite lsb_cons in Hc.
     change (@bv.mk 32 1 I) with (@bv.cons 31 true bv.zero).
     rewrite bv.land_cons. rewrite bv.land_zero_r.
     unfold Mmio_event_prot.
-    destruct b; cbn.
+    destruct b; cbn; cbn in Hc.
     - (* bit 0 set (stopped): the mask is 0, so the write is 0: IOW0, any state *)
       eapply IOW0; cbn.
       + reflexivity.
-      + intros Heq; vm_compute in Heq; discriminate Heq.
+      + intros [Heq _]; vm_compute in Heq; discriminate Heq.
       + match goal with |- bv.land _ ?m = _ =>
                           replace m with (@bv.zero 32) by reflexivity; apply bv.land_zero_r end.
       + reflexivity.
-    - (* bit 0 clear: the coupling makes the state SGo: IOW *)
+    - (* bit 0 clear: the register says the state is SGo: IOW *)
       eapply IOW; cbn.
       + reflexivity.
-      + intros Heq; vm_compute in Heq; discriminate Heq.
+      + intros [Heq _]; vm_compute in Heq; discriminate Heq.
       + lia.
-      + reflexivity.
-      + reflexivity.
+      + rewrite ?Hs. symmetry. exact Hc.
+      + first [ apply bv2s_s2bv | rewrite ?Hs; symmetry; exact Hc ].
   Qed.
 
 

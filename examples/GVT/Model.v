@@ -180,6 +180,50 @@ Module RiscvPmpModel2.
         by apply map_Forall_update.
     Qed.
 
+    (* The same for the IO register, whose bytes are MMIO points-to chunks
+       (IrisInstance.v, interp_io_register). *)
+    Lemma fun_read_ram_works_mmio {bytes memmap μ paddr} {w : bv (bytes * byte)} :
+      map_Forall (λ (a : Addr) (v : Base.Byte), memory_ram μ a = v) memmap ->
+           interp_mmio_ptstommio paddr w ∗ gen_heap.gen_heap_interp memmap ⊢
+              ⌜ fun_read_ram μ bytes paddr = w ⌝.
+    Proof.
+      revert paddr.
+      iInduction bytes as [|bytes] "IHbytes";
+      iIntros (paddr Hmap) "[Haddr Hmem]".
+      - now destruct (bv.view w).
+      - destruct (bv.appView byte (bytes * byte) w) as (w0 & w).
+        rewrite mmio_ptstommio_bv_app.
+        iDestruct "Haddr" as "([Haddr0 _] & Haddr)".
+        iPoseProof (gen_heap.gen_heap_valid with "Hmem Haddr0") as "%".
+        iPoseProof ("IHbytes" $! w (bv.one + paddr) Hmap with "[$Haddr $Hmem]") as "%eq".
+        iPureIntro.
+        simpl.
+        f_equal; auto.
+    Qed.
+
+    Lemma fun_write_ram_works_mmio μ bytes paddr data memmap {w : bv (bytes * byte)} :
+      map_Forall (λ (a : Addr) (v : Base.Byte), (memory_ram μ) a = v) memmap ->
+      interp_mmio_ptstommio paddr w ∗ gen_heap.gen_heap_interp memmap ==∗
+      ∃ memmap', ⌜map_Forall (λ (a : Addr) (v : Base.Byte), memory_ram (fun_write_ram μ bytes paddr data) a = v) memmap'⌝ ∗
+                 gen_heap.gen_heap_interp memmap' ∗ interp_mmio_ptstommio paddr data.
+    Proof.
+      iRevert (data w paddr μ memmap).
+      iInduction bytes as [|bytes] "IHbytes"; cbn [fun_write_ram interp_mmio_ptstommio];
+        iIntros (data w paddr μ memmap Hmap) "(Haddr & Hmem)".
+      - iModIntro. iExists memmap. iSplitR; first (iPureIntro; exact Hmap).
+        iSplitL "Hmem"; [iFrame "Hmem" | done].
+      - unfold interp_mmio_ptstommio.
+        change (bv.appView _ _ data) with (bv.appView byte (bytes * byte) data).
+        destruct (bv.appView byte (bytes * byte) data) as [bd data].
+        destruct (bv.appView byte (bytes * byte) w) as [bw w].
+        iDestruct "Haddr" as "[[H $] Haddr]".
+        iMod (gen_heap.gen_heap_update _ _ _ bd with "Hmem H") as "[Hmem $]".
+        iApply ("IHbytes" $! data w
+                       (bv.add bv.one paddr) (memory_update_ram μ (write_byte (memory_ram μ) paddr bd))
+                    (insert paddr bd memmap) with "[%] [$Haddr $Hmem]").
+        by apply map_Forall_update.
+    Qed.
+
     Lemma write_ram_sound (bytes : nat) :
       TValidContractForeign (sep_contract_write_ram bytes) (write_ram bytes).
     Proof.

@@ -98,19 +98,23 @@ Module inv := invariants.
 
     (* The first address that is no longer used by the adversary. *)
     Definition adv_addr_end : N := maxAddr.
-    (* The LED word, where the kernel's observable writes go, and proof that
-       those writes are within the MMIO region. *)
+    (* The LED word, where the kernel's observable writes go, and the IO
+       register (iostate), where it records its decision; proof that both
+       are MMIO (windows inside RAM, Target.v). *)
     Definition mmio_dev_addr : N := Layout.led_sim.
-    Definition mmio_read_addr : N := mmioProtoStartAddr + 4.
 
     (* Registers of the button's virtio-mmio device *)
     Definition virtio (off : N) : N := Target.virtio_base + off.
 
     Lemma write_word_is_MMIO: withinMMIO (bv.of_N mmio_dev_addr) bytes_per_word.
-    Proof. apply bounds_withinMMIO; now compute. Qed.
+    Proof. apply decide_withinMMIO_spec; now vm_compute. Qed.
 
-    Lemma write_interrupt_is_MMIO: withinMMIO (bv.of_N mmio_read_addr) bytes_per_word.
-    Proof. apply bounds_withinMMIO; now compute. Qed.
+    Lemma iostate_is_MMIO: withinMMIO (bv.of_N Layout.iostate) bytes_per_word.
+    Proof. apply decide_withinMMIO_spec; now vm_compute. Qed.
+
+    (* The IO register is the iostate word. *)
+    Goal ioRegBase = bv.of_N Layout.iostate.
+    Proof. reflexivity. Qed.
 
     (* Aliases for registers *)
     Definition zero : RegIdx := [bv 0].
@@ -1105,7 +1109,7 @@ Module inv := invariants.
     Definition rx_used_seen_addr     : N := Eval compute in Layout.rx_used_seen.     (* rx_used_seen *)
     Definition kernel_stack_top_addr : N := Eval compute in Layout.kernel_stack_top. (* __kernel_stack_top *)
     Definition adv_addr              : N := Eval compute in Layout.adv_start.        (* ADV_START *)
-    (* Device memory in the model (see Target.v) *)
+    (* MMIO inside RAM in the model (see Target.v) *)
     Definition led_sim_addr          : N := Eval compute in Layout.led_sim.          (* KERNEL_RAM_LED_SIM *)
     Definition virtq_mem_addr        : N := Eval compute in Layout.virtq_mem.        (* virtq_mem *)
     Definition rx_buf_addr           : N := Eval compute in Layout.rx_buf.           (* rx_buf *)

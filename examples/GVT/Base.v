@@ -90,11 +90,102 @@ Proof. now compute. Qed.
 (* xlenbits is made opaque further on and it really must be non-zero. *)
 Lemma xlenbits_pos : (xlenbits > 0).
 Proof. cbv. lia. Qed.
-(* Sealed so that neither the kernel nor vm_compute unfolds the full RAM list. *)
-Definition liveAddrs_def : list Addr := bv.seq (@bv.of_N xlenbits minAddr) (Z.of_N lenAddr).
+(* Address ranges, as (start, length) pairs (see Target.v). *)
+Definition range_fits (r : N * N) : Prop :=
+  (Z.of_N (r.1 + r.2) < 2 ^ Z.of_nat xlenbits)%Z.
+Definition range_addrs (r : N * N) : list Addr :=
+  bv.seq (@bv.of_N xlenbits r.1) (Z.of_N r.2).
+(* Membership by bounds. Unlike a decision on range_addrs, this computes
+   under vm_compute. *)
+Definition in_range (r : N * N) (a : Addr) : bool :=
+  andb (Z.of_N r.1 <=? bv.unsigned a)%Z (bv.unsigned a <? Z.of_N (r.1 + r.2))%Z.
+
+Lemma addr_unsigned_of_N (x : N) :
+  (Z.of_N x < 2 ^ Z.of_nat xlenbits)%Z -> @bv.unsigned xlenbits (bv.of_N x) = Z.of_N x.
+Proof. intros Hx. rewrite -bv.of_Z_N. symmetry. apply bv.unsigned_of_Z_small. lia. Qed.
+
+Lemma in_range_bounds r a :
+  in_range r a = true <-> (Z.of_N r.1 <= bv.unsigned a < Z.of_N (r.1 + r.2))%Z.
+Proof. rewrite /in_range andb_true_iff Z.leb_le Z.ltb_lt. done. Qed.
+
+Lemma elem_of_range_addrs r a :
+  range_fits r -> a ∈ range_addrs r <-> in_range r a = true.
+Proof.
+  destruct r as [s l]. unfold range_fits, range_addrs. cbn [fst snd]. intros Hr.
+  rewrite in_range_bounds. cbn [fst snd].
+  rewrite bv.elem_of_seq_bounds.
+  - rewrite addr_unsigned_of_N; last lia. rewrite N2Z.inj_add. done.
+  - rewrite addr_unsigned_of_N; lia.
+Qed.
+
+Lemma elem_of_concat_ranges (rs : list (N * N)) a :
+  Forall range_fits rs ->
+  a ∈ List.concat (List.map range_addrs rs) <-> existsb (λ r, in_range r a) rs = true.
+Proof.
+  induction 1 as [|r rs Hr Hrs IH]; cbn [List.concat List.map existsb].
+  - split; [set_solver | discriminate].
+  - rewrite elem_of_app orb_true_iff (@elem_of_range_addrs r a Hr) IH. done.
+Qed.
+
+(* The IO register (Target.v): one word of kernel RAM whose word accesses
+   are recorded as IO events (fun_read_mmio and fun_write_mmio below). *)
+Definition ioRegRange : N * N := (Target.ram_mmio_register, N.of_nat bytes_per_word).
+Definition ioRegBase : Addr := bv.of_N ioRegRange.1.
+Definition ioRegLen : nat := bytes_per_word.
+Definition ioRegAddrs : list Addr := range_addrs ioRegRange.
+
+(* An access that takes the register path: exactly the register word. *)
+Definition is_reg_access (a : Addr) (n : nat) : bool :=
+  andb (bv.eqb a ioRegBase) (Nat.eqb n ioRegLen).
+
+Lemma is_reg_access_spec a n : is_reg_access a n = true <-> a = ioRegBase ∧ n = ioRegLen.
+Proof.
+  rewrite /is_reg_access andb_true_iff Nat.eqb_eq.
+  destruct (bv.eqb_spec a ioRegBase); naive_solver.
+Qed.
+
+(* MMIO windows inside RAM (Target.v), the IO register first. Their
+   addresses are MMIO addresses (mmioAddrs below) and not live RAM
+   addresses. *)
+Definition ramWindows : list (N * N) := ioRegRange :: Target.ram_mmio_windows.
+Definition ramWindowAddrs : list Addr :=
+  List.concat (List.map range_addrs ramWindows).
+Definition in_ram_window (a : Addr) : bool :=
+  existsb (λ r, in_range r a) ramWindows.
+
+Lemma ram_mmio_windows_fit : Forall range_fits ramWindows.
+Proof.
+  apply List.Forall_forall. intros r Hr. unfold range_fits.
+  assert (Hb : forallb (λ r, Z.ltb (Z.of_N (r.1 + r.2)) (2 ^ Z.of_nat xlenbits)) ramWindows = true)
+    by now vm_compute.
+  rewrite forallb_forall in Hb.
+  apply Z.ltb_lt. exact (Hb r Hr).
+Qed.
+
+Lemma elem_of_ramWindowAddrs a : a ∈ ramWindowAddrs <-> in_ram_window a = true.
+Proof. apply elem_of_concat_ranges, ram_mmio_windows_fit. Qed.
+
+Lemma ioRegRange_fits : range_fits ioRegRange.
+Proof. now vm_compute. Qed.
+
+Definition ramRange : N * N := (minAddr, lenAddr).
+Lemma ramRange_fits : range_fits ramRange.
+Proof. now vm_compute. Qed.
+
+(* The live RAM addresses: the RAM range without the MMIO windows.
+   Sealed so that neither the kernel nor vm_compute unfolds the full RAM list. *)
+Definition liveAddrs_def : list Addr :=
+  filter (λ a, in_ram_window a = false) (range_addrs ramRange).
 Definition liveAddrs_aux : seal (@liveAddrs_def). Proof. by eexists. Qed.
 Definition liveAddrs : list Addr := liveAddrs_aux.(unseal).
 Lemma liveAddrs_eq : liveAddrs = liveAddrs_def. Proof. rewrite -liveAddrs_aux.(seal_eq) //. Qed.
+
+Lemma elem_of_liveAddrs a :
+  a ∈ liveAddrs <-> in_range ramRange a = true ∧ in_ram_window a = false.
+Proof.
+  rewrite liveAddrs_eq /liveAddrs_def list_elem_of_filter (@elem_of_range_addrs ramRange a ramRange_fits).
+  tauto.
+Qed.
 
 (* All addressable addresses of the machine *)
 Definition all_addrs_def : list Addr := bv.seq bv.zero (2 ^ Z.of_nat xlenbits).
@@ -118,23 +209,44 @@ Proof.
 Qed.
 
 (* 2. Definition of MMIO memory *)
-(* For now, we only consider the one femtokernel address to be part of the MMIO-mapped memory. *)
-(* We place the MMIO memory after the RAM memory, and have the PMP entry for the adversary in the FemtoKernel provide access up to but not including the MMIO memory. The lack of an entry for the MMIO memory will ensure that this memory is addressable by the kernel. *)
+(* The MMIO addresses are the device window (Target.v) and the MMIO windows
+   inside RAM (Target.ram_mmio_windows). *)
 Definition mmioStartAddr := Target.mmio_start.
 Definition mmioLenAddr := Target.mmio_size.
-(* MMIO accesses below this address are not constrained by the IO protocol
-   (see Target.v and the protocol in Sig.v). *)
-Definition mmioProtoStartAddr : N := Target.proto_start.
+Definition mmioDevRange : N * N := (mmioStartAddr, mmioLenAddr).
+Lemma mmioAddrs_rep :
+  (Z.of_N (mmioStartAddr + mmioLenAddr) < 2 ^ Z.of_nat xlenbits)%Z.
+Proof. now compute. Qed.
 (* Sealed like liveAddrs: vm_compute evaluates a constant when it links code
-   that mentions it, and this list has 0x14000 elements. *)
-Definition mmioAddrs_def : list Addr := bv.seq (@bv.of_N xlenbits mmioStartAddr) (Z.of_N mmioLenAddr).
+   that mentions it, and the device range alone has 0x14000 elements. *)
+Definition mmioAddrs_def : list Addr := range_addrs mmioDevRange ++ ramWindowAddrs.
 Definition mmioAddrs_aux : seal (@mmioAddrs_def). Proof. by eexists. Qed.
 Definition mmioAddrs : list Addr := mmioAddrs_aux.(unseal).
 Lemma mmioAddrs_eq : mmioAddrs = mmioAddrs_def. Proof. rewrite -mmioAddrs_aux.(seal_eq) //. Qed.
 Definition isMMIO a : Prop := a ∈ mmioAddrs.
-Lemma mmioAddrs_rep :
-  (Z.of_N (mmioStartAddr + mmioLenAddr) < 2 ^ Z.of_nat xlenbits)%Z.
-Proof. now compute. Qed.
+(* Membership in mmioAddrs by bounds; computes under vm_compute. *)
+Definition is_mmio (a : Addr) : bool := orb (in_range mmioDevRange a) (in_ram_window a).
+Lemma elem_of_mmioAddrs a : a ∈ mmioAddrs <-> is_mmio a = true.
+Proof.
+  rewrite mmioAddrs_eq /mmioAddrs_def /is_mmio elem_of_app orb_true_iff elem_of_ramWindowAddrs
+    (@elem_of_range_addrs mmioDevRange a mmioAddrs_rep).
+  done.
+Qed.
+
+Lemma ioRegAddrs_mmio a : a ∈ ioRegAddrs -> a ∈ mmioAddrs.
+Proof.
+  rewrite /ioRegAddrs (@elem_of_range_addrs ioRegRange a ioRegRange_fits) elem_of_mmioAddrs.
+  intros Ha. rewrite /is_mmio /in_ram_window /ramWindows. cbn [existsb].
+  apply orb_true_iff. right. rewrite Ha. reflexivity.
+Qed.
+
+(* The address ranges the IO protocol is about (Sig.v): the IO register and
+   the LED word. An access that overlaps neither is not constrained by the
+   protocol. A boolean, so that kernel proofs decide it by vm_compute. *)
+Definition ioProtoRanges : list (N * N) := [ioRegRange; Target.io_led_range].
+Definition proto_disjoint (a : Addr) (n : nat) : bool :=
+  forallb (λ r, orb (Z.of_N (r.1 + r.2) <=? bv.unsigned a)%Z
+                    (bv.unsigned a + Z.of_nat n <=? Z.of_N r.1)%Z) ioProtoRanges.
 (* We dedicate the last word of MMIO memory for shutdown events. *)
 Definition mmioShutdownAddr : Addr := bv.of_N (mmioStartAddr + mmioLenAddr - N.of_nat bytes_per_word)%N.
 Definition isShutdownAddr a : Prop := a = mmioShutdownAddr.
@@ -147,8 +259,34 @@ Proof.
     unfold withinMMIO in *; rewrite ->Forall_seq in *; naive_solver lia.
 Qed.
 
+(* withinMMIO as a boolean that computes under vm_compute, which
+   withinMMIODec does not (it ends in Qed): every byte is tested against the
+   device window and the windows inside RAM by bounds. The solver (Sig.v) and
+   kernel proofs decide withinMMIO for concrete addresses with it. *)
+Definition decide_withinMMIO (a : Addr) (size : nat) : bool :=
+  andb (negb (Nat.eqb size 0)) (forallb (λ i, is_mmio (bv.add a (bv.of_nat i))) (List.seq 0 size)).
+
+Lemma decide_withinMMIO_spec a size : decide_withinMMIO a size = true <-> withinMMIO a size.
+Proof.
+  rewrite /decide_withinMMIO /withinMMIO andb_true_iff negb_true_iff Nat.eqb_neq forallb_forall.
+  setoid_rewrite in_seq. setoid_rewrite elem_of_mmioAddrs. naive_solver lia.
+Qed.
+
 Lemma NoDup_liveAddrs : NoDup liveAddrs.
-Proof. rewrite liveAddrs_eq. apply bv.NoDup_seq. now compute. Qed.
+Proof.
+  rewrite liveAddrs_eq /liveAddrs_def /range_addrs.
+  apply NoDup_filter, bv.NoDup_seq. now compute.
+Qed.
+
+(* A RAM address is live or lies in an MMIO window. *)
+Lemma ram_live_or_mmio a :
+  (Z.of_N minAddr <= bv.unsigned a < Z.of_N maxAddr)%Z -> a ∈ liveAddrs ∨ a ∈ mmioAddrs.
+Proof.
+  intros Hb. rewrite elem_of_liveAddrs elem_of_mmioAddrs /is_mmio.
+  destruct (in_ram_window a).
+  - right. apply orb_true_r.
+  - left. split; last done. apply in_range_bounds. exact Hb.
+Qed.
 
 #[global] Arguments liveAddrs : simpl never.
 
@@ -181,7 +319,9 @@ Section WithBvNotations.
     (bv.unsigned addr + Z.of_nat size <= Z.of_N (mmioStartAddr + mmioLenAddr))%Z ->
     withinMMIO addr size.
   Proof.
-    intros Hs Hlo Hhi. split; first done. intros i Hi. rewrite mmioAddrs_eq. apply bv.elem_of_seq.
+    intros Hs Hlo Hhi. split; first done. intros i Hi.
+    rewrite mmioAddrs_eq. unfold mmioAddrs_def, range_addrs, mmioDevRange. cbn [fst snd].
+    apply elem_of_app; left. apply bv.elem_of_seq.
     exists (bv.unsigned addr + Z.of_nat i - Z.of_N mmioStartAddr)%Z. split; last lia.
     rewrite -bv.of_Z_N -{1}(bv.of_Z_unsigned addr) -bv.of_Z_nat !bv.of_Z_add.
     f_equal. lia.
@@ -285,11 +425,30 @@ Parameter mmioenv : MMIOEnv.
 
 (* Addresses cannot both be MMIO and RAM. We need to know this when trying to inject pointsto-chunks for RAM back into maps of pointsto chunks. *)
 
+(* The device window and RAM do not overlap (Target.v). *)
+Lemma mmio_dev_ram_disjoint :
+  orb (Z.of_N (mmioStartAddr + mmioLenAddr) <=? Z.of_N minAddr)%Z
+      (Z.of_N (minAddr + lenAddr) <=? Z.of_N mmioStartAddr)%Z = true.
+Proof. now vm_compute. Qed.
+
 Lemma mmio_ram_False a : a ∈ liveAddrs → a ∈ mmioAddrs -> False.
-Proof. (* The MMIO window lies below RAM (Target.v). *)
-       intros Hlive Hmmio; revert Hmmio Hlive.
-       rewrite liveAddrs_eq mmioAddrs_eq; unfold liveAddrs_def, mmioAddrs_def, mmioStartAddr, mmioLenAddr, maxAddr, minAddr, lenAddr.
-       apply bv.seq_no_overlap; now compute.
+Proof.
+  rewrite elem_of_liveAddrs elem_of_mmioAddrs /is_mmio.
+  intros [Hram Hwin] [Hdev|Hw]%orb_true_iff; last congruence.
+  apply in_range_bounds in Hram. apply in_range_bounds in Hdev.
+  unfold ramRange, mmioDevRange in *. cbn [fst snd] in *.
+  destruct (proj1 (orb_true_iff _ _) mmio_dev_ram_disjoint) as [Hsep|Hsep];
+    apply Z.leb_le in Hsep; lia.
+Qed.
+
+(* The addresses the memory model has bytes for: live RAM and the IO
+   register (IrisInstance.v gives out points-to chunks for these). *)
+Definition memAddrs : list Addr := liveAddrs ++ ioRegAddrs.
+Lemma NoDup_memAddrs : NoDup memAddrs.
+Proof.
+  apply NoDup_app. split; [exact NoDup_liveAddrs|]. split.
+  - intros a Hl Hr. exact (mmio_ram_False Hl (ioRegAddrs_mmio Hr)).
+  - rewrite /ioRegAddrs /range_addrs. apply bv.NoDup_seq. now vm_compute.
 Qed.
 
 (* Trace of Events *)
@@ -1913,6 +2072,16 @@ Module Export RiscvPmpBase <: Base.
       end.
     #[global] Arguments fun_write_ram : clear implicits.
 
+    Lemma fun_write_ram_trace (μ : Memory) (n : nat) (a : Addr) (d : bv (n * byte)) :
+      memory_trace (fun_write_ram μ n a d) = memory_trace μ.
+    Proof.
+      revert μ a d. induction n as [|n IH]; intros μ a d; first reflexivity.
+      cbn [fun_write_ram].
+      change (bv.appView _ _ d) with (bv.appView byte (n * byte) d).
+      destruct (bv.appView byte (n * byte) d) as [b ds].
+      rewrite IH. reflexivity.
+    Qed.
+
     (* Separated into a read and a write function in the sail model *)
     (* NOTE: we have to check overflow here, because the PMP model does not...*)
     Definition fun_within_mmio (data_size : nat) (addr : Val ty_xlenbits) : bool :=
@@ -1924,10 +2093,16 @@ Module Export RiscvPmpBase <: Base.
       Memory * Val (ty_bytes data_size) :=
       match data_size with
       | O   => (μ , bv.zero)
-      | S n => let (s' , readv) := state_tra_read (memory_state μ) addr data_size in
-               let mmioev := mkEvent IORead addr data_size readv in
-               let μ' := memory_append_trace (memory_update_state μ s') mmioev in
-                (μ' , readv)%type
+      | S n =>
+          if is_reg_access addr data_size
+          then (* the IO register: read RAM, record the read *)
+            let readv := fun_read_ram μ data_size addr in
+            (memory_append_trace μ (mkEvent IORead addr data_size readv) , readv)%type
+          else
+            let (s' , readv) := state_tra_read (memory_state μ) addr data_size in
+            let mmioev := mkEvent IORead addr data_size readv in
+            let μ' := memory_append_trace (memory_update_state μ s') mmioev in
+            (μ' , readv)%type
       end.
 
     Definition fun_externalWorldUpdates (μ : Memory)  :
@@ -1943,10 +2118,13 @@ Module Export RiscvPmpBase <: Base.
       match data_size as n return (Val (ty_bytes n) → Memory) with
       | O   => fun _data => μ
       | S n => fun data : Val (ty_bytes (S n)) =>
-                let s' := state_tra_write (memory_state μ) addr (S n) data in
                 let mmioev := mkEvent e addr (S n) data in
-                let μ' := memory_append_trace (memory_update_state μ s') mmioev in
-                μ'
+                if is_reg_access addr (S n)
+                then (* the IO register: write RAM, record the write *)
+                  memory_append_trace (fun_write_ram μ (S n) addr data) mmioev
+                else
+                  let s' := state_tra_write (memory_state μ) addr (S n) data in
+                  memory_append_trace (memory_update_state μ s') mmioev
       end.
 
     (* fun_handle_write_mmio dispatches an mmio write for special cases to the
