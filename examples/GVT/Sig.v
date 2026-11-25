@@ -565,6 +565,10 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
   Local Notation "P ∨ Q" := (formula_or P Q). 
   Local Notation "P ∧ Q" := (formula_and P Q). 
 
+  (* The byte bound of a pmpaddr value, as a term: pmp_bound (PmpCheck.v). *)
+  Notation term_pmp_bound t :=
+    (term_binop bop.shiftl t (term_val ty_xlenbits (bv.of_N 2%N))).
+
   Definition is_off {Σ} (A : Term Σ ty_pmpaddrmatchtype) : Formula Σ :=
     formula_relop bop.eq A (term_val ty_pmpaddrmatchtype OFF).
 
@@ -585,7 +589,7 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
     ∧ formula_relop bop.bvule (term_binop bop.bvadd a width) hi.
 
   Definition fml_pmp_match {Σ} (a width prev_pmpaddr pmpaddr : Term Σ ty_xlenbits) (cfg : NamedEnv (Term Σ) (recordf_ty rpmpcfg_ent)) (p : Term Σ ty_privilege) (acc : Term Σ ty_access_type) : Formula Σ :=
-    is_on cfg.[??"A"] ∧ fml_pmp_match_conditions a width prev_pmpaddr pmpaddr
+    is_on cfg.[??"A"] ∧ fml_pmp_match_conditions a width (term_pmp_bound prev_pmpaddr) (term_pmp_bound pmpaddr)
     ∧ formula_user pmp_check_perms [term_record rpmpcfg_ent [cfg.[??"L"];cfg.[??"A"];cfg.[??"X"];cfg.[??"W"];cfg.[??"R"]]; acc; p].
 
   Definition fml_pmp_nomatch_conditions {Σ} (a width lo hi : Term Σ ty_xlenbits) : Formula Σ :=
@@ -595,7 +599,7 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
 
   Definition fml_pmp_nomatch {Σ} (a width prev_pmpaddr pmpaddr : Term Σ ty_xlenbits) (cfg : NamedEnv (Term Σ) (recordf_ty rpmpcfg_ent)) (p : Term Σ ty_privilege) (acc : Term Σ ty_access_type) (cont : Formula Σ) : Formula Σ :=
     (is_off cfg.[??"A"]
-     ∨ (is_on cfg.[??"A"] ∧ fml_pmp_nomatch_conditions a width prev_pmpaddr pmpaddr))
+     ∨ (is_on cfg.[??"A"] ∧ fml_pmp_nomatch_conditions a width (term_pmp_bound prev_pmpaddr) (term_pmp_bound pmpaddr)))
     ∧ cont.
 
   Definition cfg_to_env {Σ} (cfg : Pmpcfg_ent) : NamedEnv (Term Σ) (recordf_ty rpmpcfg_ent) :=

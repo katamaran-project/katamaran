@@ -1947,7 +1947,11 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
       [L; A; X; W; R] =>
         match: A in pmpaddrmatchtype with
         | OFF => None
-        | TOR => Some (exp_binop bop.pair prev_pmpaddr pmpaddr)
+        (* pmpaddr holds address >> 2: shift back to byte bounds, as Sail
+           does here (see pmp_bound in PmpCheck.v). *)
+        | TOR => Some (exp_binop bop.pair
+                         (exp_binop bop.shiftl prev_pmpaddr (exp_val ty_xlenbits (Bitvector.bv.of_N 2)))
+                         (exp_binop bop.shiftl pmpaddr (exp_val ty_xlenbits (Bitvector.bv.of_N 2))))
         end
     end.
 

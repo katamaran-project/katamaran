@@ -1249,7 +1249,7 @@ Module Import RiscvPmpSpecification.
              asn.match_enum pmpaddrmatchtype (term_var A)
                (fun K => match K with
                          | OFF => term_var "result_pmpAddrRange" = term_inr (term_val ty.unit tt)
-                         | TOR => term_var "result_pmpAddrRange" = term_inl (term_var prev_pmpaddr ,ₜ term_var pmpaddr)
+                         | TOR => term_var "result_pmpAddrRange" = term_inl (term_pmp_bound (term_var prev_pmpaddr) ,ₜ term_pmp_bound (term_var pmpaddr))
                          end) }}.
 
         Definition sep_contract_pmpMatchAddr : SepContractFun pmpMatchAddr :=
@@ -1285,24 +1285,27 @@ Module Import RiscvPmpSpecification.
             fn pmpMatchEntry [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; pmpcfg_ent_pat L A X W R; pmpaddr :: ty_xlenbits; prev_pmpaddr :: ty_xlenbits] ty_pmpmatch
           {{ "result_pmpMatchEntry",
                let entry := term_record rpmpcfg_ent [term_var L; term_var A; term_var X; term_var W; term_var R] in
+               (* byte bounds of the entry, as in pmpAddrRange *)
+               let blo := term_pmp_bound (term_var prev_pmpaddr) in
+               let bhi := term_pmp_bound (term_var pmpaddr) in
                asn.match_enum pmpmatch (term_var "result_pmpMatchEntry")
                  (fun K => match K with
                            | PMP_Continue =>
                                     term_var A = term_val ty_pmpaddrmatchtype OFF
                                     ∨ (asn.formula (formula_relop bop.neq (term_var A) (term_val ty_pmpaddrmatchtype OFF)) ∗
-                                         (asn_bool (term_var pmpaddr <ᵘₜ term_var prev_pmpaddr)
-                                          ∨ (asn_bool (term_var prev_pmpaddr <=ᵘₜ term_var pmpaddr) ∗ asn_bool (term_binop bop.bvadd (term_var addr) (term_var width) <=ᵘₜ term_var prev_pmpaddr))
-                                          ∨ (asn_bool (term_var prev_pmpaddr <=ᵘₜ term_var pmpaddr) ∗ asn_bool (term_var prev_pmpaddr <ᵘₜ term_binop bop.bvadd (term_var addr) (term_var width)) ∗ asn_bool (term_var pmpaddr <=ᵘₜ term_var addr))))
+                                         (asn_bool (bhi <ᵘₜ blo)
+                                          ∨ (asn_bool (blo <=ᵘₜ bhi) ∗ asn_bool (term_binop bop.bvadd (term_var addr) (term_var width) <=ᵘₜ blo))
+                                          ∨ (asn_bool (blo <=ᵘₜ bhi) ∗ asn_bool (blo <ᵘₜ term_binop bop.bvadd (term_var addr) (term_var width)) ∗ asn_bool (bhi <=ᵘₜ term_var addr))))
                            | PMP_Fail     =>
                                asn_bool (term_not
-                                           (term_var prev_pmpaddr <=ᵘₜ term_var addr &&ₜ term_var addr <ᵘₜ term_var pmpaddr))
+                                           (blo <=ᵘₜ term_var addr &&ₜ term_var addr <ᵘₜ bhi))
                                ∨ ⊤ (* TODO: either we have a partial match, or we don't have the required permissions! *)
                            | PMP_Success  =>
-                                  (term_var prev_pmpaddr) <=ᵘ (term_var pmpaddr)
-                                ∗ (term_var prev_pmpaddr) <ᵘ  (term_binop bop.bvadd (term_var addr) (term_var width))
-                                ∗ (term_var prev_pmpaddr) <=ᵘ (term_var addr)
-                                ∗ (term_var addr) <ᵘ (term_var pmpaddr)
-                                ∗ (term_binop bop.bvadd (term_var addr) (term_var width)) <=ᵘ (term_var pmpaddr)
+                                  blo <=ᵘ bhi
+                                ∗ blo <ᵘ  (term_binop bop.bvadd (term_var addr) (term_var width))
+                                ∗ blo <=ᵘ (term_var addr)
+                                ∗ (term_var addr) <ᵘ bhi
+                                ∗ (term_binop bop.bvadd (term_var addr) (term_var width)) <=ᵘ bhi
                                ∗ asn_pmp_check_perms entry (term_var acc) (term_var priv)
                                ∗ term_var A = term_val ty_pmpaddrmatchtype TOR
                            end) }}.

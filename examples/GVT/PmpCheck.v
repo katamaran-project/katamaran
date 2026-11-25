@@ -68,6 +68,14 @@ Ltac bv_comp_bool :=
         destruct H
     end.
 
+(* A pmpaddr register holds bits 33..2 of an address (RV32), so the byte
+   bound of an entry is the register shifted left by two. As in Sail, the
+   shift happens where the range is formed (pmpAddrRange); on RV32 the top
+   two bits are dropped, as in Sail's xlenbits version. A notation rather
+   than a definition, so that the pure checker, Machine.v, the contracts and
+   the formulas in Sig.v produce syntactically the same term. *)
+Notation pmp_bound x := (bv.shiftl x (@bv.of_N xlenbits 2%N)).
+
 Section Implementation.
   Definition PmpEntryCfg : Set := Pmpcfg_ent * Xlenbits.
   Definition PmpAddrRange := option (Xlenbits * Xlenbits).
@@ -75,7 +83,7 @@ Section Implementation.
   Definition pmp_addr_range (cfg : Pmpcfg_ent) (pmpaddr prev_pmpaddr : Xlenbits) : PmpAddrRange :=
     match A cfg with
     | OFF => None
-    | TOR => Some (prev_pmpaddr , pmpaddr)
+    | TOR => Some (pmp_bound prev_pmpaddr , pmp_bound pmpaddr)
     end.
 
   Definition pmp_match_addr (a : Xlenbits) (width : Xlenbits) (rng : PmpAddrRange) : PmpAddrMatch :=
@@ -236,7 +244,7 @@ Section PmpAddrRange.
 
   Lemma pmp_addr_range_Some_1 : ∀ cfg hi lo p,
       pmp_addr_range cfg hi lo = Some p ->
-      A cfg = TOR /\ p = (lo , hi).
+      A cfg = TOR /\ p = (pmp_bound lo , pmp_bound hi).
   Proof.
     intros.
     unfold pmp_addr_range in H.
@@ -244,7 +252,7 @@ Section PmpAddrRange.
   Qed.
 
   Lemma pmp_addr_range_Some_2 : ∀ cfg hi lo p,
-      A cfg = TOR /\ p = (lo , hi) ->
+      A cfg = TOR /\ p = (pmp_bound lo , pmp_bound hi) ->
       pmp_addr_range cfg hi lo = Some p.
   Proof.
     unfold pmp_addr_range;
@@ -255,7 +263,7 @@ Section PmpAddrRange.
 
   Lemma pmp_addr_range_Some : ∀ cfg hi lo p,
       pmp_addr_range cfg hi lo = Some p <->
-      A cfg = TOR /\ p = (lo , hi).
+      A cfg = TOR /\ p = (pmp_bound lo , pmp_bound hi).
   Proof.
     intros; split.
     - apply pmp_addr_range_Some_1.
@@ -284,7 +292,7 @@ Section PmpAddrRange.
 
   Lemma pmp_addr_range_Some_TOR : ∀ cfg pmpaddr prev_pmpaddr,
       A cfg = TOR ->
-      pmp_addr_range cfg pmpaddr prev_pmpaddr = Some (prev_pmpaddr , pmpaddr).
+      pmp_addr_range cfg pmpaddr prev_pmpaddr = Some (pmp_bound prev_pmpaddr , pmp_bound pmpaddr).
   Proof. unfold pmp_addr_range; intros ? ? ? ->; auto. Qed.
 End PmpAddrRange.
 

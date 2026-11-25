@@ -479,9 +479,20 @@ Section Handler.
     handler_post_or sbi_notsup_addr sbi_time_block1_addr
       (asn_handler_ctx_main ∗ asn_iostate_free).
 
-  (* set_timer: three CLINT stores (device memory), clear STIP. *)
+  (* set_timer: three CLINT stores (device memory), clear STIP. Cut after
+     the csrc mip (instruction 7): reading mip as symbolic bits costs ~40s
+     by itself (see the init chain), and with the three instructions after
+     it in the same VC the block took 150s. The cut resets the state to
+     existentials; a0/a1 are not pinned, as nothing after the cut reads
+     them before overwriting them. *)
+  Definition sbitime1b_addr : N := Eval compute in (sbi_time_block1_addr + 4 * 7)%N.
+
   Example femtokernel_sbitime1_pre :=
     handler_pre_at sbi_time_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+  Example femtokernel_sbitime1a_post :=
+    handler_post_to sbitime1b_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+  Example femtokernel_sbitime1b_pre :=
+    handler_pre_at sbitime1b_addr (asn_handler_ctx_main ∗ asn_iostate_free).
   Example femtokernel_sbitime1_post :=
     handler_post_to sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_free).
 
@@ -629,6 +640,8 @@ Section Handler.
     ((term_val ty.int (Z.of_N adv_addr) <= term_unop uop.unsigned (term_var "mepc"))%asn ∗
      (term_unop uop.unsigned (term_var "mepc") + term_val ty.int 2%Z
         <= term_val ty.int (Z.of_N maxAddr))%asn ∗
+     (∃ "k", term_unop uop.unsigned (term_var "mepc")
+               = term_binop bop.times (term_val ty.int 2%Z) (term_var "k"))%asn ∗
      (∃ "w", asn.chunk (chunk_user (ptstomem 2) [term_var "mepc"; term_var "w"])))%asn.
 
   Example femtokernel_skiploop_pre :=
@@ -789,7 +802,15 @@ Section Handler.
   Definition vc__femtosbi1       := vc__block femtokernel_sbi1_pre femtokernel_sbi1_gen femtokernel_sbi1_post.
   Definition vc__femtosbi2       := vc__block femtokernel_sbi2_pre femtokernel_sbi2_gen femtokernel_sbi2_post.
   Definition vc__femtosbitime0   := vc__block femtokernel_sbitime0_pre femtokernel_sbitime0_gen femtokernel_sbitime0_post.
-  Definition vc__femtosbitime1   := vc__block femtokernel_sbitime1_pre femtokernel_sbitime1_gen femtokernel_sbitime1_post.
+  Definition femtokernel_sbitime1a_gen := firstn 7 femtokernel_sbitime1_gen.
+  Definition femtokernel_sbitime1b_gen := skipn 7 femtokernel_sbitime1_gen.
+
+  (* The pieces cover the block exactly. *)
+  Goal (femtokernel_sbitime1a_gen ++ femtokernel_sbitime1b_gen)%list = femtokernel_sbitime1_gen.
+  Proof. now vm_compute. Qed.
+
+  Definition vc__femtosbitime1a  := vc__block femtokernel_sbitime1_pre femtokernel_sbitime1a_gen femtokernel_sbitime1a_post.
+  Definition vc__femtosbitime1b  := vc__block femtokernel_sbitime1b_pre femtokernel_sbitime1b_gen femtokernel_sbitime1_post.
   Definition vc__femtosbinotsup  := vc__block femtokernel_sbinotsup_pre femtokernel_sbinotsup_gen femtokernel_sbinotsup_post.
   Definition vc__femtosbisrst    := vc__block femtokernel_sbisrst_pre femtokernel_sbisrst_gen femtokernel_sbisrst_post.
   Definition vc__femtosbisrstloop := vc__block femtokernel_sbisrstloop_pre femtokernel_sbisrstloop_gen femtokernel_sbisrstloop_post.
@@ -812,41 +833,65 @@ Section Handler.
   Definition vc__femtohbisr      := vc__block femtokernel_hbisr_pre femtokernel_hbisr_gen femtokernel_hbisr_post.
   Definition vc__femtohbiss      := vc__block femtokernel_hbiss_pre femtokernel_hbiss_gen femtokernel_hbiss_post.
 
-  (* In the model every smode_pmpentries bound lies below adv_addr (gap 3:
-     the stored values are byte addresses divided by four), so an access
-     at or above adv_addr is above every TOR range, matches no entry, and
-     the Machine-mode default at the end of the list grants it --
-     whatever the width and access type. skip_done_loop's read at the
-     symbolic mepc is discharged with this. If the pmpaddr shift is
-     fixed, the statement survives but the proof changes: the access then
-     lies inside region 9 or 11, and a 2-alignment hypothesis is needed
-     to rule out a partial match at a region boundary (PMP_PartialMatch
-     fails even in Machine mode). *)
-  Lemma smode_machine_access_above (a w : Val ty_xlenbits) (acc : Val ty_access_type) :
+  (* skip_done_loop reads the parcel at the symbolic mepc in M-mode. Above
+     adv_addr the entries are 10 [adv_start, kernel_ram_start),
+     11 [kernel_ram_start, adversary_ram_start) and 12 [.., ram_end), and
+     above ram_end none. M-mode ignores the permissions of an unlocked
+     entry, so the read is allowed unless it straddles one of those bounds
+     (PMP_PartialMatch fails even in M-mode). The bounds are multiples of
+     four, so an even address and a width of two rule that out. *)
+  Lemma uleb_unsigned {n} (x y : bv n) :
+    (x <=ᵘ? y) = Z.leb (bv.unsigned x) (bv.unsigned y).
+  Proof.
+    destruct (x <=ᵘ? y) eqn:E; symmetry.
+    - apply Z.leb_le, bv.ule_iff_unsigned_le, bv.uleb_ule, E.
+    - apply Z.leb_gt, bv.ult_iff_unsigned_lt, bv.uleb_ugt, E.
+  Qed.
+
+  Lemma ultb_unsigned {n} (x y : bv n) :
+    (x <ᵘ? y) = Z.ltb (bv.unsigned x) (bv.unsigned y).
+  Proof.
+    destruct (x <ᵘ? y) eqn:E; symmetry.
+    - apply Z.ltb_lt, bv.ult_iff_unsigned_lt, bv.ultb_ult, E.
+    - apply Z.ltb_ge, bv.ule_iff_unsigned_le, bv.ultb_uge, E.
+  Qed.
+
+  Lemma smode_machine_access_above (a w : Val ty_xlenbits) (acc : Val ty_access_type) (k : Z) :
     (Z.of_N adv_addr <= bv.unsigned a)%Z ->
+    bv.unsigned w = 2%Z ->
+    (bv.unsigned a + 2 <= Z.of_N maxAddr)%Z ->
+    bv.unsigned a = (2 * k)%Z ->
     Pmp_access a w smode_pmpentries Machine acc.
   Proof.
-    intros Hlo.
+    intros Hlo Hw Hhi Hk.
+    assert (Haw : bv.unsigned (a + w)%bv = (bv.unsigned a + 2)%Z).
+    { rewrite <- bv.unsigned_add_small; first lia.
+      rewrite Hw. enough (Z.of_N maxAddr < 2 ^ Z.of_nat xlenbits)%Z by lia.
+      now vm_compute. }
     cbv [Pmp_access Gen_Pmp_access pmp_check_aux pmp_check_rec pmp_match_entry
          pmp_addr_range pmp_match_addr smode_pmpentries smode_cfg_rwx smode_cfg_rx
          smode_cfg_none default_pmpcfg_ent].
     cbn [A].
-    assert (Hle : forall hi : Val ty_xlenbits,
-               (bv.unsigned hi <= Z.of_N adv_addr)%Z -> (hi <=ᵘ? a) = true).
-    { intros hi Hhi. apply bv.uleb_ule, bv.ule_iff_unsigned_le. lia. }
-    (* Turn every "hi <=ᵘ? a" into true. The side goal "hi <= adv_addr" is a
-       comparison of two constants: compute it with Z.leb instead of lia. *)
+    rewrite ?uleb_unsigned. rewrite ?ultb_unsigned. rewrite ?Haw.
+    clear Haw Hw.
+    (* Name each closed bound and compute its value on the side; lia gets
+       the values as equations, the goal keeps the names. *)
     repeat match goal with
-           | |- context [ (?hi <=ᵘ? a) ] =>
-               rewrite (Hle hi); [ | apply Z.leb_le; vm_compute; reflexivity ]
+           | |- context [bv.unsigned (pmp_bound ?x)] =>
+               let b := fresh "b" in
+               let Hb := fresh "Hb" in
+               remember (bv.unsigned (pmp_bound x)) as b eqn:Hb;
+               vm_compute in Hb
            end.
-    (* Stop here with a clear message if some bound was not rewritten. *)
-    lazymatch goal with
-    | |- context [ (_ <=ᵘ? a) ] => fail "smode_machine_access_above: a bound was not rewritten"
-    | _ => idtac
-    end.
-    rewrite ?orb_true_r.
-    now vm_compute.
+    assert (Hadv : Z.of_N adv_addr = 0x18000%Z) by now vm_compute.
+    assert (Hmax : Z.of_N maxAddr = 0x24000%Z) by now vm_compute.
+    rewrite Hadv in Hlo. rewrite Hmax in Hhi. clear Hadv Hmax.
+    cbn [pmp_get_perms L].
+    repeat (match goal with
+            | |- context [Z.leb ?x ?y] => destruct (Z.leb_spec x y)
+            | |- context [Z.ltb ?x ?y] => destruct (Z.ltb_spec x y)
+            end; cbn [orb andb negb]; try (exfalso; lia)).
+    all: destruct acc; reflexivity.
   Qed.
 
   (* First-attempt closer for the handler VCs, extending InitChain's
@@ -938,7 +983,10 @@ Section Handler.
   Lemma sat__femtosbitime0 : safeE vc__femtosbitime0.
   Proof. vm_compute. constructor; cbn. solve_handler. Qed.
 
-  Lemma sat__femtosbitime1 : safeE vc__femtosbitime1.
+  Lemma sat__femtosbitime1a : safeE vc__femtosbitime1a.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  Lemma sat__femtosbitime1b : safeE vc__femtosbitime1b.
   Proof. vm_compute. constructor; cbn. solve_handler. Qed.
 
   Lemma sat__femtosbinotsup : safeE vc__femtosbinotsup.
@@ -1012,17 +1060,43 @@ Section Handler.
       + reflexivity.
   Qed.
 
-  (* The parcel read at the symbolic mepc: the PMP obligation is
-     smode_machine_access_above, the bounds come from the precondition,
-     and the rest is chunk bookkeeping. *)
+
+  (* The VC: the parcel read is either MMIO (impossible, v >= adv_addr) or
+     RAM. The RAM side holds the PMP check, which the solver has unfolded
+     against the concrete entries, and the loop continuation. *)
+  Ltac pmp_walk :=
+    repeat first
+      [ exact I | reflexivity | progress split | lia
+      | solve [ left; pmp_walk ] | solve [ right; pmp_walk ] ].
+
   Lemma sat__femtoskiploop : safeE vc__femtoskiploop.
   Proof.
     vm_compute. constructor; cbn.
-    intros; repeat first
-      [ apply smode_machine_access_above; lia
-      | progress solve_handler_step
-      | solve [ left; repeat solve_handler_step ]
-      | solve [ right; repeat solve_handler_step ] ].
+    intros v ? ? ? ? ? ? ? k w b ? ? Hlo Hhi Hk.
+    right. split; [ lia | ]. split.
+    - (* PMP: entries as unsigned comparisons, a + 2 without overflow *)
+      assert (Hv2 : bv.unsigned (v + [bv 0x2])%bv = (bv.unsigned v + 2)%Z).
+      { rewrite <- bv.unsigned_add_small; [ reflexivity | ].
+        change (bv.unsigned [bv[32] 0x2]) with 2%Z.
+        change (2 ^ Z.of_nat 32)%Z with 4294967296%Z. lia. }
+      setoid_rewrite bv.ule_iff_unsigned_le.
+      setoid_rewrite bv.ult_iff_unsigned_lt.
+      rewrite Hv2.
+      (* the bounds as equations, as in smode_machine_access_above *)
+      repeat match goal with
+             | |- context [bv.unsigned ?c] =>
+                 tryif is_var c then fail else
+                 let x := fresh "x" in let Hx := fresh "Hx" in
+                 remember (bv.unsigned c) as x eqn:Hx; vm_compute in Hx
+             end.
+
+      subst.
+      destruct (Z.lt_ge_cases (bv.unsigned v) 0x1c000);
+        [ | destruct (Z.lt_ge_cases (bv.unsigned v) 0x20000) ];
+        pmp_walk.
+     (* loop continuation: mepc is still even *)
+      - intros.
+      split; intros; exists k; (split; [ exact Hk | exact I ]).
   Qed.
 
   Lemma sat__femtoskipexit : safeE vc__femtoskipexit.
@@ -1120,8 +1194,10 @@ Section Handler.
       contract_femtohandler_builder femtokernel_sbi2_pre femtokernel_sbi2_gen femtokernel_sbi2_post.
     Definition contract_femtosbitime0 `{sailGS Σ, iostateG IOState Σ} :=
       contract_femtohandler_builder femtokernel_sbitime0_pre femtokernel_sbitime0_gen femtokernel_sbitime0_post.
-    Definition contract_femtosbitime1 `{sailGS Σ, iostateG IOState Σ} :=
-      contract_femtohandler_builder femtokernel_sbitime1_pre femtokernel_sbitime1_gen femtokernel_sbitime1_post.
+    Definition contract_femtosbitime1a `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_sbitime1_pre femtokernel_sbitime1a_gen femtokernel_sbitime1a_post.
+    Definition contract_femtosbitime1b `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_sbitime1b_pre femtokernel_sbitime1b_gen femtokernel_sbitime1_post.
     Definition contract_femtosbinotsup `{sailGS Σ, iostateG IOState Σ} :=
       contract_femtohandler_builder femtokernel_sbinotsup_pre femtokernel_sbinotsup_gen femtokernel_sbinotsup_post.
     Definition contract_femtosbisrst `{sailGS Σ, iostateG IOState Σ} :=
@@ -1170,7 +1246,7 @@ Section Handler.
          vc__femtohandler0 vc__femtohandler1 vc__femtohandler2 vc__femtohandler3
          vc__femtoisr0 vc__femtoisr1 vc__femtoisr2 vc__femtoisr3
          vc__femtomtip vc__femtofwd vc__femtosbi0 vc__femtosbi1 vc__femtosbi2
-         vc__femtosbitime0 vc__femtosbitime1 vc__femtosbinotsup
+         vc__femtosbitime0 vc__femtosbitime1a vc__femtosbitime1b vc__femtosbinotsup
          vc__femtosbisrst vc__femtosbisrstloop vc__femtosbidone
          vc__femtobutton0 vc__femtobutton1 vc__femtoummio
          vc__femtoskiploop vc__femtoskipexit vc__femtounhandled vc__femtorr
@@ -1289,12 +1365,20 @@ Section Handler.
       exact sat__femtosbitime0.
     Qed.
 
-    Lemma contract_femtosbitime1_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
-        ⊢ contract_femtosbitime1 a csrs.
+    Lemma contract_femtosbitime1a_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtosbitime1a a csrs.
     Proof.
-      unfold contract_femtosbitime1. iIntros (Σ sg ioG a csrs).
+      unfold contract_femtosbitime1a. iIntros (Σ sg ioG a csrs).
       iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
-      exact sat__femtosbitime1.
+      exact sat__femtosbitime1a.
+    Qed.
+
+    Lemma contract_femtosbitime1b_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtosbitime1b a csrs.
+    Proof.
+      unfold contract_femtosbitime1b. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtosbitime1b.
     Qed.
 
     Lemma contract_femtosbinotsup_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
