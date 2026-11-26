@@ -96,13 +96,21 @@ Import RiscvPmpShallowExec.
 
    SAFETY-STYLE TRIPLES. Unlike the U-mode handler, this handler passes
    values between blocks in registers (dispatch codes, loop counters, the
-   event accumulator). None of those values matter for safety, so they
-   stay existential: asn_regs_ptsto owns every register whose value is
-   irrelevant, and a block pins a register only where a later block
+   event accumulator). Most of those values do not matter for safety, so
+   they stay existential: asn_regs_ptsto owns every register whose value
+   is irrelevant, and a block pins a register only where a later block
    dereferences or returns through it (sp, and ra around the two calls).
    Dispatch postconditions are plain disjunctions over the successor
    addresses, without the branch conditions; strengthen them here when
    Integrity.v needs a condition, not before.
+
+   The exception is the button path. The IO protocol (Sig.v) records the
+   button events the kernel reads and requires the next decision to be
+   the one they call for, so the event accumulator is tied to the ghost
+   state: t6 in the virtqueue loop, a0 while the decoder runs, t1 on the
+   way back to __button (asn_iostate_acc, asn_iostate_byte,
+   asn_iostate_tail, asn_iostate_ret). The decoder's dispatch posts carry
+   their branch conditions for the same reason.
 
    CONTROL-FLOW GRAPH, with the pinned context on each edge:
 
@@ -182,12 +190,73 @@ Section Handler.
   (* ---------------------------------------------------------------------- *)
 
   (* The word itself is the IO register: the IO invariant
-     (asn_mmio_trace_state_inv) owns it, in step with the ghost state, so a
-     block owns only the ghost state fragment. Reads of the word tell the
-     block the current state (Mmio_event_prot_reg_read), writes set it
-     (IOWreg). *)
-  Definition asn_iostate_free {Σ} : Assertion Σ :=
-    (∃ "s", asn_mmio_state_pred (term_var "s")).
+     (asn_mmio_trace_state_inv) owns it, in step with the ghost state's
+     decision, so a block owns only the ghost state fragment. Reads of the
+     word tell the block the decision (Mmio_event_prot_reg_read), writes set
+     it (IOWreg).
+
+     The ghost state also records the button events read since the last
+     decision (Sig.v, bits 1 and 2 of the state). Outside the button path
+     there are none: asn_iostate_idle. Inside virtio_btn_irq_handler the
+     kernel accumulates them in t6, as 8 (reset) and 16 (stop); term_acc is
+     that accumulator as a function of the state, (s & 6) << 2. *)
+  Definition term_acc {Σ} (s : Term Σ ty_iostate) : Term Σ ty_xlenbits :=
+    term_binop bop.shiftl
+      (term_binop bop.bvand (term_unop uop.zext s) (term_val ty_xlenbits [bv 6]))
+      (term_val ty_xlenbits [bv 2]).
+
+  Definition asn_iostate_idle {Σ} : Assertion Σ :=
+    ∃ "s", (asn_mmio_state_pred (term_var "s") ∗
+            term_binop bop.bvand (term_var "s") (term_val ty_iostate [bv 6])
+              = term_val ty_iostate bv.zero).
+
+  (* From virtio_irq_block0's li t6, 0 through the loop: t6 is the
+     accumulator of the state. *)
+  Definition asn_iostate_acc {Σ} : Assertion Σ :=
+    ∃ "s", ∃ "t6", (asn_mmio_state_pred (term_var "s") ∗
+                    x31 ↦ term_var "t6" ∗
+                    term_var "t6" = term_acc (term_var "s")).
+
+  (* After the event byte is read into a0 and before it is decoded: the
+     state already holds the byte's events (IORbtn), t6 does not yet. One
+     relation per decoder outcome: 'r' adds 8, 's' adds 16, anything else
+     24. virtio_btn_handle_byte narrows the disjunction branch by branch. *)
+  Definition asn_rx_r {Σ} (a0 t6 acc : Term Σ ty_xlenbits) : Assertion Σ :=
+    a0 = term_val ty_xlenbits [bv 0x72] ∗
+    term_binop bop.bvor t6 (term_val ty_xlenbits [bv 0x8]) = acc.
+  Definition asn_rx_s {Σ} (a0 t6 acc : Term Σ ty_xlenbits) : Assertion Σ :=
+    a0 = term_val ty_xlenbits [bv 0x73] ∗
+    term_binop bop.bvor t6 (term_val ty_xlenbits [bv 0x10]) = acc.
+  Definition asn_rx_o {Σ} (a0 t6 acc : Term Σ ty_xlenbits) : Assertion Σ :=
+    a0 != term_val ty_xlenbits [bv 0x72] ∗
+    a0 != term_val ty_xlenbits [bv 0x73] ∗
+    term_binop bop.bvor t6 (term_val ty_xlenbits [bv 0x18]) = acc.
+
+  (* The byte read, t6 and a0 pinned, with what is known about them: rel
+     names a0, t6 and the accumulator of the state as term_var "a0",
+     term_var "t6" and term_acc (term_var "s"). A notation, like
+     asn_mepc_parcel below, so that it elaborates under the binders. *)
+  Local Notation asn_iostate_byte rel :=
+    (∃ "s", ∃ "t6", ∃ "a0", (asn_mmio_state_pred (term_var "s") ∗
+                             x31 ↦ term_var "t6" ∗ x10 ↦ term_var "a0" ∗
+                             rel))%asn.
+  Local Notation rx_r := (asn_rx_r (term_var "a0") (term_var "t6") (term_acc (term_var "s"))).
+  Local Notation rx_s := (asn_rx_s (term_var "a0") (term_var "t6") (term_acc (term_var "s"))).
+  Local Notation rx_o := (asn_rx_o (term_var "a0") (term_var "t6") (term_acc (term_var "s"))).
+
+  (* Back from the decoder, before the or into t6: t6 | t1 is the
+     accumulator of the state. *)
+  Definition asn_iostate_tail {Σ} : Assertion Σ :=
+    ∃ "s", ∃ "t6", ∃ "t1", (asn_mmio_state_pred (term_var "s") ∗
+                            x31 ↦ term_var "t6" ∗ x6 ↦ term_var "t1" ∗
+                            term_binop bop.bvor (term_var "t6") (term_var "t1")
+                              = term_acc (term_var "s")).
+
+  (* virtio_btn_irq_handler's return value in t1: the accumulator. *)
+  Definition asn_iostate_ret {Σ} : Assertion Σ :=
+    ∃ "s", ∃ "t1", (asn_mmio_state_pred (term_var "s") ∗
+                    x6 ↦ term_var "t1" ∗
+                    term_var "t1" = term_acc (term_var "s")).
 
   (* ---------------------------------------------------------------------- *)
   (* Register context bundles                                               *)
@@ -204,12 +273,16 @@ Section Handler.
     mscratch ↦ term_val ty_xlenbits (bv.of_N kernel_stack_top_addr) ∗
     asn_frame_word frame_ra_addr.
 
-  (* The handler proper: sp at the frame. *)
-  Definition asn_handler_ctx_main {Σ} : Assertion Σ :=
-    asn_regs_ptsto {[x2]} ∗
+  (* The handler proper: sp at the frame. The _with variants leave the
+     registers in pinned (besides sp) to the caller's assertion, which
+     pins them itself (t6, t1, a0 on the button path). *)
+  Definition asn_handler_ctx_main_with {Σ : LCtx} (pinned : gset (Reg ty_xlenbits)) : Assertion Σ :=
+    asn_regs_ptsto pinned ∗
     x2 ↦ term_val ty_xlenbits (bv.of_N frame_addr) ∗
     (∃ "v", mscratch ↦ term_var "v") ∗
     asn_frame_word frame_ra_addr.
+  Definition asn_handler_ctx_main {Σ} : Assertion Σ :=
+    asn_handler_ctx_main_with {[x2]}.
 
   (* Between button_block0's jal and virtio_irq_block0's push: ra holds
      the return point in __button. *)
@@ -223,8 +296,8 @@ Section Handler.
   (* Inside virtio_btn_irq_handler: sp one word lower, the return point
      spilled there. virtio_irq_exit loads ra back from this word, so it
      is pinned, not existential. *)
-  Definition asn_handler_ctx_irq {Σ} : Assertion Σ :=
-    asn_regs_ptsto {[x2]} ∗
+  Definition asn_handler_ctx_irq_with {Σ : LCtx} (pinned : gset (Reg ty_xlenbits)) : Assertion Σ :=
+    asn_regs_ptsto pinned ∗
     x2 ↦ term_val ty_xlenbits (bv.of_N frame_ra_addr) ∗
     (∃ "v", mscratch ↦ term_var "v") ∗
     term_val ty_xlenbits (bv.of_N frame_ra_addr) ↦ₘ
@@ -232,8 +305,8 @@ Section Handler.
 
   (* While virtio_btn_handle_byte runs: additionally ra holds the loop
      tail, where its ret lands. *)
-  Definition asn_handler_ctx_irq_call {Σ} : Assertion Σ :=
-    asn_regs_ptsto {[x1; x2]} ∗
+  Definition asn_handler_ctx_irq_call_with {Σ : LCtx} (pinned : gset (Reg ty_xlenbits)) : Assertion Σ :=
+    asn_regs_ptsto pinned ∗
     x1 ↦ term_val ty_xlenbits (bv.of_N virtio_irq_tail_addr) ∗
     x2 ↦ term_val ty_xlenbits (bv.of_N frame_ra_addr) ∗
     (∃ "v", mscratch ↦ term_var "v") ∗
@@ -355,70 +428,70 @@ Section Handler.
   (* .femto_handler: entry and dispatch *)
 
   Example femtokernel_handler0_pre :=
-    handler_pre_at handler_block0_addr (asn_handler_ctx_entry ∗ asn_iostate_free).
+    handler_pre_at handler_block0_addr (asn_handler_ctx_entry ∗ asn_iostate_idle).
   Example femtokernel_handler0_post :=
     handler_post_or isr_block0_addr handler_block1_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_handler1_pre :=
-    handler_pre_at handler_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at handler_block1_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_handler1_post :=
     handler_post_or sbi_ecall_block0_addr handler_block2_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* Which arm is taken depends on mtval, which the handler owns
      existentially (gap 1). *)
   Example femtokernel_handler2_pre :=
-    handler_pre_at handler_block2_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at handler_block2_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_handler2_post :=
     handler_post_or update_mmio_addr handler_block3_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_handler3_pre :=
-    handler_pre_at handler_block3_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at handler_block3_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_handler3_post :=
-    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __isr: interrupt dispatch. isr_block0 reads BUTTON_INTERRUPT, a
      device register outside the protocol's ranges, so the read's event
      leaves the ghost state alone (IOdev). *)
 
   Example femtokernel_isr0_pre :=
-    handler_pre_at isr_block0_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at isr_block0_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_isr0_post :=
     handler_post_or button_block0_addr isr_block1_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_isr1_pre :=
-    handler_pre_at isr_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at isr_block1_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_isr1_post :=
     handler_post_or mtip_addr isr_block2_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_isr2_pre :=
-    handler_pre_at isr_block2_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at isr_block2_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_isr2_post :=
     handler_post_or forward_s_mode_addr isr_block3_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_isr3_pre :=
-    handler_pre_at isr_block3_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at isr_block3_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_isr3_post :=
-    handler_post_to unhandled_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to unhandled_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __mtip: disarm the M timer (two CLINT stores, device memory), raise
      STIP. *)
   Example femtokernel_mtip_pre :=
-    handler_pre_at mtip_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at mtip_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_mtip_post :=
-    handler_post_to rr_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to rr_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __forward_s_mode: emulate a trap into S-mode. sepc <- mepc,
      scause <- mcause, mstatus.MPP <- Supervisor, MPIE <- 1 (the rest of
      mstatus, MIE = 0 included, is preserved by the and/or/ori chain),
      and mepc <- stvec so rr's mret lands in the S-mode vector. *)
   Example femtokernel_fwd_pre :=
-    handler_pre_at forward_s_mode_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at forward_s_mode_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_fwd_post :=
     (asn_an rr_addr) ∗
     cur_privilege ↦ term_val ty_privilege Machine ∗
@@ -438,36 +511,36 @@ Section Handler.
             term_val ty.bool true; term_var "mstatus_spie";
             term_val ty.bool false; term_var "mstatus_sie"]) ∗
     femtokernel_handler_common ∗
-    asn_handler_ctx_main ∗ asn_iostate_free.
+    asn_handler_ctx_main ∗ asn_iostate_idle.
 
   (* __sbi_ecall: skip the ecall, dispatch on the extension id in a7. *)
 
   Example femtokernel_sbi0_pre :=
-    handler_pre_at sbi_ecall_block0_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_ecall_block0_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbi0_post :=
     femtokernel_handler_post
       (asn_an2 sbi_time_block0_addr sbi_ecall_block1_addr)
       (term_val ty_privilege Machine)
       (term_var "mepc" +ᵇ term_val ty_xlenbits (bv.of_N 4))
       term_mstatus_trap
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_sbi1_pre :=
-    handler_pre_at sbi_ecall_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_ecall_block1_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbi1_post :=
     handler_post_or sbi_srst_addr sbi_ecall_block2_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_sbi2_pre :=
-    handler_pre_at sbi_ecall_block2_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_ecall_block2_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbi2_post :=
-    handler_post_to sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_sbitime0_pre :=
-    handler_pre_at sbi_time_block0_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_time_block0_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbitime0_post :=
     handler_post_or sbi_notsup_addr sbi_time_block1_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* set_timer: three CLINT stores (device memory), clear STIP. Cut after
      the csrc mip (instruction 7): reading mip as symbolic bits costs ~40s
@@ -478,121 +551,156 @@ Section Handler.
   Definition sbitime1b_addr : N := Eval compute in (sbi_time_block1_addr + 4 * 7)%N.
 
   Example femtokernel_sbitime1_pre :=
-    handler_pre_at sbi_time_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_time_block1_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbitime1a_post :=
-    handler_post_to sbitime1b_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to sbitime1b_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbitime1b_pre :=
-    handler_pre_at sbitime1b_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbitime1b_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbitime1_post :=
-    handler_post_to sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_sbinotsup_pre :=
-    handler_pre_at sbi_notsup_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_notsup_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbinotsup_post :=
-    handler_post_to sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   Example femtokernel_sbisrst_pre :=
-    handler_pre_at sbi_srst_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_srst_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbisrst_post :=
     handler_post_or sbi_notsup_addr sbi_srst_loop_addr
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* The srst loop halts the machine: the block's only successor is
      itself. *)
   Example femtokernel_sbisrstloop_pre :=
-    handler_pre_at sbi_srst_loop_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_srst_loop_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbisrstloop_post :=
-    handler_post_to sbi_srst_loop_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to sbi_srst_loop_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __sbi_done: write the return values into the saved frame (slots 8
      and 9; existential, like every slot). *)
   Example femtokernel_sbidone_pre :=
-    handler_pre_at sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at sbi_done_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_sbidone_post :=
-    handler_post_to rr_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to rr_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __button and virtio_btn_irq_handler *)
 
   Example femtokernel_button0_pre :=
-    handler_pre_at button_block0_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at button_block0_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_button0_post :=
-    handler_post_to virtio_irq_block0_addr (asn_handler_ctx_call ∗ asn_iostate_free).
+    handler_post_to virtio_irq_block0_addr (asn_handler_ctx_call ∗ asn_iostate_idle).
 
   (* virtio_btn_irq_handler, block 0: push ra, read and acknowledge
-     BUTTON_INTERRUPT, read used.idx and rx_used_seen. The device
+     BUTTON_INTERRUPT, read used.idx and rx_used_seen, t6 <- 0. The device
      accesses are all outside the protocol's ranges; rx_used_seen is kernel
-     RAM owned by femtokernel_handler_common. *)
+     RAM owned by femtokernel_handler_common. No event is pending, so 0 is
+     the accumulator of the state. *)
   Example femtokernel_virq0_pre :=
-    handler_pre_at virtio_irq_block0_addr (asn_handler_ctx_call ∗ asn_iostate_free).
+    handler_pre_at virtio_irq_block0_addr (asn_handler_ctx_call ∗ asn_iostate_idle).
   Example femtokernel_virq0_post :=
-    handler_post_to virtio_irq_head_addr (asn_handler_ctx_irq ∗ asn_iostate_free).
+    handler_post_to virtio_irq_head_addr
+      (asn_handler_ctx_irq_with {[x2; x31]} ∗ asn_iostate_acc).
 
-  (* The loop over rx events. The counters t3/t4 and the accumulator t6
-     stay existential: safety does not depend on them, and termination is
-     not a per-block statement. *)
+  (* The loop over rx events. The counters t3/t4 stay existential: safety
+     does not depend on them, and termination is not a per-block
+     statement. t6 is the accumulator of the state throughout. *)
   Example femtokernel_virqhead_pre :=
-    handler_pre_at virtio_irq_head_addr (asn_handler_ctx_irq ∗ asn_iostate_free).
+    handler_pre_at virtio_irq_head_addr
+      (asn_handler_ctx_irq_with {[x2; x31]} ∗ asn_iostate_acc).
   Example femtokernel_virqhead_post :=
     handler_post_or virtio_irq_exit_addr virtio_irq_body_addr
-      (asn_handler_ctx_irq ∗ asn_iostate_free).
+      (asn_handler_ctx_irq_with {[x2; x31]} ∗ asn_iostate_acc).
 
+  (* The read of the event byte is the protocol's input event (IORbtn):
+     the state records the byte's events. Which ones depends on the byte,
+     and the decoder will tell t1, so the post is one case per decoder
+     outcome. *)
   Example femtokernel_virqbody_pre :=
-    handler_pre_at virtio_irq_body_addr (asn_handler_ctx_irq ∗ asn_iostate_free).
+    handler_pre_at virtio_irq_body_addr
+      (asn_handler_ctx_irq_with {[x2; x31]} ∗ asn_iostate_acc).
   Example femtokernel_virqbody_post :=
     handler_post_to handle_byte_block0_addr
-      (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗
+       asn_iostate_byte (asn.or rx_r (asn.or rx_s rx_o))).
 
+  (* t6 <- t6 | t1: the accumulator of the state again. *)
   Example femtokernel_virqtail_pre :=
-    handler_pre_at virtio_irq_tail_addr (asn_handler_ctx_irq ∗ asn_iostate_free).
+    handler_pre_at virtio_irq_tail_addr
+      (asn_handler_ctx_irq_with {[x2; x31; x6]} ∗ asn_iostate_tail).
   Example femtokernel_virqtail_post :=
-    handler_post_to virtio_irq_head_addr (asn_handler_ctx_irq ∗ asn_iostate_free).
+    handler_post_to virtio_irq_head_addr
+      (asn_handler_ctx_irq_with {[x2; x31]} ∗ asn_iostate_acc).
 
   (* Exit: store rx_used_seen, re-post the buffer (avail.idx lives in
-     device memory), notify, pop ra from the pinned word and return to
-     __button's continuation. *)
+     device memory), notify, t1 <- t6, pop ra from the pinned word and
+     return to __button's continuation. *)
   Example femtokernel_virqexit_pre :=
-    handler_pre_at virtio_irq_exit_addr (asn_handler_ctx_irq ∗ asn_iostate_free).
+    handler_pre_at virtio_irq_exit_addr
+      (asn_handler_ctx_irq_with {[x2; x31]} ∗ asn_iostate_acc).
   Example femtokernel_virqexit_post :=
-    handler_post_to button_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to button_block1_addr
+      (asn_handler_ctx_main_with {[x2; x6]} ∗ asn_iostate_ret).
 
-  (* virtio_btn_handle_byte: pure dispatch on the event byte, returns
-     through the pinned ra. *)
+  (* virtio_btn_handle_byte: dispatch on the event byte, returns through
+     the pinned ra with the byte's events in t1. Each branch keeps the case
+     of the relation its condition selects; the "an" equations say which
+     case goes where. *)
 
   Example femtokernel_hb0_pre :=
-    handler_pre_at handle_byte_block0_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_pre_at handle_byte_block0_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗
+       asn_iostate_byte (asn.or rx_r (asn.or rx_s rx_o))).
   Example femtokernel_hb0_post :=
     handler_post_or handle_byte_is_r_addr handle_byte_block1_addr
-      (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗
+       asn_iostate_byte
+         (asn.or ((term_var "an" = term_val ty_xlenbits (bv.of_N handle_byte_is_r_addr)) ∗ rx_r)
+                 ((term_var "an" = term_val ty_xlenbits (bv.of_N handle_byte_block1_addr)) ∗
+                  asn.or rx_s rx_o))).
 
   Example femtokernel_hb1_pre :=
-    handler_pre_at handle_byte_block1_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_pre_at handle_byte_block1_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗
+       asn_iostate_byte (asn.or rx_s rx_o)).
   Example femtokernel_hb1_post :=
     handler_post_or handle_byte_is_s_addr handle_byte_other_addr
-      (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗
+       asn_iostate_byte
+         (asn.or ((term_var "an" = term_val ty_xlenbits (bv.of_N handle_byte_is_s_addr)) ∗ rx_s)
+                 ((term_var "an" = term_val ty_xlenbits (bv.of_N handle_byte_other_addr)) ∗ rx_o))).
 
   Example femtokernel_hbother_pre :=
-    handler_pre_at handle_byte_other_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_pre_at handle_byte_other_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗ asn_iostate_byte rx_o).
   Example femtokernel_hbother_post :=
-    handler_post_to virtio_irq_tail_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_post_to virtio_irq_tail_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x6]} ∗ asn_iostate_tail).
 
   Example femtokernel_hbisr_pre :=
-    handler_pre_at handle_byte_is_r_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_pre_at handle_byte_is_r_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗ asn_iostate_byte rx_r).
   Example femtokernel_hbisr_post :=
-    handler_post_to virtio_irq_tail_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_post_to virtio_irq_tail_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x6]} ∗ asn_iostate_tail).
 
   Example femtokernel_hbiss_pre :=
-    handler_pre_at handle_byte_is_s_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_pre_at handle_byte_is_s_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x10]} ∗ asn_iostate_byte rx_s).
   Example femtokernel_hbiss_post :=
-    handler_post_to virtio_irq_tail_addr (asn_handler_ctx_irq_call ∗ asn_iostate_free).
+    handler_post_to virtio_irq_tail_addr
+      (asn_handler_ctx_irq_call_with {[x1; x2; x31; x6]} ∗ asn_iostate_tail).
 
   (* __button, after the call: fold the accumulated events into the
      iostate word, claim and complete at the PLIC (device memory). The
-     store of the new word is the kernel's decision: a write of the IO
-     register, which sets the ghost state to its low bit (IOWreg). *)
+     store of the new word is the kernel's decision, a write of the IO
+     register: (old & ~reset) | stop on t1 is io_decide of the state
+     (IOWreg), and the write clears the pending events. *)
   Example femtokernel_button1_pre :=
-    handler_pre_at button_block1_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at button_block1_addr
+      (asn_handler_ctx_main_with {[x2; x6]} ∗ asn_iostate_ret).
   Example femtokernel_button1_post :=
-    handler_post_to rr_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to rr_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __update_mmio: the guarded LED write, the one block whose safety
      argument is the IO protocol. The write's value is a0 masked with
@@ -602,9 +710,9 @@ Section Handler.
      __skip_done. Reached when mtval names the LED word; the triple
      stands on its own. *)
   Example femtokernel_ummio_pre :=
-    handler_pre_at update_mmio_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at update_mmio_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_ummio_post :=
-    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __skip_done: advance mepc past the trapping instruction. The loop
      reads the parcel at mepc, which is a symbolic address: the block
@@ -628,7 +736,7 @@ Section Handler.
 
   Example femtokernel_skiploop_pre :=
     handler_pre_at skip_done_loop_addr
-      (asn_mepc_parcel ∗ asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_mepc_parcel ∗ asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_skiploop_post :=
     femtokernel_handler_post
       (asn_an2 skip_done_loop_addr skip_done_exit_addr)
@@ -638,7 +746,7 @@ Section Handler.
        x2 ↦ term_val ty_xlenbits (bv.of_N frame_addr) ∗
        x5 ↦ (term_var "mepc" +ᵇ term_val ty_xlenbits (bv.of_N 2)) ∗
        (∃ "v", mscratch ↦ term_var "v") ∗
-       asn_frame_word frame_ra_addr ∗ asn_iostate_free).
+       asn_frame_word frame_ra_addr ∗ asn_iostate_idle).
 
   Example femtokernel_skipexit_pre :=
     handler_pre_at skip_done_exit_addr
@@ -646,19 +754,19 @@ Section Handler.
        x2 ↦ term_val ty_xlenbits (bv.of_N frame_addr) ∗
        x5 ↦ (term_var "mepc" +ᵇ term_val ty_xlenbits (bv.of_N 2)) ∗
        (∃ "v", mscratch ↦ term_var "v") ∗
-       asn_frame_word frame_ra_addr ∗ asn_iostate_free).
+       asn_frame_word frame_ra_addr ∗ asn_iostate_idle).
   Example femtokernel_skipexit_post :=
     femtokernel_handler_post (asn_an rr_addr)
       (term_val ty_privilege Machine)
       (term_var "mepc" +ᵇ term_val ty_xlenbits (bv.of_N 4))
       term_mstatus_trap
-      (asn_handler_ctx_main ∗ asn_iostate_free).
+      (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __unhandled: halt. *)
   Example femtokernel_unhandled_pre :=
-    handler_pre_at unhandled_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at unhandled_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_unhandled_post :=
-    handler_post_to unhandled_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_post_to unhandled_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __rr: restore the frame, swap sp back -- which is what re-establishes
      mscratch = __kernel_stack_top for the next trap -- and mret. mret
@@ -666,7 +774,7 @@ Section Handler.
      MPIE = true, MIE = the old MPIE, exactly as in
      femtokernel_init_post. *)
   Example femtokernel_rr_pre :=
-    handler_pre_at rr_addr (asn_handler_ctx_main ∗ asn_iostate_free).
+    handler_pre_at rr_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_rr_post :=
     femtokernel_handler_post
       (term_var "an" = term_var "mepc")%asn
@@ -676,7 +784,7 @@ Section Handler.
          [nenv term_val ty_privilege User; term_var "mstatus_spp";
                term_val ty.bool true; term_var "mstatus_spie";
                term_var "mstatus_mpie"; term_var "mstatus_sie"])
-      (asn_handler_ctx_exit ∗ asn_iostate_free).
+      (asn_handler_ctx_exit ∗ asn_iostate_idle).
 
   (* ---------------------------------------------------------------------- *)
   (* Layer 1: one VC per block                                              *)
@@ -883,16 +991,29 @@ Section Handler.
      disjunction (or of the RAM/MMIO split of a store), and leftover
      bitvector equalities. Blocks that need more get their own script
      below. *)
+  (* A read whose event overlaps none of the protocol's ranges left the
+     state alone (Mmio_event_prot_dev): replace the state after it by the
+     state before it, so that what is known about the state carries over. *)
+  Ltac io_dev_subst :=
+    match goal with
+    | H : Mmio_event_prot _ _ _ ?s ?s' |- _ =>
+        is_var s';
+        let E := fresh "E" in
+        assert (E : s = s') by (eapply Mmio_event_prot_dev; [ | exact H ]; now vm_compute);
+        clear H; subst s'
+    end.
+
   Ltac solve_handler_step :=
     first
       [ exact I
       | apply decide_withinMMIO_spec; now vm_compute
       | apply IOdev; [ now vm_compute | reflexivity ]
-      | apply IOWreg; [ reflexivity | split; reflexivity
+      | apply IOWreg; [ reflexivity | split; reflexivity | now vm_compute
                       | first [ apply bv2s_s2bv | now vm_compute ] ]
       | split
       | eexists
       | intro
+      | io_dev_subst
       | assumption
       | bv_solve_Ltac.solveBvManual ].
 
@@ -901,6 +1022,41 @@ Section Handler.
       [ progress solve_handler_step
       | solve [ left; repeat solve_handler_step ]
       | solve [ right; repeat solve_handler_step ] ].
+
+  (* The three bits of a protocol state, one value each. *)
+  Lemma bv3_cases (b : bv 3) :
+    b = [bv 0] ∨ b = [bv 1] ∨ b = [bv 2] ∨ b = [bv 3] ∨
+    b = [bv 4] ∨ b = [bv 5] ∨ b = [bv 6] ∨ b = [bv 7].
+  Proof.
+    pose proof (bv.bv_is_wf b) as Hw.
+    change (bv.exp2 3) with 8%N in Hw.
+    assert (bv.bin b = 0%N ∨ bv.bin b = 1%N ∨ bv.bin b = 2%N ∨ bv.bin b = 3%N ∨
+              bv.bin b = 4%N ∨ bv.bin b = 5%N ∨ bv.bin b = 6%N ∨ bv.bin b = 7%N)%type as H by lia.
+    destruct H as [H|[H|[H|[H|[H|[H|[H|H]]]]]]];
+      [ left | do 1 right; left | do 2 right; left | do 3 right; left
+      | do 4 right; left | do 5 right; left | do 6 right; left | do 7 right ];
+      apply bv.bin_inj; exact H.
+  Qed.
+
+  (* A pure goal about one protocol state: try each value. *)
+  Ltac enum_close :=
+    match goal with
+    | s : bv 3 |- _ =>
+        is_var s;
+        destruct (bv3_cases s) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]];
+        vm_compute in *; first [ reflexivity | discriminate | solve [ exfalso; congruence ] ]
+    end.
+
+  (* The button path: dispatch relations nest disjunctions, and a branch
+     the precondition's case rules out has contradictory hypotheses. *)
+  Ltac solve_handler_vb :=
+    repeat first
+      [ progress solve_handler_step
+      | reflexivity
+      | solve [ exfalso; congruence ]
+      | solve [ left; solve_handler_vb ]
+      | solve [ right; solve_handler_vb ]
+      | solve [ enum_close ] ].
 
   (* The sat proofs. Each follows one of three shapes, all established in
      InitChain.v and StopButtonUMode.v:
@@ -988,12 +1144,6 @@ Section Handler.
   Lemma sat__femtobutton0 : safeE vc__femtobutton0.
   Proof. vm_compute. constructor; cbn. solve_handler. Qed.
 
-  (* The store of the new iostate word is a register write (IOWreg); the
-     PLIC accesses are IOdev. *)
-  Lemma sat__femtobutton1 : safeE vc__femtobutton1.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
-
-
   (* GVT's word load sign-extends by 0 bits: bv.sext' v 0 = bv.app v
      (if msb v then ones 0 else zero). Both branches are bv.nil, and
      app_nil_r states the result through an eq_rect on 32 = 32 + 0, which
@@ -1009,6 +1159,84 @@ Section Handler.
   Qed.
 
 
+  (* The accumulator of a state, as term_acc computes it. *)
+  Definition acc_bv (s : bv iostate_bits) : bv 32 :=
+    bv.shiftl (bv.land (bv.zext s) (@bv.of_N 32 6)) (@bv.of_N 32 2).
+
+  Lemma bin_zext_8_32 (v : bv 8) : bv.bin (bv.zext v : bv 32) = bv.bin v.
+  Proof. exact (bv.bin_zext' (n := 24) v). Qed.
+
+  Lemma zext_8_32_inj (v w : bv 8) : (bv.zext v : bv 32) = bv.zext w -> v = w.
+  Proof.
+    intros H. apply bv.bin_inj.
+    rewrite <- (bin_zext_8_32 v), <- (bin_zext_8_32 w), H. reflexivity.
+  Qed.
+
+  (* Reading the event byte v in state s: one case per decoder outcome,
+     with what the decoder's t1 or-ed into the old accumulator makes of
+     it. *)
+  Lemma rx_fold_cases (s : bv iostate_bits) (v : bv 8) :
+    let s' : bv iostate_bits := s2bv (io_fold (bv2s s) v) in
+    ((bv.zext v : bv 32) = [bv 0x72] ∧ bv.lor (acc_bv s) [bv 0x8] = acc_bv s') ∨
+    ((bv.zext v : bv 32) = [bv 0x73] ∧ bv.lor (acc_bv s) [bv 0x10] = acc_bv s') ∨
+    ((bv.zext v : bv 32) ≠ [bv 0x72] ∧ (bv.zext v : bv 32) ≠ [bv 0x73] ∧
+     bv.lor (acc_bv s) [bv 0x18] = acc_bv s').
+  Proof.
+    cbv zeta.
+    destruct (bv.eqb_spec v [bv 0x72]) as [->|H1].
+    { left. split; [ reflexivity | ].
+      destruct (bv3_cases s) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]];
+        vm_compute; reflexivity. }
+    destruct (bv.eqb_spec v [bv 0x73]) as [->|H2].
+    { right; left. split; [ reflexivity | ].
+      destruct (bv3_cases s) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]];
+        vm_compute; reflexivity. }
+    right; right.
+    assert (Hseen : rx_seen v = (true, true)).
+    { unfold rx_seen.
+      destruct (N.eqb_spec (bv.bin v) byte_reset) as [E|_].
+      { exfalso. apply H1, bv.bin_inj. exact E. }
+      destruct (N.eqb_spec (bv.bin v) byte_stop) as [E|_].
+      { exfalso. apply H2, bv.bin_inj. exact E. }
+      reflexivity. }
+    split; [ intros H; apply H1, zext_8_32_inj, H | ].
+    split; [ intros H; apply H2, zext_8_32_inj, H | ].
+    unfold io_fold. rewrite Hseen. cbn [fst snd].
+    destruct (bv3_cases s) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]];
+      vm_compute; reflexivity.
+  Qed.
+
+  (* The low bit of a word as a word. *)
+  Lemma lsb_land1 (w : bv 32) : bv.land w [bv 1] = if bv.lsb w then [bv 1] else [bv 0].
+  Proof.
+    destruct (bv.view w) as [b r]. rewrite lsb_cons.
+    change (@bv.mk 32 1 I) with (@bv.cons 31 true bv.zero).
+    rewrite bv.land_cons. rewrite bv.land_zero_r.
+    destruct b; reflexivity.
+  Qed.
+
+  (* The store of the new iostate word is a register write (IOWreg). The
+     register read gives the old decision (Mmio_event_prot_reg_read); t1 is
+     the accumulator of the state. The new word's low bit is then fixed by
+     the low bit of the old word and the state: split on both, and the
+     decision and io_decide compute. The PLIC accesses are IOdev. *)
+  Lemma sat__femtobutton1 : safeE vc__femtobutton1.
+  Proof.
+    vm_compute. constructor; cbn.
+    intros.
+    match goal with
+    | Hrd : Mmio_event_prot _ ?w IORead ?s0 ?s1 |- _ =>
+        destruct (@Mmio_event_prot_reg_read _ _ _ Hrd) as [Hc Hs]; subst s1;
+        rewrite ?sext'_32_0; rewrite ?lsb_land1;
+        unfold decision_of_word in Hc end.
+        change (@eq Decision (if @bv.lsb 32 v11 then SStop else SGo) (io_decision (bv2s v6))) in Hc.
+        destruct (bv.lsb v11).
+        all: destruct (bv3_cases v6) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]].
+        all: vm_compute in Hc; try discriminate Hc.
+        all: solve_handler_vb.
+  Qed.
+
+
   (* The LED write. Ported from StopButtonUMode's sat__femtohandler_block2.
      The block reads the IO register first: Mmio_event_prot_reg_read turns
      the read's event into "the low bit of the word is the state, and the
@@ -1021,11 +1249,11 @@ Section Handler.
     repeat solve_handler_step.
     rewrite ?sext'_32_0.
     match goal with
-    | Hrd : Mmio_event_prot _ ?w IORead _ _ |- _ =>
-        destruct (@Mmio_event_prot_reg_read _ _ _ Hrd) as [Hc Hs];
+    | Hrd : Mmio_event_prot _ ?w IORead ?s0 ?s1 |- _ =>
+        destruct (@Mmio_event_prot_reg_read _ _ _ Hrd) as [Hc Hs]; subst s1;
         destruct (bv.view w) as [b r]
     end.
-    unfold iostate_of_word in Hc. rewrite lsb_cons in Hc.
+    unfold decision_of_word in Hc. rewrite lsb_cons in Hc.
     change (@bv.mk 32 1 I) with (@bv.cons 31 true bv.zero).
     rewrite bv.land_cons. rewrite bv.land_zero_r.
     unfold Mmio_event_prot.
@@ -1037,15 +1265,24 @@ Section Handler.
       + match goal with |- bv.land _ ?m = _ =>
                           replace m with (@bv.zero 32) by reflexivity; apply bv.land_zero_r end.
       + reflexivity.
-    - (* bit 0 clear: the register says the state is SGo: IOW *)
+    - (* bit 0 clear: the decision is SGo, and the state is idle, so it is
+         io_idle SGo: IOW *)
       eapply IOW; cbn.
       + reflexivity.
       + intros [Heq _]; vm_compute in Heq; discriminate Heq.
       + lia.
-      + rewrite ?Hs. symmetry. exact Hc.
-      + first [ apply bv2s_s2bv | rewrite ?Hs; symmetry; exact Hc ].
+      + match goal with |- context [bv.bin ?x] =>
+                          is_var x; destruct (bv3_cases x) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]
+        end;
+        vm_compute in Hc; try discriminate Hc;
+        try match goal with H : _ = bv.land _ [bv 0x6] |- _ =>
+                              vm_compute in H; discriminate H end;
+        vm_compute; reflexivity.
+      + first [ reflexivity | apply bv2s_s2bv ].
+    - match goal with Hrd : Mmio_event_prot _ _ IORead ?s0 ?s1 |- _ =>
+                        destruct (@Mmio_event_prot_reg_read _ _ _ Hrd) as [_ ->]
+      end; assumption.
   Qed.
-
 
   (* The VC: the parcel read is either MMIO (impossible, v >= adv_addr) or
      RAM. The RAM side holds the PMP check, which the solver has unfolded
@@ -1099,34 +1336,51 @@ Section Handler.
   Proof. vm_compute. constructor; cbn. solve_handler. Qed.
 
   Lemma sat__femtovirq0 : safeE vc__femtovirq0.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   Lemma sat__femtovirqhead : safeE vc__femtovirqhead.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
+  (* The read of the event byte is IORbtn: the state after it is io_fold
+     of the state before (Mmio_event_prot_rx_read), and rx_fold_cases picks
+     the case of the post's relation. *)
   Lemma sat__femtovirqbody : safeE vc__femtovirqbody.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof.
+    vm_compute. constructor; cbn. intros.
+    match goal with
+    | He : Mmio_event_prot _ ?v IORead ?s ?s' |- _ =>
+        pose proof (@Mmio_event_prot_rx_read v s s' He) as Hs'; subst s';
+        destruct (rx_fold_cases s v) as [[Ha Hb]|[[Ha Hb]|[Ha [Hb Hc]]]]
+    end;
+    [ left | right; left | right; right ];
+    repeat split;
+    first [ exact I
+          | symmetry; assumption
+          | assumption
+          | intros E; apply Ha; symmetry; exact E
+          | intros E; apply Hb; symmetry; exact E ].
+  Qed.
 
   Lemma sat__femtovirqtail : safeE vc__femtovirqtail.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   Lemma sat__femtovirqexit : safeE vc__femtovirqexit.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   Lemma sat__femtohb0 : safeE vc__femtohb0.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   Lemma sat__femtohb1 : safeE vc__femtohb1.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   Lemma sat__femtohbother : safeE vc__femtohbother.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   Lemma sat__femtohbisr : safeE vc__femtohbisr.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   Lemma sat__femtohbiss : safeE vc__femtohbiss.
-  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+  Proof. vm_compute. constructor; cbn. solve_handler_vb. Qed.
 
   (* ---------------------------------------------------------------------- *)
   (* Layer 2: one Hoare triple per block                                    *)
