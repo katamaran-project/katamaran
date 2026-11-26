@@ -240,13 +240,35 @@ Proof.
   apply orb_true_iff. right. rewrite Ha. reflexivity.
 Qed.
 
-(* The address ranges the IO protocol is about (Sig.v): the IO register and
-   the LED word. An access that overlaps neither is not constrained by the
-   protocol. A boolean, so that kernel proofs decide it by vm_compute. *)
-Definition ioProtoRanges : list (N * N) := [ioRegRange; Target.io_led_range].
+(* The button byte: the first byte of the receive buffer the button device
+   writes (Target.vq_rx_buf). A one-byte read of it is an input event of the
+   IO protocol (Sig.v). *)
+Definition rxByteRange : N * N := (Target.vq_rx_buf, 1%N).
+Definition rxByteBase : Addr := bv.of_N rxByteRange.1.
+
+(* An access that reads exactly the button byte. *)
+Definition is_rx_access (a : Addr) (n : nat) : bool :=
+  andb (bv.eqb a rxByteBase) (Nat.eqb n 1).
+
+Lemma is_rx_access_spec a n : is_rx_access a n = true <-> a = rxByteBase ∧ n = 1%nat.
+Proof.
+  rewrite /is_rx_access andb_true_iff Nat.eqb_eq.
+  destruct (bv.eqb_spec a rxByteBase); naive_solver.
+Qed.
+
+(* The access [a, a + n) does not overlap the range r. *)
+Definition range_disjoint (r : N * N) (a : Addr) (n : nat) : bool :=
+  orb (Z.of_N (r.1 + r.2) <=? bv.unsigned a)%Z (bv.unsigned a + Z.of_nat n <=? Z.of_N r.1)%Z.
+
+Definition rx_disjoint (a : Addr) (n : nat) : bool := range_disjoint rxByteRange a n.
+
+(* The address ranges the IO protocol is about (Sig.v): the IO register, the
+   LED word and the button byte. An access that overlaps none of them is not
+   constrained by the protocol. A boolean, so that kernel proofs decide it by
+   vm_compute. *)
+Definition ioProtoRanges : list (N * N) := [ioRegRange; Target.io_led_range; rxByteRange].
 Definition proto_disjoint (a : Addr) (n : nat) : bool :=
-  forallb (λ r, orb (Z.of_N (r.1 + r.2) <=? bv.unsigned a)%Z
-                    (bv.unsigned a + Z.of_nat n <=? Z.of_N r.1)%Z) ioProtoRanges.
+  forallb (λ r, range_disjoint r a n) ioProtoRanges.
 (* We dedicate the last word of MMIO memory for shutdown events. *)
 Definition mmioShutdownAddr : Addr := bv.of_N (mmioStartAddr + mmioLenAddr - N.of_nat bytes_per_word)%N.
 Definition isShutdownAddr a : Prop := a = mmioShutdownAddr.

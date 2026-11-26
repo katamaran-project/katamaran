@@ -527,13 +527,15 @@ Section FemtoKernel.
     (* MMIO obligations at a concrete address: the access is MMIO, and its
        event is one the protocol allows -- an access that overlaps neither
        the IO register nor the LED word and leaves the state alone (IOdev),
-       or a write of the IO register, which sets the state to the low bit of
-       the written word (IOWreg; bv2s_s2bv picks the new state). *)
+       or a write of the IO register, which must be the decision the state
+       calls for and sets the state to that decision with no pending button
+       events (IOWreg; all states here are concrete, so vm_compute decides
+       the decision, and bv2s_s2bv picks the new state). *)
     Ltac solve_io_event :=
       first
         [ apply decide_withinMMIO_spec; now vm_compute
         | apply IOdev; [ now vm_compute | reflexivity ]
-        | apply IOWreg; [ reflexivity | split; reflexivity
+        | apply IOWreg; [ reflexivity | split; reflexivity | now vm_compute
                         | first [ apply bv2s_s2bv | now vm_compute ] ] ].
 
     (* Piece a holds the store of 0 to iostate, a write of the IO register:

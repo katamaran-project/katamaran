@@ -928,8 +928,9 @@ Module RiscvPmpIrisInstanceWithContracts.
       { iFrame "Hregs". iExists _. iFrame "Hmem Htra". iPureIntro. exact Hmap. }
       rewrite semTWP_val. iModIntro.
       iFrame "Hstf Hinv". iPureIntro. intuition.
-    - (* Any other address: the abstract device, and a read that leaves the
-         state alone. *)
+    - (* Any other address: the abstract device. A read of the button byte
+         records its events (IORbtn); any other read leaves the state alone
+         (IOR), and it does not touch the button byte (Mmio_read_valid). *)
       assert (Hnreg : ¬ (paddr = ioRegBase ∧ S bytes1 = ioRegLen)).
       { intros Hr%is_reg_access_spec. congruence. }
       destruct (state_tra_read (memory_state μ) paddr (S bytes1)) as [st' rv] eqn:Hdev.
@@ -937,21 +938,48 @@ Module RiscvPmpIrisInstanceWithContracts.
       assert (Hrm : fun_read_mmio μ (S bytes1) paddr
                     = (memory_append_trace (memory_update_state μ st') ev, rv)).
       { cbn [fun_read_mmio]. rewrite Hreg Hdev. reflexivity. }
-      assert (Hev : @Mmio_event_prot (S bytes1) paddr rv IORead s s).
-      { unfold Mmio_event_prot. eapply IOR; [ reflexivity | exact Hnreg | reflexivity ]. }
       iMod (trace.trace_update _ _ (cons ev _) with "[$Htra $Htrf]") as "[Htra Htrf]".
-      iMod ("Hclose" with "[Htrf Hsta Hio]") as "_".
-      { iNext. iExists (bv2s s), _. iFrame "Htrf Hsta Hio". iPureIntro.
-        econstructor; [ exact Hev | exact Hpred ]. }
-      iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro.
-      unfold mem_state_interp.
-      iIntros (res ? ? Hf). rewrite Heq in Hf. cbn - [fun_read_mmio] in Hf.
-      rewrite Hrm in Hf. cbv beta iota zeta in Hf. inversion Hf; subst.
-      iMod "Hclose" as "_". iModIntro.
-      iSplitL "Hregs Hmem Htra".
-      { iFrame "Hregs". iExists _. iFrame "Hmem Htra". iPureIntro. exact Hmap. }
-      rewrite semTWP_val. iModIntro.
-      iFrame "Hstf Hinv". iPureIntro. intuition.
+      destruct (is_rx_access paddr (S bytes1)) eqn:Hrx.
+      + (* The button byte. *)
+        apply is_rx_access_spec in Hrx as [Hpa Hlen].
+        assert (bytes1 = 0) as -> by lia.
+        assert (Hev : @Mmio_event_prot 1 paddr rv IORead s (s2bv (io_fold (bv2s s) rv))).
+        { unfold Mmio_event_prot.
+          eapply IORbtn; [ reflexivity | split; [ exact Hpa | reflexivity ] | apply bv2s_s2bv ]. }
+        iMod (iostate.state_update _ _ (bv2s (s2bv (io_fold (bv2s s) rv))) with "[$Hsta $Hstf]")
+          as "[Hsta Hstf]".
+        iDestruct "Hio" as (v) "[Hcell %Hc]".
+        iMod ("Hclose" with "[Htrf Hsta Hcell]") as "_".
+        { iNext. iExists (bv2s (s2bv (io_fold (bv2s s) rv))), _. iFrame "Htrf Hsta". iSplitR.
+          - iPureIntro. econstructor; [ exact Hev | exact Hpred ].
+          - iExists v. iFrame "Hcell". iPureIntro. rewrite bv2s_s2bv. exact Hc. }
+        iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro.
+        unfold mem_state_interp.
+        iIntros (res ? ? Hf). rewrite Heq in Hf. cbn - [fun_read_mmio] in Hf.
+        rewrite Hrm in Hf. cbv beta iota zeta in Hf. inversion Hf; subst.
+        iMod "Hclose" as "_". iModIntro.
+        iSplitL "Hregs Hmem Htra".
+        { iFrame "Hregs". iExists _. iFrame "Hmem Htra". iPureIntro. exact Hmap. }
+        rewrite semTWP_val. iModIntro.
+        iFrame "Hstf Hinv". iPureIntro. intuition.
+      + (* Anything else: the read misses the button byte. *)
+        assert (Hdis : rx_disjoint paddr (S bytes1) = true).
+        { change (orb (is_rx_access paddr (S bytes1)) (rx_disjoint paddr (S bytes1)) = true) in Hrv.
+          rewrite Hrx in Hrv. exact Hrv. }
+        assert (Hev : @Mmio_event_prot (S bytes1) paddr rv IORead s s).
+        { unfold Mmio_event_prot. eapply IOR; [ reflexivity | exact Hnreg | exact Hdis | reflexivity ]. }
+        iMod ("Hclose" with "[Htrf Hsta Hio]") as "_".
+        { iNext. iExists (bv2s s), _. iFrame "Htrf Hsta Hio". iPureIntro.
+          econstructor; [ exact Hev | exact Hpred ]. }
+        iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro.
+        unfold mem_state_interp.
+        iIntros (res ? ? Hf). rewrite Heq in Hf. cbn - [fun_read_mmio] in Hf.
+        rewrite Hrm in Hf. cbv beta iota zeta in Hf. inversion Hf; subst.
+        iMod "Hclose" as "_". iModIntro.
+        iSplitL "Hregs Hmem Htra".
+        { iFrame "Hregs". iExists _. iFrame "Hmem Htra". iPureIntro. exact Hmap. }
+        rewrite semTWP_val. iModIntro.
+        iFrame "Hstf Hinv". iPureIntro. intuition.
   Qed.
 
   Lemma mmio_write_sound `{!sailGS Σ} {rG : iostateG IOState Σ} `(rB: restrict_bytes bytes) :
@@ -974,15 +1002,15 @@ Module RiscvPmpIrisInstanceWithContracts.
       pose proof Hreg as Hreg'.
       apply is_reg_access_spec in Hreg as [-> Hlen].
       assert (bytes1 = 3) as -> by (unfold ioRegLen, bytes_per_word in Hlen; lia).
-      assert (Hs' : bv2s s' = iostate_of_word data).
-      { exact (@mmio_event_prot_write_reg ev (bv2s s) (bv2s s') eq_refl (conj eq_refl eq_refl) Hprot). }
+      assert (Hs' : bv2s s' = io_idle (decision_of_word data)).
+      { exact (proj2 (@mmio_event_prot_write_reg ev (bv2s s) (bv2s s') eq_refl (conj eq_refl eq_refl) Hprot)). }
       iDestruct "Hio" as (v) "[Hcell _]".
       iMod (RiscvPmpModel2.fun_write_ram_works_mmio _ _ data Hmap with "[$Hcell $Hmem]")
         as (memmap') "(%Hmap' & Hmem & Hcell)".
       iMod ("Hclose" with "[Htrf Hsta Hcell]") as "_".
       { iNext. iExists (bv2s s'), _. iFrame "Htrf Hsta". iSplitR.
         - iPureIntro. econstructor; [ exact Hprot | exact Hpred ].
-        - iExists data. iFrame "Hcell". iPureIntro. symmetry. exact Hs'. }
+        - iExists data. iFrame "Hcell". iPureIntro. rewrite Hs'. reflexivity. }
       assert (Hw : @fun_handle_write_mmio μ 4 ioRegBase data
                    = (true, memory_append_trace (fun_write_ram μ 4 ioRegBase data) ev)).
       { cbn [fun_handle_write_mmio].

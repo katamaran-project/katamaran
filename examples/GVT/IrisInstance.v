@@ -158,7 +158,7 @@ Module RiscvPmpIrisInstancePredicates.
           end
     end.
 
-  Definition s__init : IOState := SGo.
+  Definition s__init : IOState := io_idle SGo.
 
   (* Tut: Note, trace is kept in reverse order *)
   Inductive mmio_trace_state_pred: Trace -> IOState -> Prop :=
@@ -338,10 +338,12 @@ Module RiscvPmpIrisInstancePredicates.
       end%I.
     Global Arguments interp_mmio_ptstommio {width} addr v : simpl never.
 
-    (* The IO register (Base.v): its bytes, holding the protocol state. *)
+    (* The IO register (Base.v): its bytes, holding the protocol state's
+       decision. The pending button events are ghost only: on the board the
+       kernel keeps them in t6 while it walks the virtqueue. *)
     Definition interp_io_register (s : IOState) : iProp Σ :=
       ∃ v : bv (bytes_per_word * byte),
-        @interp_mmio_ptstommio bytes_per_word ioRegBase v ∗ ⌜iostate_of_word v = s⌝.
+        @interp_mmio_ptstommio bytes_per_word ioRegBase v ∗ ⌜decision_of_word v = io_decision s⌝.
 
     (* The IO invariant: the trace satisfies the protocol, ending in the
        current state, and the IO register holds that state. *)
