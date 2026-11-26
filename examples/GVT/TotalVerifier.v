@@ -561,6 +561,52 @@ Section BlockVerificationDerived.
           iIntros (an) "([-> HPOST] & Hpc & Hinstrs & Hnpc)".
           iApply ("Hk" with "[$HPOST $Hpc $Hnpc $Hinstr $Hinstrs]").
     Qed.
+
+    (* The same for a non-empty block, with the continuation under a later:
+       the loop's call to itself after the block's first instruction pays
+       for it (semWP_call_inline_later). This is what a Löb induction over
+       a loop of blocks needs, whose induction hypothesis is under a later.
+       The rest of the block runs through WP_loop_semTripleBlock. *)
+    Lemma WP_loop_semTripleBlock_later : ∀ PRE a instrs POST,
+      instrs ≠ [] ->
+      (exec_instructions_prologue a instrs) -∗
+      (PRE a) -∗
+      semTripleBlock PRE a instrs POST -∗
+      ▷ (∀ an, POST a an ∗ exec_instructions_epilogue a an instrs -∗ WP_loop) -∗
+      WP_loop.
+    Proof.
+      iIntros (PRE a instrs POST Hne) "Hpro HPRE Htrip Hk".
+      destruct instrs as [|instr instrs]; first done.
+      cbn. iDestruct ("Htrip" with "HPRE") as "(_ & Htrip)".
+      iDestruct "Hpro" as "(Hpc & Hinstrs & Hnpc)"; cbn.
+      iDestruct "Hinstrs" as "(Hinstr & Hinstrs)".
+      iSpecialize ("Htrip" with "[$]").
+      iEval (unfold WP_loop).
+      iApply semWP_fun_loop. iSplit; last done. iIntros (Γon δon).
+      iApply semWP_seq.
+      iApply semWP_call_inline. simpl.
+      rewrite semTWP_semWP.
+      iApply (semWP_mono with "Htrip").
+      iIntros ([] ?) "H"; auto.
+      iDestruct "H" as "(%na & (Hpc & Hinstr & Hnpc) & Htrip)".
+      iApply semWP_call_inline_later. iNext.
+      destruct instrs as [|i instrs].
+      - cbn. now iApply ("Hk" with "[$Htrip $Hpc $Hinstr $Hnpc]").
+      - cbn. iDestruct "Htrip" as "(<- & Htrip)".
+        iApply (WP_loop_semTripleBlock (λ _, True)%I _ (i :: instrs)
+                  (λ a' an, ⌜a' = bv.add a bv_instrsize⌝ ∗ POST a an)%I
+                 with "[Hpc Hinstrs Hnpc] [] [Htrip]");
+          auto.
+        { unfold exec_instructions_prologue. cbn. iFrame "Hpc Hinstrs Hnpc". }
+        { iIntros "_". iSplitR; first auto. iIntros "H".
+          iSpecialize ("Htrip" with "H"). iApply (semTWP_mono with "Htrip").
+          iIntros ([] ?); auto.
+          iIntros "(%na & Hepi & H)". iExists na. iFrame "Hepi".
+          iApply (step_n_mono with "H").
+          iIntros (an) "$"; auto. }
+        iIntros (an) "([-> HPOST] & Hpc & Hinstrs & Hnpc)".
+        iApply ("Hk" with "[$HPOST $Hpc $Hnpc $Hinstr $Hinstrs]").
+    Qed.
   End Soundness.
 
 End BlockVerificationDerived.

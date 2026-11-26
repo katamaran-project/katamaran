@@ -472,8 +472,36 @@ Module RiscvPmpIrisInstancePredicates.
       now iApply big_sepS_delete_multi.
     Qed.
 
+    (* From the case study (RiscvPmp/IrisInstance.v). *)
+    Lemma interp_gprs_with_excluded_gen `{sailGS Σ} (exclude1 exclude2 : gset (Reg ty_xlenbits)) :
+      exclude2 ⊆ GPRS ∖ exclude1 ->
+      ([∗ set] r ∈ exclude2, ∃ v, reg_pointsTo r v) ∗ interp_gprs (exclude1 ∪ exclude2) ⊣⊢ interp_gprs exclude1.
+    Proof.
+      intros Hsub1.
+      unfold interp_gprs.
+      iApply bi.wand_iff_sym.
+      rewrite <- difference_difference_l_L.
+      now iApply big_sepS_delete_multi.
+    Qed.
 
-
+    (* Moving between two sets of pinned registers in one step: the
+       registers pinned before but not after are given back, those pinned
+       after but not before are taken out. Both sides own the registers
+       outside S1 ∩ S2. *)
+    Lemma interp_gprs_regroup `{sailGS Σ} (S1 S2 : gset (Reg ty_xlenbits)) :
+      S1 ⊆ GPRS -> S2 ⊆ GPRS ->
+      interp_gprs S1 ∗ ([∗ set] r ∈ S1 ∖ S2, ∃ v, reg_pointsTo r v) ⊣⊢
+      interp_gprs S2 ∗ ([∗ set] r ∈ S2 ∖ S1, ∃ v, reg_pointsTo r v).
+    Proof.
+      intros H1 H2. unfold interp_gprs.
+      rewrite -!big_sepS_union; [ | set_solver | set_solver ].
+    assert (E : (GPRS ∖ S1) ∪ (S1 ∖ S2) = (GPRS ∖ S2) ∪ (S2 ∖ S1)).
+    { apply leibniz_equiv. intros r.
+      rewrite !elem_of_union !elem_of_difference.
+      pose proof (H1 r). pose proof (H2 r).
+      destruct (decide (r ∈ S1)), (decide (r ∈ S2)), (decide (r ∈ GPRS)); tauto. }
+    by rewrite E.
+    Qed.
 
 
     Definition PmpEntryCfg : Set := Pmpcfg_ent * Xlenbits.
