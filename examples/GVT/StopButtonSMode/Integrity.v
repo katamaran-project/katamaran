@@ -164,3 +164,255 @@ Import RiscvPmpShallowExec.
   (* The blocks are non-empty, as WP_loop_semTripleBlock_later needs. *)
   Goal filter_AST femtokernel_virqhead_gen ≠ []%list.
   Proof. vm_compute. discriminate. Qed.
+
+(* ------------------------------------------------------------------------ *)
+(* The handler: code, data, and its two ends                                *)
+(* ------------------------------------------------------------------------ *)
+
+Section HandlerEnds.
+  Context `{sg : sailGS Σ} {rG : iostateG IOState Σ}.
+
+  Import LoopVerification.
+  Import ArchState (ArchState).
+  Import asn.notations.
+
+  (* mmioAddrs is a list of ~80000 addresses (Base.v): cbn must not build it. *)
+  Local Opaque mmioAddrs.
+
+  (* Every handler block at its address. sbi_time_block1 is verified in two
+     pieces (Handler.v); the code is owned in the same two pieces. *)
+  Definition femtokernel_handler_blocks : list (N * Block) :=
+    [ (handler_block0_addr, femtokernel_handler0_gen);
+      (handler_block1_addr, femtokernel_handler1_gen);
+      (handler_block2_addr, femtokernel_handler2_gen);
+      (handler_block3_addr, femtokernel_handler3_gen);
+      (isr_block0_addr, femtokernel_isr0_gen);
+      (isr_block1_addr, femtokernel_isr1_gen);
+      (isr_block2_addr, femtokernel_isr2_gen);
+      (isr_block3_addr, femtokernel_isr3_gen);
+      (mtip_addr, femtokernel_mtip_gen);
+      (forward_s_mode_addr, femtokernel_fwd_gen);
+      (sbi_ecall_block0_addr, femtokernel_sbi0_gen);
+      (sbi_ecall_block1_addr, femtokernel_sbi1_gen);
+      (sbi_ecall_block2_addr, femtokernel_sbi2_gen);
+      (sbi_time_block0_addr, femtokernel_sbitime0_gen);
+      (sbi_time_block1_addr, femtokernel_sbitime1a_gen);
+      (sbitime1b_addr, femtokernel_sbitime1b_gen);
+      (sbi_notsup_addr, femtokernel_sbinotsup_gen);
+      (sbi_srst_addr, femtokernel_sbisrst_gen);
+      (sbi_srst_loop_addr, femtokernel_sbisrstloop_gen);
+      (sbi_done_addr, femtokernel_sbidone_gen);
+      (button_block0_addr, femtokernel_button0_gen);
+      (button_block1_addr, femtokernel_button1_gen);
+      (update_mmio_addr, femtokernel_ummio_gen);
+      (skip_done_loop_addr, femtokernel_skiploop_gen);
+      (skip_done_exit_addr, femtokernel_skipexit_gen);
+      (unhandled_addr, femtokernel_unhandled_gen);
+      (rr_addr, femtokernel_rr_gen);
+      (virtio_irq_block0_addr, femtokernel_virq0_gen);
+      (virtio_irq_head_addr, femtokernel_virqhead_gen);
+      (virtio_irq_body_addr, femtokernel_virqbody_gen);
+      (virtio_irq_tail_addr, femtokernel_virqtail_gen);
+      (virtio_irq_exit_addr, femtokernel_virqexit_gen);
+      (handle_byte_block0_addr, femtokernel_hb0_gen);
+      (handle_byte_block1_addr, femtokernel_hb1_gen);
+      (handle_byte_other_addr, femtokernel_hbother_gen);
+      (handle_byte_is_r_addr, femtokernel_hbisr_gen);
+      (handle_byte_is_s_addr, femtokernel_hbiss_gen) ]%list.
+
+  Definition handler_code : iProp Σ :=
+    [∗ list] ab ∈ femtokernel_handler_blocks, ptsto_instrs (bv.of_N ab.1) (filter_AST ab.2).
+
+  (* A block lemma takes the whole code, runs its own block from it and
+     gives it back. *)
+  Lemma handler_code_take (a : N) (b : Block) :
+    (a, b) ∈ femtokernel_handler_blocks ->
+    handler_code ⊢ ptsto_instrs (bv.of_N a) (filter_AST b) ∗
+                   (ptsto_instrs (bv.of_N a) (filter_AST b) -∗ handler_code).
+  Proof.
+    intros [i Hi]%list_elem_of_lookup.
+    unfold handler_code.
+    exact (big_sepL_lookup_acc _ _ i (a, b) Hi).
+  Qed.
+
+  (* What the handler owns between traps, besides its code: the stack
+     frame, rx_used_seen, the spilled-ra word, the IO-protocol state (no
+     button event pending) and the IO invariant. *)
+  Definition asn_handler_data {Σ'} : Assertion Σ' :=
+    asn_handler_frame ∗
+    (∃ "v", term_val ty_xlenbits (bv.of_N rx_used_seen_addr) ↦ₘ term_var "v") ∗
+    asn_frame_word frame_ra_addr ∗
+    asn_iostate_idle ∗
+    asn.chunk (chunk_user (mmio_state_trace bytes_per_word) [env]).
+
+  Definition handler_data : iProp Σ :=
+    asn.interpret (@asn_handler_data [ctx]) [env].
+
+  #[local] Typeclasses Opaque handler_code handler_data ptsto_instrs.
+
+  (* The machine state the adversary runs in: the CSRs init_block0 set and
+     the handler never changes are fixed (mtvec, the PMP entries, and
+     mscratch, which rr restores), the rest is whatever it is. *)
+  Definition femto_mstate (ms : ArchState.MState) : ArchState.MState :=
+    {| ArchState.mtvec      := bv.of_N handler_block0_addr;
+       ArchState.pmpentries := smode_pmpentries;
+       ArchState.mpp        := ArchState.mpp ms;
+       ArchState.mcause     := ArchState.mcause ms;
+       ArchState.mtval      := ArchState.mtval ms;
+       ArchState.mscratch   := bv.of_N kernel_stack_top_addr;
+       ArchState.mepc       := ArchState.mepc ms;
+       ArchState.mpie       := ArchState.mpie ms;
+       ArchState.mie        := ArchState.mie ms;
+       ArchState.mideleg    := ArchState.mideleg ms;
+       ArchState.medeleg    := ArchState.medeleg ms |}.
+
+  Definition femto_archstate (priv : Privilege) (ms : ArchState.MState) (ss : ArchState.SState)
+    (pc : Xlenbits) : ArchState :=
+    {| ArchState.m := priv; ArchState.mstate := femto_mstate ms;
+       ArchState.sstate := ss; ArchState.pc := pc |}.
+
+  (* Handling the next trap is safe. *)
+  Definition femto_handler_cont : iProp Σ :=
+    ∀ priv ms ss pc, ⌜priv ≠ Machine⌝ -∗
+      handler_code -∗ handler_data -∗
+      M_Trap (femto_archstate priv ms ss pc) -∗ WP_loop.
+
+  Lemma loop_pre_WP_loop (archstate : ArchState) :
+    loop_pre archstate ⊢ WP_loop.
+  Proof.
+    iIntros "H".
+    iApply (semWP_mono with "[H]").
+    { iApply (valid_semTriple_loop with "H"). }
+    by iIntros.
+  Qed.
+
+  Definition asn_iprop_pre (asn : Assertion (Σ__csrs ▻▻ ["a" :: ty_xlenbits]))
+    (csrs : CSRVals) (addr : N) : iProp Σ :=
+    asn.interpret asn (CSRVals_Valuation csrs).["a" ∷ ty_xlenbits ↦ bv.of_N addr].
+
+  (* The exit: rr restores the trapped context and mrets into it. Its post
+     is the step contract's precondition in the state the adversary
+     resumes in; the trap case of the loop goes back to the handler. *)
+  Lemma femtokernel_rr_safe (csrs : CSRVals) (Hmpp : vmstatus_mpp csrs ≠ Machine) :
+    ⊢ exec_instructions_prologue (bv.of_N rr_addr) (filter_AST femtokernel_rr_gen) -∗
+      asn_iprop_pre femtokernel_rr_pre csrs rr_addr -∗
+      interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries User -∗
+      (ptsto_instrs (bv.of_N rr_addr) (filter_AST femtokernel_rr_gen) -∗ handler_code) -∗
+      ▷ femto_handler_cont -∗
+      WP_loop.
+  Proof.
+    iIntros "Hpro Hpre HaccU Hcode Hk".
+    iPoseProof (contract_femtorr_verified (bv.of_N rr_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "Hpro Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & (Hcurpriv & Hmtvec & Hmcause & Hmepc & Hmie & [%vmip Hmip]
+                            & [%vmtval Hmtval] & Hmideleg & Hmedeleg & Hsepc & Hscause & Hsscratch
+                            & Hstvec & Hmstatus) & (Hpmp & Hframe & Hrx & Hinv)
+                           & ((Hgprs & Hmscratch & Hfra) & Hidle))".
+    subst an.
+    iAssert (interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries (vmstatus_mpp csrs))
+      with "[HaccU]" as "Hacc".
+    { iApply (interp_pmp_addr_access_not_machine with "HaccU");
+        first [ discriminate | exact Hmpp ]. }
+    iApply (loop_pre_WP_loop
+              (femto_archstate (vmstatus_mpp csrs)
+                 {| ArchState.mtvec      := bv.of_N handler_block0_addr;
+                    ArchState.pmpentries := smode_pmpentries;
+                    ArchState.mpp        := User;
+                    ArchState.mcause     := vmcause csrs;
+                    ArchState.mtval      := vmtval;
+                    ArchState.mscratch   := bv.of_N kernel_stack_top_addr;
+                    ArchState.mepc       := vmepc csrs;
+                    ArchState.mpie       := true;
+                    ArchState.mie        := vmstatus_mpie csrs;
+                    ArchState.mideleg    := vmideleg csrs;
+                    ArchState.medeleg    := vmedeleg csrs |}
+                 {| ArchState.stvec    := vstvec csrs;
+                    ArchState.spp      := vmstatus_spp csrs;
+                    ArchState.scause   := vscause csrs;
+                    ArchState.sscratch := vsscratch csrs;
+                    ArchState.sepc     := vsepc csrs;
+                    ArchState.spie     := vmstatus_spie csrs;
+                    ArchState.sie      := vmstatus_sie csrs |}
+                 (vmepc csrs))).
+    unfold loop_pre.
+    iSplitR "Hk Hcode Hinstrs Hframe Hrx Hfra Hidle Hinv".
+    { unfold Step_pre; cbn - [interp_pmp_entries].
+      (* as in StopButtonUMode.v: the step contract's gprs chunk as the
+         handler's register points-tos *)
+      rewrite gprs_equiv.
+      iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc
+              Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause".
+      auto. }
+    iSplitR.
+    { iIntros "!> H'". iDestruct (M_CSRMod_machine with "H'") as %Heq. cbn in Heq. contradiction. }
+    iSplitL "Hk Hcode Hinstrs Hframe Hrx Hfra Hidle Hinv".
+    { iIntros "!> Htrap".
+      iApply ("Hk" $! (vmstatus_mpp csrs) with "[//] [Hcode Hinstrs] [Hframe Hrx Hfra Hidle Hinv] Htrap").
+      - iApply ("Hcode" with "Hinstrs").
+      - unfold handler_data, asn_handler_data. cbn - [interp_ptstomem].
+        iFrame "Hframe Hrx Hfra Hidle Hinv". }
+    iSplitR.
+    { iIntros "!> H'". iDestruct (MRET_machine with "H'") as %Heq. cbn in Heq. contradiction. }
+    iIntros "!> H'". iDestruct (SRET_machine with "H'") as %Heq. cbn in Heq. contradiction.
+  Qed.
+
+  (* What every block lemma states: from its precondition, at its address,
+     with the handler's code, the adversary's PMP access (passed through to
+     rr) and the next trap's continuation, the machine runs safely. *)
+
+  Definition block_safe (pre : Assertion (Σ__csrs ▻▻ ["a" :: ty_xlenbits])) (addr : N) : iProp Σ :=
+    (∀ csrs, ⌜vmstatus_mpp csrs ≠ Machine⌝ -∗
+      reg_pointsTo pc (bv.of_N addr) -∗ bi_exist (λ npc : Val ty_xlenbits, reg_pointsTo nextpc npc) -∗
+      handler_code -∗
+      interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries User -∗
+      asn_iprop_pre pre csrs addr -∗
+      ▷ femto_handler_cont -∗
+      WP_loop)%I.
+
+  (* The entry: a trap from S- or U-mode lands at handler_block0 in the
+     state its precondition describes. The CSRs the trap left are the
+     valuation. *)
+  Lemma femtokernel_trap_entry (priv : Privilege) ms ss pc :
+    priv ≠ Machine ->
+    ⊢ M_Trap (femto_archstate priv ms ss pc) -∗
+      handler_code -∗ handler_data -∗
+      block_safe femtokernel_handler0_pre handler_block0_addr -∗
+      ▷ femto_handler_cont -∗
+      WP_loop.
+  Proof.
+    iIntros (Hpriv) "Htrap Hcode Hdata Hsafe Hk".
+    iDestruct (M_Trap_SU_irrelevant (femto_archstate priv ms ss pc)
+                 (femto_archstate User ms ss pc) Hpriv
+                 ltac:(cbn; discriminate) eq_refl with "Htrap") as "Htrap".
+    iEval (unfold M_Trap, transition; cbn - [interp_ptstomem interp_pmp_entries]) in "Htrap".
+    iDestruct "Htrap" as "(HaccU & Hgprs & Hpmp & [%c_mie Hmie] & [%c_mip Hmip] & Hcurpriv
+                           & Hpc & Hnpc & Hmtvec & [%c_stvec Hstvec]
+                           & [%c_spp [%c_mpie [%c_spie [%c_sie [%c_mpp (Hmstatus & [%Hmpp _])]]]]]
+                           & [%c_mepc Hmepc] & [%c_sepc Hsepc] & Hmideleg & Hmedeleg & Hmscratch
+                           & [%c_mcause Hmcause] & [%c_mtval Hmtval] & [%c_sscratch Hsscratch]
+                           & [%c_scause Hscause])".
+    set (csrs := {| vmtvec := bv.of_N handler_block0_addr; vmcause := c_mcause;
+                    vmscratch := bv.of_N kernel_stack_top_addr; vmepc := c_mepc;
+                    vmie := c_mie; vmip := c_mip;
+                    vmstatus_mpie := c_mpie; vmstatus_mpp := c_mpp; vmstatus_spp := c_spp;
+                    vmstatus_spie := c_spie; vmstatus_sie := c_sie;
+                    vmideleg := ArchState.mideleg ms; vmedeleg := ArchState.medeleg ms;
+                    vscause := c_scause; vsscratch := c_sscratch; vsepc := c_sepc;
+                    vstvec := c_stvec |}).
+    iPoseProof (gprs_equiv (CSRVals_Valuation csrs).["a" ∷ ty_xlenbits ↦ bv.of_N handler_block0_addr] ∅
+                  with "Hgprs") as "Hgprs".
+    iApply ("Hsafe" $! csrs with "[] Hpc [Hnpc] Hcode HaccU [-Hk] Hk").
+    - iPureIntro. exact Hmpp.
+    - iExists _. iExact "Hnpc".
+    - unfold asn_iprop_pre, handler_data, asn_handler_data.
+      iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hdata".
+      iDestruct "Hdata" as "(Hframe & Hrx & Hfra & Hidle & Hinv)".
+      cbn - [interp_ptstomem interp_pmp_entries].
+      iFrame "Hcurpriv Hmtvec Hmcause Hmepc Hmie Hmip Hmtval Hmideleg Hmedeleg Hsepc Hscause
+              Hsscratch Hstvec Hmstatus Hpmp Hframe Hrx Hinv Hgprs Hmscratch Hfra Hidle".
+      auto.
+  Qed.
+
+End HandlerEnds.

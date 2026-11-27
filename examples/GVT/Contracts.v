@@ -204,7 +204,7 @@ Module Import RiscvPmpSpecification.
                   ∃ "new_sepc", sepc ↦ term_var "new_sepc" ∗
                   mideleg ↦ term_var "mideleg" ∗
                   medeleg ↦ term_var "medeleg" ∗
-                  ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
+                  mscratch ↦ term_var "mscratch" ∗ (* a trap leaves mscratch alone *)
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
                   ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "new_sscratch", sscratch ↦ term_var "new_sscratch" ∗
@@ -989,7 +989,7 @@ Module Import RiscvPmpSpecification.
                   ∃ "new_sepc", sepc ↦ term_var "new_sepc" ∗
                   mideleg       ↦ term_var "mideleg" ∗
                   medeleg       ↦ term_var "medeleg" ∗
-                  ∃ "mscratch", mscratch ↦ term_var "mscratch" ∗
+                  mscratch ↦ term_var "mscratch" ∗ (* a trap leaves mscratch alone *)
                   ∃ "mcause", mcause ↦ term_var "mcause" ∗
                   ∃ "mtval", mtval  ↦ term_var "mtval" ∗
                   ∃ "new_sscratch", sscratch ↦ term_var "new_sscratch" ∗
