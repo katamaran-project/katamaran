@@ -579,4 +579,225 @@ Section HandlerEnds.
       iSplitR; [ done | iExact "Hpost" ].
   Qed.
 
+  (* __sbi_srst loop: halts by jumping to itself, as unhandled. *)
+  Lemma femtokernel_sbisrstloop_safe :
+    ⊢ block_safe femtokernel_sbisrstloop_pre sbi_srst_loop_addr.
+  Proof.
+    iLöb as "IH".
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iDestruct (handler_code_take (a := sbi_srst_loop_addr) (b := femtokernel_sbisrstloop_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    assert (Hne : filter_AST femtokernel_sbisrstloop_gen ≠ []%list) by (vm_compute; discriminate).
+    iPoseProof (contract_femtosbisrstloop_verified (bv.of_N sbi_srst_loop_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock_later with "[$Hpc $Hinstrs $Hnpc] Hpre H"). exact Hne.
+    iClear "H".
+    iIntros "!>" (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst.
+    iApply ("IH" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_done -> rr *)
+  Lemma femtokernel_sbidone_safe :
+    ⊢ block_safe femtokernel_sbidone_pre sbi_done_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_rr_block_safe as "Hnext".
+    iDestruct (handler_code_take (a := sbi_done_addr) (b := femtokernel_sbidone_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbidone_verified (bv.of_N sbi_done_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst.
+    iApply ("Hnext" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_ecall block 2 -> sbi_done *)
+  Lemma femtokernel_sbi2_safe :
+    ⊢ block_safe femtokernel_sbi2_pre sbi_ecall_block2_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbidone_safe as "Hnext".
+    iDestruct (handler_code_take (a := sbi_ecall_block2_addr) (b := femtokernel_sbi2_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbi2_verified (bv.of_N sbi_ecall_block2_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst.
+    iApply ("Hnext" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_notsup -> sbi_done *)
+  Lemma femtokernel_sbinotsup_safe :
+    ⊢ block_safe femtokernel_sbinotsup_pre sbi_notsup_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbidone_safe as "Hnext".
+    iDestruct (handler_code_take (a := sbi_notsup_addr) (b := femtokernel_sbinotsup_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbinotsup_verified (bv.of_N sbi_notsup_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst.
+    iApply ("Hnext" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_time block 1, second piece -> sbi_done *)
+  Lemma femtokernel_sbitime1b_safe :
+    ⊢ block_safe femtokernel_sbitime1b_pre sbitime1b_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbidone_safe as "Hnext".
+    iDestruct (handler_code_take (a := sbitime1b_addr) (b := femtokernel_sbitime1b_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbitime1b_verified (bv.of_N sbitime1b_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst.
+    iApply ("Hnext" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_time block 1, first piece -> second piece *)
+  Lemma femtokernel_sbitime1a_safe :
+    ⊢ block_safe femtokernel_sbitime1_pre sbi_time_block1_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbitime1b_safe as "Hnext".
+    iDestruct (handler_code_take (a := sbi_time_block1_addr) (b := femtokernel_sbitime1a_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbitime1a_verified (bv.of_N sbi_time_block1_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst.
+    iApply ("Hnext" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_time block 0: not supported, or set the timer *)
+  Lemma femtokernel_sbitime0_safe :
+    ⊢ block_safe femtokernel_sbitime0_pre sbi_time_block0_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbinotsup_safe as "Htaken".
+    iPoseProof femtokernel_sbitime1a_safe as "Hfall".
+    iDestruct (handler_code_take (a := sbi_time_block0_addr) (b := femtokernel_sbitime0_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbitime0_verified (bv.of_N sbi_time_block0_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([[%Han _]|[%Han _]] & Hpost)"; subst.
+    - iApply ("Htaken" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+    - iApply ("Hfall" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_srst: not supported, or halt *)
+  Lemma femtokernel_sbisrst_safe :
+    ⊢ block_safe femtokernel_sbisrst_pre sbi_srst_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbinotsup_safe as "Htaken".
+    iPoseProof femtokernel_sbisrstloop_safe as "Hfall".
+    iDestruct (handler_code_take (a := sbi_srst_addr) (b := femtokernel_sbisrst_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbisrst_verified (bv.of_N sbi_srst_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([[%Han _]|[%Han _]] & Hpost)"; subst.
+    - iApply ("Htaken" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+    - iApply ("Hfall" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_ecall block 1: srst, or on to block 2 *)
+  Lemma femtokernel_sbi1_safe :
+    ⊢ block_safe femtokernel_sbi1_pre sbi_ecall_block1_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbisrst_safe as "Htaken".
+    iPoseProof femtokernel_sbi2_safe as "Hfall".
+    iDestruct (handler_code_take (a := sbi_ecall_block1_addr) (b := femtokernel_sbi1_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbi1_verified (bv.of_N sbi_ecall_block1_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([[%Han _]|[%Han _]] & Hpost)"; subst.
+    - iApply ("Htaken" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+    - iApply ("Hfall" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* __sbi_ecall block 0: skips the ecall (mepc + 4), then dispatches.
+     The successors run at the valuation with that mepc. *)
+  Lemma femtokernel_sbi0_safe :
+    ⊢ block_safe femtokernel_sbi0_pre sbi_ecall_block0_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbitime0_safe as "Htaken".
+    iPoseProof femtokernel_sbi1_safe as "Hfall".
+    iDestruct (handler_code_take (a := sbi_ecall_block0_addr) (b := femtokernel_sbi0_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtosbi0_verified (bv.of_N sbi_ecall_block0_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    set (csrs' := {| vmtvec := vmtvec csrs; vmcause := vmcause csrs;
+                     vmscratch := vmscratch csrs;
+                     vmepc := bv.add (vmepc csrs) (bv.of_N 4);
+                     vmie := vmie csrs; vmip := vmip csrs;
+                     vmstatus_mpie := vmstatus_mpie csrs; vmstatus_mpp := vmstatus_mpp csrs;
+                     vmstatus_spp := vmstatus_spp csrs;
+                     vmstatus_spie := vmstatus_spie csrs; vmstatus_sie := vmstatus_sie csrs;
+                     vmideleg := vmideleg csrs; vmedeleg := vmedeleg csrs;
+                     vscause := vscause csrs; vsscratch := vsscratch csrs;
+                     vsepc := vsepc csrs; vstvec := vstvec csrs |}).
+    iDestruct "Hpost" as "([[%Han _]|[%Han _]] & Hpost)"; subst an.
+    - iApply ("Htaken" $! csrs' with "[] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      { iPureIntro. exact Hmpp. }
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+    - iApply ("Hfall" $! csrs' with "[] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      { iPureIntro. exact Hmpp. }
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
 End HandlerEnds.
