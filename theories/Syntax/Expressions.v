@@ -187,10 +187,10 @@ Module Type ExpressionsOn (Import TY : Types).
   Notation "e1 <= e2" := (exp_binop (bop.relop bop.le) e1 e2) : exp_scope.
   Notation "e1 < e2" := (exp_binop (bop.relop bop.lt) e1 e2) : exp_scope.
 
-  Notation "e1 >=ˢ e2" := (exp_binop (bop.relop bop.bvule) e2 e1) : exp_scope.
-  Notation "e1 >ˢ e2" := (exp_binop (bop.relop bop.bvult) e2 e1) : exp_scope.
-  Notation "e1 <ˢ e2" := (exp_binop (bop.relop bop.bvult) e1 e2) : exp_scope.
-  Notation "e1 <=ˢ e2" := (exp_binop (bop.relop bop.bvule) e1 e2) : exp_scope.
+  Notation "e1 >=ˢ e2" := (exp_binop (bop.relop bop.bvsle) e2 e1) : exp_scope.
+  Notation "e1 >ˢ e2" := (exp_binop (bop.relop bop.bvslt) e2 e1) : exp_scope.
+  Notation "e1 <ˢ e2" := (exp_binop (bop.relop bop.bvslt) e1 e2) : exp_scope.
+  Notation "e1 <=ˢ e2" := (exp_binop (bop.relop bop.bvsle) e1 e2) : exp_scope.
 
   Notation "e1 >=ᵘ e2" := (exp_binop (bop.relop bop.bvule) e2 e1) : exp_scope.
   Notation "e1 >ᵘ e2" := (exp_binop (bop.relop bop.bvult) e2 e1) : exp_scope.
