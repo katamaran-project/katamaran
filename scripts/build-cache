@@ -516,8 +516,11 @@ def download(nar, tmp):
 def worktrees():
     """The roots of all checkouts of this repository."""
     out = git("worktree", "list", "--porcelain")
-    return [l.split(" ", 1)[1] for l in out.splitlines()
-            if l.startswith("worktree ")]
+    # Skip checkouts whose directory is gone (`git worktree list` still
+    # lists them until `git worktree prune`).
+    return [r for r in (l.split(" ", 1)[1] for l in out.splitlines()
+                        if l.startswith("worktree "))
+            if os.path.isdir(r)]
 
 
 def checkouts(dst, roots, skipped):
