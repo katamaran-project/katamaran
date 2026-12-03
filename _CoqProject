@@ -27,6 +27,9 @@ case_study/MinimalCaps/Contracts/Verification.v
 case_study/MinimalCaps/Contracts/Statistics.v
 case_study/MinimalCaps/Model.v
 case_study/MinimalCaps/LoopVerification.v
+case_study/MinimalCaps/BlockVer/Spec.v
+case_study/MinimalCaps/BlockVer/Verifier.v
+case_study/MinimalCaps/BlockVer/Examples.v
 -Q case_study/RiscvPmp Katamaran.RiscvPmp
 case_study/RiscvPmp/Base.v
 case_study/RiscvPmp/Machine.v
@@ -92,6 +95,7 @@ theories/Iris/BinaryResources.v
 theories/Iris/BinaryWeakestPre.v
 theories/Iris/BinaryAdequacy.v
 theories/Iris/BinaryInstance.v
+theories/MicroSail/BlockVerifier.v
 theories/MicroSail/RefineExecutor.v
 theories/MicroSail/ShallowExecutor.v
 theories/MicroSail/ShallowSoundness.v
