@@ -1207,4 +1207,90 @@ Section HandlerEnds.
       iExact "Hctx".
   Qed.
 
+  (* ---- the exception path ---------------------------------------------- *)
+
+  (* __update_mmio: the LED write, then on into __skip_done *)
+  Lemma femtokernel_ummio_safe :
+    ⊢ block_safe femtokernel_ummio_pre update_mmio_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_skip0_safe as "Hnext".
+    iDestruct (handler_code_take (a := update_mmio_addr) (b := femtokernel_ummio_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtoummio_verified (bv.of_N update_mmio_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* handler_block3 -> __skip_done *)
+  Lemma femtokernel_handler3_safe :
+    ⊢ block_safe femtokernel_handler3_pre handler_block3_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_skip0_safe as "Hnext".
+    iDestruct (handler_code_take (a := handler_block3_addr) (b := femtokernel_handler3_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtohandler3_verified (bv.of_N handler_block3_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+    iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* handler_block2: an LED fault -> __update_mmio; else block 3 *)
+  Lemma femtokernel_handler2_safe :
+    ⊢ block_safe femtokernel_handler2_pre handler_block2_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_ummio_safe as "Htaken".
+    iPoseProof femtokernel_handler3_safe as "Hfall".
+    iDestruct (handler_code_take (a := handler_block2_addr) (b := femtokernel_handler2_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtohandler2_verified (bv.of_N handler_block2_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([[%Han _]|[%Han _]] & Hpost)"; subst an.
+    - iApply ("Htaken" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+    - iApply ("Hfall" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* handler_block1: an S-mode ecall -> SBI; else block 2 *)
+  Lemma femtokernel_handler1_safe :
+    ⊢ block_safe femtokernel_handler1_pre handler_block1_addr.
+  Proof.
+    iIntros (csrs Hmpp) "Hpc Hnpc Hcode Hacc Hpre Hk".
+    iPoseProof femtokernel_sbi0_safe as "Htaken".
+    iPoseProof femtokernel_handler2_safe as "Hfall".
+    iDestruct (handler_code_take (a := handler_block1_addr) (b := femtokernel_handler1_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    iPoseProof (contract_femtohandler1_verified (bv.of_N handler_block1_addr) csrs) as "H".
+    iApply (WP_loop_semTripleBlock with "[$Hpc $Hinstrs $Hnpc] Hpre H"). iClear "H".
+    iIntros (an) "(Hpost & Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([[%Han _]|[%Han _]] & Hpost)"; subst an.
+    - iApply ("Htaken" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+    - iApply ("Hfall" $! csrs with "[//] Hpc [$Hnpc] Hcode Hacc [Hpost] Hk").
+      iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+      iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
 End HandlerEnds.
