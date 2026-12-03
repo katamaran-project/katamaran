@@ -26,7 +26,8 @@
 (* SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.               *)
 (******************************************************************************)
 
-(* Small blocks verified with the symbolic MinimalCaps block verifier. *)
+(* Small blocks verified with the symbolic MinimalCaps block verifier, and
+   one of them carried over to the Iris model with the soundness theorem. *)
 
 From Stdlib Require Import
      Lists.List
@@ -35,13 +36,18 @@ From Stdlib Require Import
      ZArith.ZArith.
 From Katamaran Require Import
      Notations
+     Iris.Instance
+     Iris.Base
      Sep.Hoare
      Symbolic.Propositions
      MicroSail.BlockVerifier
      MinimalCaps.BlockVer.Verifier
+     MinimalCaps.BlockVer.Soundness
      MinimalCaps.Logic
      MinimalCaps.Machine
+     MinimalCaps.Model
      MinimalCaps.Sig.
+From iris.proofmode Require Import string_ident proofmode.
 
 Set Implicit Arguments.
 Import ctx.notations.
@@ -140,5 +146,29 @@ Module Examples.
       (reg1 ↦ term_inl (term_var "x" + term_val ty.int 2) ∗
        asn_pc_moved (term_val ty.int 2))%asn.
   Proof. solve_vc. Qed.
+
+  (* [valid_addi_twice] in the Iris model: if the two instructions are in
+     memory at the pc, the block increments R1 by two and moves the cursor of
+     the pc by two, or the machine fails. *)
+  Section Sound.
+    Import MinCapsIrisPrelims MinCapsIrisBase MinCapsBlockVerifSound.
+    Context `{sg : sailGS Σ}.
+
+    Lemma sound_addi_twice (x : Z) :
+      ⊢ semTripleBlock (fun _ => reg_pointsTo reg1 (inl x))
+          [addi R1 R1 1; addi R1 R1 1]%list
+          (fun a an => reg_pointsTo reg1 (inl (x + 2)%Z) ∗
+                       match a with
+                       | MkCap p b e c => ⌜an = MkCap p b e (c + 2)%Z⌝
+                       end)%I.
+    Proof.
+      iIntros (a) "(Hpre & Hpc & Hinstrs) Hk".
+      iApply (sound_sblock_verification_condition valid_addi_twice [env].["x"∷ty.int ↦ x]
+                with "[$Hpre $Hpc $Hinstrs]").
+      iIntros (an) "(Hpc & Hinstrs & Hpost)".
+      iApply ("Hk" with "[$Hpc $Hinstrs Hpost]").
+      destruct a. cbn. by iDestruct "Hpost" as "($ & $ & _)".
+    Qed.
+  End Sound.
 
 End Examples.
