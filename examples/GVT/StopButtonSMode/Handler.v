@@ -114,9 +114,15 @@ Import RiscvPmpShallowExec.
 
    CONTROL-FLOW GRAPH, with the pinned context on each edge:
 
-     handler_block0 -+-> handler_block1 -+-> handler_block2 -+-> handler_block3 -> skip_done_loop
+     handler_block0 -+-> handler_block1 -+-> handler_block2 -+-> handler_block3 -> skip_done
        (saves the    |     (ecall?)      |   (LED fault?)    |
-        frame)       |                   |                   +-> update_mmio -> skip_done_loop
+        frame)       |                   |                   +-> update_mmio -> skip_done
+                     |                   |
+                     |                   |   skip_done: block0 (odd?) -> block1 (< adv ROM?)
+                     |                   |     -> block2 (< kernel RAM? read) -> block3 (< adv RAM?)
+                     |                   |     -> block4 (>= RAM end?) -> read -+-> set -> rr
+                     |                   |                                      +-> read32 -> set
+                     |                   |     every check can go to reflect -> forward_s_mode
                      |                   +-> sbi_ecall_block0 ...
                      +-> isr_block0 -+-> isr_block1/2/3 -> mtip / forward_s_mode / unhandled
                                      +-> button_block0 -> virtio_irq_block0 -> head <-> body/tail
@@ -450,7 +456,7 @@ Section Handler.
   Example femtokernel_handler3_pre :=
     handler_pre_at handler_block3_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_handler3_post :=
-    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
+    handler_post_to skip_done_block0_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __isr: interrupt dispatch. isr_block0 reads BUTTON_INTERRUPT, a
      device register outside the protocol's ranges, so the read's event
@@ -712,15 +718,17 @@ Section Handler.
   Example femtokernel_ummio_pre :=
     handler_pre_at update_mmio_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
   Example femtokernel_ummio_post :=
-    handler_post_to skip_done_loop_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
+    handler_post_to skip_done_block0_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
-  (* __skip_done: advance mepc past the trapping instruction. The loop
-     reads the parcel at mepc, which is a symbolic address: the block
-     needs the halfword there and bounds placing it in adversary memory
-     (that is where a delegated-then-undelegated S-mode fault's mepc
-     points; the composition layer must establish this). t0 is pinned
-     across the loop exit because skip_done_exit builds the new mepc from
-     it.
+  (* __skip_done: advance mepc past the trapping instruction. The checks
+     (blocks 0-4) send every mepc outside adversary ROM and adversary RAM,
+     and every odd one, to __skip_reflect; each check's fall-through keeps
+     its branch condition, so that __skip_read is reached only with mepc
+     in one of the two regions. __skip_read reads the parcel at mepc,
+     which is a symbolic address: it needs the halfword there (the
+     composition borrows it from the adversary's memory, which the checks
+     make possible, and gets it back in the post) and the bounds that
+     place it in adversary memory. t0 holds mepc through the checks.
 
      The parcel facts are a notation, like term_mstatus_trap, so they
      elaborate in both the pre and the post context. The %asn scopes are
@@ -734,33 +742,104 @@ Section Handler.
                = term_binop bop.times (term_val ty.int 2%Z) (term_var "k"))%asn ∗
      (∃ "w", asn.chunk (chunk_user (ptstomem 2) [term_var "mepc"; term_var "w"])))%asn.
 
-  Example femtokernel_skiploop_pre :=
-    handler_pre_at skip_done_loop_addr
-      (asn_mepc_parcel ∗ asn_handler_ctx_main ∗ asn_iostate_idle).
-  Example femtokernel_skiploop_post :=
-    femtokernel_handler_post
-      (asn_an2 skip_done_loop_addr skip_done_exit_addr)
-      (term_val ty_privilege Machine) (term_var "mepc") term_mstatus_trap
-      (asn_mepc_parcel ∗
-       asn_regs_ptsto {[x2; x5]} ∗
-       x2 ↦ term_val ty_xlenbits (bv.of_N frame_addr) ∗
-       x5 ↦ (term_var "mepc" +ᵇ term_val ty_xlenbits (bv.of_N 2)) ∗
-       (∃ "v", mscratch ↦ term_var "v") ∗
-       asn_frame_word frame_ra_addr ∗ asn_iostate_idle).
+  (* mepc in t0, between the checks *)
+  Local Notation asn_skip_ctx :=
+    (asn_handler_ctx_main_with {[x2; x5]} ∗ x5 ↦ term_var "mepc" ∗ asn_iostate_idle)%asn.
+  (* The checks' branch conditions, as the branches state them. *)
+  Local Notation asn_mepc_even :=
+    (term_binop bop.bvand (term_var "mepc") (term_val ty_xlenbits [bv 1])
+       = term_val ty_xlenbits [bv 0])%asn.
+  Local Notation asn_mepc_ge c :=
+    (term_val ty_xlenbits (bv.of_N c) <=ᵘ term_var "mepc")%asn.
+  Local Notation asn_mepc_lt c :=
+    (term_var "mepc" <ᵘ term_val ty_xlenbits (bv.of_N c))%asn.
 
-  Example femtokernel_skipexit_pre :=
-    handler_pre_at skip_done_exit_addr
-      (asn_regs_ptsto {[x2; x5]} ∗
-       x2 ↦ term_val ty_xlenbits (bv.of_N frame_addr) ∗
-       x5 ↦ (term_var "mepc" +ᵇ term_val ty_xlenbits (bv.of_N 2)) ∗
-       (∃ "v", mscratch ↦ term_var "v") ∗
-       asn_frame_word frame_ra_addr ∗ asn_iostate_idle).
-  Example femtokernel_skipexit_post :=
-    femtokernel_handler_post (asn_an rr_addr)
-      (term_val ty_privilege Machine)
-      (term_var "mepc" +ᵇ term_val ty_xlenbits (bv.of_N 4))
-      term_mstatus_trap
-      (asn_handler_ctx_main ∗ asn_iostate_idle).
+  Definition handler_post_disp
+    (dispatch : Assertion (Σ__csrs ▻▻ ["a" :: ty_xlenbits; "an" :: ty_xlenbits]))
+    (extra : Assertion (Σ__csrs ▻▻ ["a" :: ty_xlenbits; "an" :: ty_xlenbits]))
+    : Assertion (Σ__csrs ▻▻ ["a" :: ty_xlenbits; "an" :: ty_xlenbits]) :=
+    femtokernel_handler_post dispatch
+      (term_val ty_privilege Machine) (term_var "mepc") term_mstatus_trap extra.
+
+  (* block0: csrr t0, mepc; odd -> reflect *)
+  Example femtokernel_skip0_pre :=
+    handler_pre_at skip_done_block0_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
+  Example femtokernel_skip0_post :=
+    handler_post_disp
+      (asn.or (asn_an skip_reflect_addr) (asn_an skip_done_block1_addr ∗ asn_mepc_even))
+      asn_skip_ctx.
+
+  (* block1: below adversary ROM -> reflect *)
+  Example femtokernel_skip1_pre :=
+    handler_pre_at skip_done_block1_addr (asn_mepc_even ∗ asn_skip_ctx).
+  Example femtokernel_skip1_post :=
+    handler_post_disp
+      (asn.or (asn_an skip_reflect_addr) (asn_an skip_done_block2_addr ∗ asn_mepc_ge adv_addr))
+      (asn_mepc_even ∗ asn_skip_ctx).
+
+  (* block2: in adversary ROM -> read *)
+  Example femtokernel_skip2_pre :=
+    handler_pre_at skip_done_block2_addr (asn_mepc_even ∗ asn_mepc_ge adv_addr ∗ asn_skip_ctx).
+  Example femtokernel_skip2_post :=
+    handler_post_disp
+      (asn.or (asn_an skip_read_addr ∗ asn_mepc_lt kernel_ram_start_addr)
+              (asn_an skip_done_block3_addr ∗ asn_mepc_ge kernel_ram_start_addr))
+      (asn_mepc_even ∗ asn_mepc_ge adv_addr ∗ asn_skip_ctx).
+
+  (* block3: in kernel RAM -> reflect *)
+  Example femtokernel_skip3_pre :=
+    handler_pre_at skip_done_block3_addr
+      (asn_mepc_even ∗ asn_mepc_ge kernel_ram_start_addr ∗ asn_skip_ctx).
+  Example femtokernel_skip3_post :=
+    handler_post_disp
+      (asn.or (asn_an skip_reflect_addr) (asn_an skip_done_block4_addr ∗ asn_mepc_ge adv_ram_addr))
+      (asn_mepc_even ∗ asn_skip_ctx).
+
+  (* block4: beyond RAM -> reflect; else read *)
+  Example femtokernel_skip4_pre :=
+    handler_pre_at skip_done_block4_addr (asn_mepc_even ∗ asn_mepc_ge adv_ram_addr ∗ asn_skip_ctx).
+  Example femtokernel_skip4_post :=
+    handler_post_disp
+      (asn.or (asn_an skip_reflect_addr) (asn_an skip_read_addr ∗ asn_mepc_lt ram_end_addr))
+      (asn_mepc_even ∗ asn_mepc_ge adv_ram_addr ∗ asn_skip_ctx).
+
+  (* __skip_read: the parcel goes back in the post; t0 is not needed any
+     more, __skip_set writes whatever it holds. *)
+  Example femtokernel_skipread_pre :=
+    handler_pre_at skip_read_addr (asn_mepc_parcel ∗ asn_skip_ctx).
+  Example femtokernel_skipread_post :=
+    handler_post_or skip_set_addr skip_read32_addr
+      ((∃ "w", asn.chunk (chunk_user (ptstomem 2) [term_var "mepc"; term_var "w"])) ∗
+       asn_handler_ctx_main ∗ asn_iostate_idle).
+
+  Example femtokernel_skipread32_pre :=
+    handler_pre_at skip_read32_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
+  Example femtokernel_skipread32_post :=
+    handler_post_to skip_set_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
+
+  (* __skip_set: mepc <- t0, whatever it is; laid out as femtokernel_fwd_post. *)
+  Example femtokernel_skipset_pre :=
+    handler_pre_at skip_set_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
+  Example femtokernel_skipset_post :=
+    (asn_an rr_addr) ∗
+    cur_privilege ↦ term_val ty_privilege Machine ∗
+    mtvec ↦ term_val ty_xlenbits (bv.of_N handler_block0_addr) ∗
+    mcause ↦ term_var "mcause" ∗
+    (∃ "e", mepc ↦ term_var "e") ∗
+    mie ↦ term_var "mie" ∗ (∃ "v", mip ↦ term_var "v") ∗
+    (∃ "v", mtval ↦ term_var "v") ∗
+    mideleg ↦ term_var "mideleg" ∗ medeleg ↦ term_var "medeleg" ∗
+    sepc ↦ term_var "sepc" ∗ scause ↦ term_var "scause" ∗
+    sscratch ↦ term_var "sscratch" ∗ stvec ↦ term_var "stvec" ∗
+    mstatus ↦ term_mstatus_trap ∗
+    femtokernel_handler_common ∗
+    asn_handler_ctx_main ∗ asn_iostate_idle.
+
+  (* __skip_reflect: on to forward_s_mode, t0 unpinned again *)
+  Example femtokernel_skipreflect_pre :=
+    handler_pre_at skip_reflect_addr asn_skip_ctx.
+  Example femtokernel_skipreflect_post :=
+    handler_post_to forward_s_mode_addr (asn_handler_ctx_main ∗ asn_iostate_idle).
 
   (* __unhandled: halt. *)
   Example femtokernel_unhandled_pre :=
@@ -798,7 +877,7 @@ Section Handler.
   Definition femtokernel_handler2_gen :=
     femtokernel_handler_block2' handler_block2_addr led_sim_addr update_mmio_addr.
   Definition femtokernel_handler3_gen :=
-    femtokernel_handler_block3' handler_block3_addr skip_done_loop_addr.
+    femtokernel_handler_block3' handler_block3_addr skip_done_block0_addr.
   Definition femtokernel_isr0_gen :=
     femtokernel_isr_block0' isr_block0_addr button_block0_addr.
   Definition femtokernel_isr1_gen :=
@@ -835,10 +914,24 @@ Section Handler.
     femtokernel_button_block1' button_block1_addr iostate_addr rr_addr.
   Definition femtokernel_ummio_gen :=
     femtokernel_update_mmio' update_mmio_addr iostate_addr led_sim_addr.
-  Definition femtokernel_skiploop_gen :=
-    femtokernel_skip_done_loop' skip_done_loop_addr.
-  Definition femtokernel_skipexit_gen :=
-    femtokernel_skip_done_exit' skip_done_exit_addr rr_addr.
+  Definition femtokernel_skip0_gen :=
+    femtokernel_skip_done_block0' skip_done_block0_addr skip_reflect_addr.
+  Definition femtokernel_skip1_gen :=
+    femtokernel_skip_done_block1' skip_done_block1_addr adv_addr skip_reflect_addr.
+  Definition femtokernel_skip2_gen :=
+    femtokernel_skip_done_block2' skip_done_block2_addr kernel_ram_start_addr skip_read_addr.
+  Definition femtokernel_skip3_gen :=
+    femtokernel_skip_done_block3' skip_done_block3_addr adv_ram_addr skip_reflect_addr.
+  Definition femtokernel_skip4_gen :=
+    femtokernel_skip_done_block4' skip_done_block4_addr ram_end_addr skip_reflect_addr.
+  Definition femtokernel_skipread_gen :=
+    femtokernel_skip_read' skip_read_addr skip_set_addr.
+  Definition femtokernel_skipread32_gen :=
+    femtokernel_skip_read32' skip_read32_addr.
+  Definition femtokernel_skipset_gen :=
+    femtokernel_skip_set' skip_set_addr rr_addr.
+  Definition femtokernel_skipreflect_gen :=
+    femtokernel_skip_reflect' skip_reflect_addr forward_s_mode_addr.
   Definition femtokernel_unhandled_gen :=
     femtokernel_unhandled' unhandled_addr.
   Definition femtokernel_rr_gen :=
@@ -908,8 +1001,15 @@ Section Handler.
   Definition vc__femtobutton0    := vc__block femtokernel_button0_pre femtokernel_button0_gen femtokernel_button0_post.
   Definition vc__femtobutton1    := vc__block femtokernel_button1_pre femtokernel_button1_gen femtokernel_button1_post.
   Definition vc__femtoummio      := vc__block femtokernel_ummio_pre femtokernel_ummio_gen femtokernel_ummio_post.
-  Definition vc__femtoskiploop   := vc__block femtokernel_skiploop_pre femtokernel_skiploop_gen femtokernel_skiploop_post.
-  Definition vc__femtoskipexit   := vc__block femtokernel_skipexit_pre femtokernel_skipexit_gen femtokernel_skipexit_post.
+  Definition vc__femtoskip0       := vc__block femtokernel_skip0_pre femtokernel_skip0_gen femtokernel_skip0_post.
+  Definition vc__femtoskip1       := vc__block femtokernel_skip1_pre femtokernel_skip1_gen femtokernel_skip1_post.
+  Definition vc__femtoskip2       := vc__block femtokernel_skip2_pre femtokernel_skip2_gen femtokernel_skip2_post.
+  Definition vc__femtoskip3       := vc__block femtokernel_skip3_pre femtokernel_skip3_gen femtokernel_skip3_post.
+  Definition vc__femtoskip4       := vc__block femtokernel_skip4_pre femtokernel_skip4_gen femtokernel_skip4_post.
+  Definition vc__femtoskipread    := vc__block femtokernel_skipread_pre femtokernel_skipread_gen femtokernel_skipread_post.
+  Definition vc__femtoskipread32  := vc__block femtokernel_skipread32_pre femtokernel_skipread32_gen femtokernel_skipread32_post.
+  Definition vc__femtoskipset     := vc__block femtokernel_skipset_pre femtokernel_skipset_gen femtokernel_skipset_post.
+  Definition vc__femtoskipreflect := vc__block femtokernel_skipreflect_pre femtokernel_skipreflect_gen femtokernel_skipreflect_post.
   Definition vc__femtounhandled  := vc__block femtokernel_unhandled_pre femtokernel_unhandled_gen femtokernel_unhandled_post.
   Definition vc__femtorr         := vc__block femtokernel_rr_pre femtokernel_rr_gen femtokernel_rr_post.
   Definition vc__femtovirq0      := vc__block femtokernel_virq0_pre femtokernel_virq0_gen femtokernel_virq0_post.
@@ -923,7 +1023,7 @@ Section Handler.
   Definition vc__femtohbisr      := vc__block femtokernel_hbisr_pre femtokernel_hbisr_gen femtokernel_hbisr_post.
   Definition vc__femtohbiss      := vc__block femtokernel_hbiss_pre femtokernel_hbiss_gen femtokernel_hbiss_post.
 
-  (* skip_done_loop reads the parcel at the symbolic mepc in M-mode. Above
+  (* skip_read reads the parcel at the symbolic mepc in M-mode. Above
      adv_addr the entries are 10 [adv_start, kernel_ram_start),
      11 [kernel_ram_start, kernel_ram_private), 12 [.., adversary_ram_start)
      and 13 [.., ram_end), and above ram_end none. M-mode ignores the permissions of an unlocked
@@ -1292,10 +1392,30 @@ Section Handler.
       [ exact I | reflexivity | progress split | lia
       | solve [ left; pmp_walk ] | solve [ right; pmp_walk ] ].
 
-  Lemma sat__femtoskiploop : safeE vc__femtoskiploop.
+  (* The checks: each fall-through keeps its branch condition, which is
+     the formula the branch decides on. *)
+  Lemma sat__femtoskip0 : safeE vc__femtoskip0.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  Lemma sat__femtoskip1 : safeE vc__femtoskip1.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  Lemma sat__femtoskip2 : safeE vc__femtoskip2.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  Lemma sat__femtoskip3 : safeE vc__femtoskip3.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  Lemma sat__femtoskip4 : safeE vc__femtoskip4.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  (* The read: either MMIO (impossible, v >= adv_addr) or RAM. The RAM
+     side holds the PMP check, which the solver has unfolded against the
+     concrete entries, and the continuation. *)
+  Lemma sat__femtoskipread : safeE vc__femtoskipread.
   Proof.
     vm_compute. constructor; cbn.
-    intros v ? ? ? ? ? ? ? k w b ? ? Hlo Hhi Hk.
+    intros.
     right. split; [ lia | ]. split.
     - (* PMP: entries as unsigned comparisons, a + 2 without overflow *)
       assert (Hv2 : bv.unsigned (v + [bv 0x2])%bv = (bv.unsigned v + 2)%Z).
@@ -1305,24 +1425,26 @@ Section Handler.
       setoid_rewrite bv.ule_iff_unsigned_le.
       setoid_rewrite bv.ult_iff_unsigned_lt.
       rewrite Hv2.
-      (* the bounds as equations, as in smode_machine_access_above *)
       repeat match goal with
              | |- context [bv.unsigned ?c] =>
                  tryif is_var c then fail else
                  let x := fresh "x" in let Hx := fresh "Hx" in
                  remember (bv.unsigned c) as x eqn:Hx; vm_compute in Hx
              end.
-
       subst.
       destruct (Z.lt_ge_cases (bv.unsigned v) 0x1c000);
         [ | destruct (Z.lt_ge_cases (bv.unsigned v) 0x20000) ];
         pmp_walk.
-     (* loop continuation: mepc is still even *)
-      - intros.
-      split; intros; exists k; (split; [ exact Hk | exact I ]).
+    - solve_handler.
   Qed.
 
-  Lemma sat__femtoskipexit : safeE vc__femtoskipexit.
+  Lemma sat__femtoskipread32 : safeE vc__femtoskipread32.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  Lemma sat__femtoskipset : safeE vc__femtoskipset.
+  Proof. vm_compute. constructor; cbn. solve_handler. Qed.
+
+  Lemma sat__femtoskipreflect : safeE vc__femtoskipreflect.
   Proof. vm_compute. constructor; cbn. solve_handler. Qed.
 
   Lemma sat__femtounhandled : safeE vc__femtounhandled.
@@ -1452,10 +1574,24 @@ Section Handler.
       contract_femtohandler_builder femtokernel_button1_pre femtokernel_button1_gen femtokernel_button1_post.
     Definition contract_femtoummio `{sailGS Σ, iostateG IOState Σ} :=
       contract_femtohandler_builder femtokernel_ummio_pre femtokernel_ummio_gen femtokernel_ummio_post.
-    Definition contract_femtoskiploop `{sailGS Σ, iostateG IOState Σ} :=
-      contract_femtohandler_builder femtokernel_skiploop_pre femtokernel_skiploop_gen femtokernel_skiploop_post.
-    Definition contract_femtoskipexit `{sailGS Σ, iostateG IOState Σ} :=
-      contract_femtohandler_builder femtokernel_skipexit_pre femtokernel_skipexit_gen femtokernel_skipexit_post.
+    Definition contract_femtoskip0 `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skip0_pre femtokernel_skip0_gen femtokernel_skip0_post.
+    Definition contract_femtoskip1 `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skip1_pre femtokernel_skip1_gen femtokernel_skip1_post.
+    Definition contract_femtoskip2 `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skip2_pre femtokernel_skip2_gen femtokernel_skip2_post.
+    Definition contract_femtoskip3 `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skip3_pre femtokernel_skip3_gen femtokernel_skip3_post.
+    Definition contract_femtoskip4 `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skip4_pre femtokernel_skip4_gen femtokernel_skip4_post.
+    Definition contract_femtoskipread `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skipread_pre femtokernel_skipread_gen femtokernel_skipread_post.
+    Definition contract_femtoskipread32 `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skipread32_pre femtokernel_skipread32_gen femtokernel_skipread32_post.
+    Definition contract_femtoskipset `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skipset_pre femtokernel_skipset_gen femtokernel_skipset_post.
+    Definition contract_femtoskipreflect `{sailGS Σ, iostateG IOState Σ} :=
+      contract_femtohandler_builder femtokernel_skipreflect_pre femtokernel_skipreflect_gen femtokernel_skipreflect_post.
     Definition contract_femtounhandled `{sailGS Σ, iostateG IOState Σ} :=
       contract_femtohandler_builder femtokernel_unhandled_pre femtokernel_unhandled_gen femtokernel_unhandled_post.
     Definition contract_femtorr `{sailGS Σ, iostateG IOState Σ} :=
@@ -1489,7 +1625,9 @@ Section Handler.
          vc__femtosbitime0 vc__femtosbitime1a vc__femtosbitime1b vc__femtosbinotsup
          vc__femtosbisrst vc__femtosbisrstloop vc__femtosbidone
          vc__femtobutton0 vc__femtobutton1 vc__femtoummio
-         vc__femtoskiploop vc__femtoskipexit vc__femtounhandled vc__femtorr
+         vc__femtoskip0 vc__femtoskip1 vc__femtoskip2 vc__femtoskip3 vc__femtoskip4
+         vc__femtoskipread vc__femtoskipread32 vc__femtoskipset vc__femtoskipreflect
+         vc__femtounhandled vc__femtorr
          vc__femtovirq0 vc__femtovirqhead vc__femtovirqbody vc__femtovirqtail vc__femtovirqexit
          vc__femtohb0 vc__femtohb1 vc__femtohbother vc__femtohbisr vc__femtohbiss].
 
@@ -1677,20 +1815,76 @@ Section Handler.
       exact sat__femtoummio.
     Qed.
 
-    Lemma contract_femtoskiploop_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
-        ⊢ contract_femtoskiploop a csrs.
+    Lemma contract_femtoskip0_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskip0 a csrs.
     Proof.
-      unfold contract_femtoskiploop. iIntros (Σ sg ioG a csrs).
+      unfold contract_femtoskip0. iIntros (Σ sg ioG a csrs).
       iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
-      exact sat__femtoskiploop.
+      exact sat__femtoskip0.
     Qed.
 
-    Lemma contract_femtoskipexit_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
-        ⊢ contract_femtoskipexit a csrs.
+    Lemma contract_femtoskip1_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskip1 a csrs.
     Proof.
-      unfold contract_femtoskipexit. iIntros (Σ sg ioG a csrs).
+      unfold contract_femtoskip1. iIntros (Σ sg ioG a csrs).
       iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
-      exact sat__femtoskipexit.
+      exact sat__femtoskip1.
+    Qed.
+
+    Lemma contract_femtoskip2_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskip2 a csrs.
+    Proof.
+      unfold contract_femtoskip2. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtoskip2.
+    Qed.
+
+    Lemma contract_femtoskip3_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskip3 a csrs.
+    Proof.
+      unfold contract_femtoskip3. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtoskip3.
+    Qed.
+
+    Lemma contract_femtoskip4_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskip4 a csrs.
+    Proof.
+      unfold contract_femtoskip4. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtoskip4.
+    Qed.
+
+    Lemma contract_femtoskipread_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskipread a csrs.
+    Proof.
+      unfold contract_femtoskipread. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtoskipread.
+    Qed.
+
+    Lemma contract_femtoskipread32_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskipread32 a csrs.
+    Proof.
+      unfold contract_femtoskipread32. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtoskipread32.
+    Qed.
+
+    Lemma contract_femtoskipset_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskipset a csrs.
+    Proof.
+      unfold contract_femtoskipset. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtoskipset.
+    Qed.
+
+    Lemma contract_femtoskipreflect_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,
+        ⊢ contract_femtoskipreflect a csrs.
+    Proof.
+      unfold contract_femtoskipreflect. iIntros (Σ sg ioG a csrs).
+      iApply (sound_sannotated_block_verification_condition lemSemBlockVerif).
+      exact sat__femtoskipreflect.
     Qed.
 
     Lemma contract_femtounhandled_verified : ∀ `{sailGS Σ, iostateG IOState Σ} a csrs,

@@ -205,8 +205,15 @@ Section HandlerEnds.
       (button_block0_addr, femtokernel_button0_gen);
       (button_block1_addr, femtokernel_button1_gen);
       (update_mmio_addr, femtokernel_ummio_gen);
-      (skip_done_loop_addr, femtokernel_skiploop_gen);
-      (skip_done_exit_addr, femtokernel_skipexit_gen);
+      (skip_done_block0_addr, femtokernel_skip0_gen);
+      (skip_done_block1_addr, femtokernel_skip1_gen);
+      (skip_done_block2_addr, femtokernel_skip2_gen);
+      (skip_done_block3_addr, femtokernel_skip3_gen);
+      (skip_done_block4_addr, femtokernel_skip4_gen);
+      (skip_read_addr, femtokernel_skipread_gen);
+      (skip_read32_addr, femtokernel_skipread32_gen);
+      (skip_set_addr, femtokernel_skipset_gen);
+      (skip_reflect_addr, femtokernel_skipreflect_gen);
       (unhandled_addr, femtokernel_unhandled_gen);
       (rr_addr, femtokernel_rr_gen);
       (virtio_irq_block0_addr, femtokernel_virq0_gen);

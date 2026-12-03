@@ -896,30 +896,78 @@ Module inv := invariants.
     Example femtokernel_update_mmio' (start iostate led_sim : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_update_mmio_asm iostate led_sim) start.
 
-    (* __skip_done, 0x508 .. 0x51c : advance mepc past the trapping instruction *)
-    Example femtokernel_skip_done_asm_loop (skip_done_start : N) : list ASM :=
+    (* __skip_done, 0x524 .. 0x560 : which mepc may be read. Only an even
+       mepc in adversary ROM [ADVERSARY_ROM_START, KERNEL_RAM_START) or
+       adversary RAM [ADVERSARY_RAM_START, RAM_END) is read; anything else
+       (a fetch fault into kernel memory, MMIO or unbacked memory) is
+       reflected into S-mode. One block per branch. *)
+    Example femtokernel_skip_done_asm_block0 (reflect_start : N) : list ASM :=
       [
           CSRR t0 MEpc
-        ; LOAD bv.zero t0 t1 false HALF                           (* lh t1, 0(t0) *)
+        ; ITYPE bv.one t0 t1 RISCV_ANDI                           (* t1 <- mepc & 1 *)
+        ; Λ x, BTYPE (rel reflect_start x) zero t1 RISCV_BNE      (* odd: reflect *)
+      ].
+    Example femtokernel_skip_done_block0' (start reflect_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_done_asm_block0 reflect_start) start.
+
+    (* t1 <- bound; branch when mepc < bound (bltu) or mepc >= bound (bgeu) *)
+    Example femtokernel_skip_done_asm_bound (bound target : N) (op : BOP) : list ASM :=
+      [
+          UTYPE (hi20 bound) t1 RISCV_LUI
+        ; ITYPE (lo12 bound) t1 t1 RISCV_ADDI
+        ; Λ x, BTYPE (rel target x) t1 t0 op
+      ].
+    (* 0x530: below adversary ROM: reflect *)
+    Example femtokernel_skip_done_block1' (start adv_rom reflect_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_done_asm_bound adv_rom reflect_start RISCV_BLTU) start.
+    (* 0x53c: in adversary ROM: read *)
+    Example femtokernel_skip_done_block2' (start kernel_ram read_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_done_asm_bound kernel_ram read_start RISCV_BLTU) start.
+    (* 0x548: in kernel RAM: reflect *)
+    Example femtokernel_skip_done_block3' (start adv_ram reflect_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_done_asm_bound adv_ram reflect_start RISCV_BLTU) start.
+    (* 0x554: beyond RAM: reflect; else fall through into __skip_read *)
+    Example femtokernel_skip_done_block4' (start ram_end reflect_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_done_asm_bound ram_end reflect_start RISCV_BGEU) start.
+
+    (* __skip_read, 0x560 .. 0x574 : the parcel's low bits give its length *)
+    Example femtokernel_skip_read_asm (set_start : N) : list ASM :=
+      [
+          LOAD bv.zero t0 t1 false HALF                           (* lh t1, 0(t0) *)
         ; ITYPE [bv 0x002] t0 t0 RISCV_ADDI
         ; ITYPE [bv 0x003] t1 t1 RISCV_ANDI
         ; LI t2 [bv 0x003]
-        ; Λ x, BTYPE (rel skip_done_start x) t2 t1 RISCV_BNE
+        ; Λ x, BTYPE (rel set_start x) t2 t1 RISCV_BNE            (* compressed: +2 *)
       ].
-    Example femtokernel_skip_done_loop' (start : N) : list AnnotInstr :=
-      resolve_ASM (femtokernel_skip_done_asm_loop start) start.
+    Example femtokernel_skip_read' (start set_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_read_asm set_start) start.
 
-    (* 0x538 .. 0x540 *)
-    Example femtokernel_skip_done_asm_exit (rr_start : N) : list ASM :=
+    (* 0x574 : 32-bit instruction: +4 in all *)
+    Example femtokernel_skip_read32_asm : list ASM :=
       [
           ITYPE [bv 0x002] t0 t0 RISCV_ADDI
-        ; CSRW MEpc t0
+      ].
+    Example femtokernel_skip_read32' (start : N) : list AnnotInstr :=
+      resolve_ASM femtokernel_skip_read32_asm start.
+
+    (* __skip_set, 0x578 .. 0x57c *)
+    Example femtokernel_skip_set_asm (rr_start : N) : list ASM :=
+      [
+          CSRW MEpc t0
         ; Λ x, RISCV_JAL (rel rr_start x) zero
       ].
-    Example femtokernel_skip_done_exit' (start rr_start : N) : list AnnotInstr :=
-      resolve_ASM (femtokernel_skip_done_asm_exit rr_start) start.
+    Example femtokernel_skip_set' (start rr_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_set_asm rr_start) start.
 
-    (* __unhandled, 0x52c .. 0x530 : halt *)
+    (* __skip_reflect, 0x580 : hand the trap to S-mode *)
+    Example femtokernel_skip_reflect_asm (forward_start : N) : list ASM :=
+      [
+          Λ x, RISCV_JAL (rel forward_start x) zero
+      ].
+    Example femtokernel_skip_reflect' (start forward_start : N) : list AnnotInstr :=
+      resolve_ASM (femtokernel_skip_reflect_asm forward_start) start.
+
+    (* __unhandled, 0x584 .. 0x588 : halt *)
     Example femtokernel_unhandled_asm (unhandled_start : N) : list ASM :=
       [
           NOP                                                     (* wfi: implementing it as a NOP is legal *)
@@ -928,7 +976,7 @@ Module inv := invariants.
     Example femtokernel_unhandled' (start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_unhandled_asm start) start.
 
-    (* __rr, 0x534 .. 0x56c : restore context and return *)
+    (* __rr, 0x58c .. 0x5c4 : restore context and return *)
     Example femtokernel_rr_asm : list ASM :=
       [
           LOAD [bv 0x000] sp ra false WORD
@@ -994,8 +1042,15 @@ Module inv := invariants.
     Definition button_block0      : Label := "button_block0".
     Definition button_block1      : Label := "button_block1".
     Definition update_mmio        : Label := "update_mmio".
-    Definition skip_done_loop     : Label := "skip_done_loop".
-    Definition skip_done_exit     : Label := "skip_done_exit".
+    Definition skip_done_block0   : Label := "skip_done_block0".
+    Definition skip_done_block1   : Label := "skip_done_block1".
+    Definition skip_done_block2   : Label := "skip_done_block2".
+    Definition skip_done_block3   : Label := "skip_done_block3".
+    Definition skip_done_block4   : Label := "skip_done_block4".
+    Definition skip_read          : Label := "skip_read".
+    Definition skip_read32        : Label := "skip_read32".
+    Definition skip_set           : Label := "skip_set".
+    Definition skip_reflect       : Label := "skip_reflect".
     Definition unhandled          : Label := "unhandled".
     Definition rr                 : Label := "rr".
 
@@ -1037,11 +1092,18 @@ Module inv := invariants.
       ; (button_block0     , femtokernel_button_block0' 0 0)             (* 0x4ac *)
       ; (button_block1     , femtokernel_button_block1' 0 0 0)           (* 0x4b0 *)
       ; (update_mmio       , femtokernel_update_mmio' 0 0 0)             (* 0x4fc *)
-      ; (skip_done_loop    , femtokernel_skip_done_loop' 0)              (* 0x524 *)
-      ; (skip_done_exit    , femtokernel_skip_done_exit' 0 0)            (* 0x53c *)
-      ; (unhandled         , femtokernel_unhandled' 0)                   (* 0x548 *)
-      ; (rr                , femtokernel_rr' 0)                          (* 0x550 *)
-      ]%list.                                                            (* end: 0x58c *)
+      ; (skip_done_block0  , femtokernel_skip_done_block0' 0 0)          (* 0x524 *)
+      ; (skip_done_block1  , femtokernel_skip_done_block1' 0 0 0)        (* 0x530 *)
+      ; (skip_done_block2  , femtokernel_skip_done_block2' 0 0 0)        (* 0x53c *)
+      ; (skip_done_block3  , femtokernel_skip_done_block3' 0 0 0)        (* 0x548 *)
+      ; (skip_done_block4  , femtokernel_skip_done_block4' 0 0 0)        (* 0x554 *)
+      ; (skip_read         , femtokernel_skip_read' 0 0)                 (* 0x560 *)
+      ; (skip_read32       , femtokernel_skip_read32' 0)                 (* 0x574 *)
+      ; (skip_set          , femtokernel_skip_set' 0 0)                  (* 0x578 *)
+      ; (skip_reflect      , femtokernel_skip_reflect' 0 0)              (* 0x580 *)
+      ; (unhandled         , femtokernel_unhandled' 0)                   (* 0x584 *)
+      ; (rr                , femtokernel_rr' 0)                          (* 0x58c *)
+      ]%list.                                                            (* end: 0x5c8 *)
 
     Definition map_with_label {A B} (f : A -> B) (l : list (Label * A)) : list (Label * B) :=
       map (λ '(l, b), (l, f b)) l.
@@ -1115,6 +1177,9 @@ Module inv := invariants.
     Definition rx_used_seen_addr     : N := Eval compute in Layout.rx_used_seen.     (* rx_used_seen *)
     Definition kernel_stack_top_addr : N := Eval compute in Layout.kernel_stack_top. (* __kernel_stack_top *)
     Definition adv_addr              : N := Eval compute in Layout.adv_start.        (* ADV_START *)
+    Definition kernel_ram_start_addr : N := Eval compute in Layout.kernel_ram_start. (* KERNEL_RAM_START *)
+    Definition adv_ram_addr          : N := Eval compute in Layout.adversary_ram_start. (* ADVERSARY_RAM_START *)
+    Definition ram_end_addr          : N := Eval compute in Layout.ram_end.          (* RAM_END *)
     (* MMIO inside RAM in the model (see Target.v) *)
     Definition led_sim_addr          : N := Eval compute in Layout.led_sim.          (* KERNEL_RAM_LED_SIM *)
     Definition virtq_mem_addr        : N := Eval compute in Layout.virtq_mem.        (* virtq_mem *)
@@ -1161,8 +1226,15 @@ Module inv := invariants.
     Definition button_block0_addr      : N := Eval compute in find_label button_block0      femtokernel_block_addrs 0%N.
     Definition button_block1_addr      : N := Eval compute in find_label button_block1      femtokernel_block_addrs 0%N.
     Definition update_mmio_addr        : N := Eval compute in find_label update_mmio        femtokernel_block_addrs 0%N.
-    Definition skip_done_loop_addr     : N := Eval compute in find_label skip_done_loop     femtokernel_block_addrs 0%N.
-    Definition skip_done_exit_addr     : N := Eval compute in find_label skip_done_exit     femtokernel_block_addrs 0%N.
+    Definition skip_done_block0_addr   : N := Eval compute in find_label skip_done_block0   femtokernel_block_addrs 0%N.
+    Definition skip_done_block1_addr   : N := Eval compute in find_label skip_done_block1   femtokernel_block_addrs 0%N.
+    Definition skip_done_block2_addr   : N := Eval compute in find_label skip_done_block2   femtokernel_block_addrs 0%N.
+    Definition skip_done_block3_addr   : N := Eval compute in find_label skip_done_block3   femtokernel_block_addrs 0%N.
+    Definition skip_done_block4_addr   : N := Eval compute in find_label skip_done_block4   femtokernel_block_addrs 0%N.
+    Definition skip_read_addr          : N := Eval compute in find_label skip_read          femtokernel_block_addrs 0%N.
+    Definition skip_read32_addr        : N := Eval compute in find_label skip_read32        femtokernel_block_addrs 0%N.
+    Definition skip_set_addr           : N := Eval compute in find_label skip_set           femtokernel_block_addrs 0%N.
+    Definition skip_reflect_addr       : N := Eval compute in find_label skip_reflect       femtokernel_block_addrs 0%N.
     Definition unhandled_addr          : N := Eval compute in find_label unhandled          femtokernel_block_addrs 0%N.
     Definition rr_addr                 : N := Eval compute in find_label rr                 femtokernel_block_addrs 0%N.
 
@@ -1170,7 +1242,17 @@ Module inv := invariants.
     (* Sanity check against the binary: offsets relative to its load address
        0x80000000, here init_addr. *)
     Goal (handler_block0_addr - init_addr = 0x338 /\ update_mmio_addr - init_addr = 0x4fc
-          /\ rr_addr - init_addr = 0x550 /\ data_addr - init_addr = 0x58c)%N.
+          /\ skip_done_block0_addr - init_addr = 0x524 /\ skip_read_addr - init_addr = 0x560
+          /\ skip_set_addr - init_addr = 0x578 /\ skip_reflect_addr - init_addr = 0x580
+          /\ unhandled_addr - init_addr = 0x584
+          /\ rr_addr - init_addr = 0x58c /\ data_addr - init_addr = 0x5c8)%N.
+    Proof. repeat split; now vm_compute. Qed.
+
+    (* __skip_done's bounds: adversary ROM below kernel RAM below
+       adversary RAM, which runs to the end of the model's memory. *)
+    Goal (adv_addr < kernel_ram_start_addr /\ kernel_ram_start_addr < adv_ram_addr
+          /\ adv_ram_addr < ram_end_addr
+          /\ ram_end_addr = maxAddr)%N.
     Proof. repeat split; now vm_compute. Qed.
 
     (* The kernel's code ends before the S-mode payload starts. *)
