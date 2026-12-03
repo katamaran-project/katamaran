@@ -35,6 +35,7 @@ From Equations Require Import
 Require Import Equations.Prop.EqDec.
 From Katamaran Require Import
      Program
+     MicroSail.BlockVerifierAnnot
      Bitvector
      Semantics
      Semantics.Registers
@@ -2558,25 +2559,18 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     | _ => Some _
     end.
 
-  Section BlockVerSyntax.
+  (* Annotated instructions of the block verifiers. We put this here to ensure
+     there is only one version even if we use multiple instantiations of the
+     Block Verifier. *)
+  Include BlockVerifierAnnotOn RiscvPmpBase.
 
-    (* We put this here to ensure there is only one version even if we use multiple instantiations of the Block Verifier. *)
-    Inductive AnnotInstr :=
-    | AnnotAST  (i : AST)
-    | AnnotDebugBreak
-    | AnnotLemmaInvocation {Δ} (l : 𝑳 Δ) (es : NamedEnv (Exp [ctx]) Δ)
-    .
+  Notation AnnotAST := AnnotInstruction (only parsing).
 
-    Definition extract_AST (i : AnnotInstr) : option AST :=
-      match i with
-      | AnnotAST a => Some a
-      | _ => None
-      end.
+  Definition extract_AST : AnnotInstr AST -> option AST :=
+    extract_instr.
 
-    Definition filter_AST : list AnnotInstr -> list AST :=
-        base.omap extract_AST.
-
-  End BlockVerSyntax.
+  Definition filter_AST : list (AnnotInstr AST) -> list AST :=
+    base.omap extract_AST.
 
 End RiscvPmpProgram.
 

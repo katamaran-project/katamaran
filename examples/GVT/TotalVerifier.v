@@ -676,7 +676,7 @@ Section AnnotatedBlockVerification.
 
     Context {M : TYPE -> TYPE} {sm : SHeapSpecM M}.
 
-    Fixpoint sexec_annotated_block_addr (b : list AnnotInstr) :
+    Fixpoint sexec_annotated_block_addr (b : list (AnnotInstr AST)) :
       ⊢ STerm ty_xlenbits -> STerm ty_xlenbits -> M (STerm ty_xlenbits) :=
       fun w0 ainstr apc =>
         match b with
@@ -711,7 +711,7 @@ Section AnnotatedBlockVerification.
         end.
 
     Definition sexec_annotated_block_triple_addr {Σ : LCtx}
-      (req : Assertion (Σ ▻ ("a"::ty_xlenbits))) (b : list AnnotInstr)
+      (req : Assertion (Σ ▻ ("a"::ty_xlenbits))) (b : list (AnnotInstr AST))
       (ens : Assertion (Σ ▻ ("a"::ty_xlenbits) ▻ ("an"::ty_xlenbits))) :
       ⊢ M Unit :=
       fun _ =>
@@ -729,7 +729,7 @@ Section AnnotatedBlockVerification.
     (* This is a VC for triples, for doubles we probably need to talk
      about the continuation of a block. *)
     Definition sannotated_block_verification_condition {Σ : LCtx}
-      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
+      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list (AnnotInstr AST))
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : ⊢ 𝕊 :=
       (* SHeapSpec does not perform a leakcheck. We could include one here. *)
       fun w => SHeapSpec.run (sexec_annotated_block_triple_addr (M := SHeapSpec) req b ens w).
@@ -744,7 +744,7 @@ Section AnnotatedBlockVerification.
 
     Context {M : Type -> Type} {cm : CHeapSpecM M}.
 
-    Fixpoint cexec_annotated_block_addr (b : list AnnotInstr) :
+    Fixpoint cexec_annotated_block_addr (b : list (AnnotInstr AST)) :
       Val ty_xlenbits -> Val ty_xlenbits -> M (Val ty_xlenbits) :=
       fun ainstr apc =>
         match b with
@@ -764,7 +764,7 @@ Section AnnotatedBlockVerification.
         end.
 
     Definition cexec_annotated_block_triple_addr {Σ}
-      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
+      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list (AnnotInstr AST))
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) :
       M unit :=
       lenv <- demonic_ctx Σ ;;
@@ -786,7 +786,7 @@ Section AnnotatedBlockVerification.
     End Generic.
 
     Definition cannotated_block_verification_condition {Σ : LCtx}
-      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
+      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list (AnnotInstr AST))
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : Prop :=
       (* SHeapSpec does not perform a leakcheck. We could include one here. *)
       CHeapSpec.run (cexec_annotated_block_triple_addr (M := CHeapSpec) req b ens).
@@ -810,7 +810,7 @@ Section AnnotatedBlockVerification.
       {RM : forall {AT A} (R : Rel AT A), Rel (MT AT) (M A)}
       {rm : RHeapSpecM (@RM)}.
 
-    #[export] Instance rexec_annotated_block_addr (b : list AnnotInstr) {w} :
+    #[export] Instance rexec_annotated_block_addr (b : list (AnnotInstr AST)) {w} :
       Related (RVal ty_xlenbits -> RVal ty_xlenbits -> RM (RVal ty_xlenbits))
           (cexec_annotated_block_addr b) w
           (sexec_annotated_block_addr b (w := w)).
@@ -820,7 +820,7 @@ Section AnnotatedBlockVerification.
     Qed.
 
     #[export] Instance rexec_annotated_block_triple_addr {Σ}
-      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
+      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list (AnnotInstr AST))
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) {w} :
       Related (RM RUnit)
           (cexec_annotated_block_triple_addr req b ens) w
@@ -832,7 +832,7 @@ Section AnnotatedBlockVerification.
     End Generic.
 
     Lemma rannotated_block_verification_condition {Σ}
-      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
+      (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list (AnnotInstr AST))
       (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) {w} :
       ⊢ ℛ⟦LogicalSoundness.RProp⟧
           (cannotated_block_verification_condition req b ens)

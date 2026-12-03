@@ -36,6 +36,8 @@ From Katamaran Require Import
      Notations
      RiscvPmp.BlockVer.Spec
      RiscvPmp.BlockVer.TotalVerifier
+     MicroSail.BlockVerifierAnnot
+     RiscvPmp.BlockVer.Verifier
      RiscvPmp.IrisModel
      RiscvPmp.IrisInstance
      RiscvPmp.Machine
@@ -149,7 +151,7 @@ Section BlockVerification.
       .["scounteren" ∷ ty_Counteren ↦ ArchState.scounteren cs]
       .["mcountinhibit" ∷ ty_Counterin ↦ ArchState.mcountinhibit cs].
 
-  Definition instr_count (b : list AnnotInstr) : N :=
+  Definition instr_count (b : list (AnnotInstr AST)) : N :=
     N.of_nat (length (filter_AST b)).
   (* Let [cbn]/[simpl] compute it: otherwise they leave [instr_count] applied
      to the unfolded code of a block, a large term. *)
@@ -172,7 +174,7 @@ Section BlockVerification.
        ArchState.mcountinhibit    := inhibit |}.
 
   (* The ArchState after executing block b: only the counters change. *)
-  Definition archstate_after (b : list AnnotInstr) (a : ArchState) : ArchState :=
+  Definition archstate_after (b : list (AnnotInstr AST)) (a : ArchState) : ArchState :=
     ArchState.archstate_update_counters a (counters_after (instr_count b) (ArchState.counters a)).
 
   Section WithAsnNotations.
@@ -435,9 +437,9 @@ Section BlockVerification.
     (*   simplify (VC__addr femtokernel_init_pre femtokernel_init femtokernel_init_post). *)
 
     Definition vc__gen {Σ : LCtx} (pre : Assertion (Σ ▻ "a" ∷ ty_xlenbits))
-      (instrs : list AnnotInstr)
+      (instrs : list (AnnotInstr AST))
       (post : Assertion (Σ ▻ "a" ∷ ty_xlenbits ▻ "an" ∷ ty_xlenbits))
-      : (Assertion (Σ ▻ "a"∷ty_xlenbits) → list AnnotInstr → Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) → Valid (λ Σ : World, 𝕊 Σ)) → 𝕊 [] :=
+      : (Assertion (Σ ▻ "a"∷ty_xlenbits) → list (AnnotInstr AST) → Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits) → Valid (λ Σ : World, 𝕊 Σ)) → 𝕊 [] :=
       fun sannotated_block_verification_condition =>
         postprocess2 (sannotated_block_verification_condition pre instrs post wnil).
 
@@ -445,14 +447,14 @@ Section BlockVerification.
     vc__gen femtokernel_init_pre femtokernel_init_gen femtokernel_init_post.
 
   Definition vc__femtoinit : 𝕊 [] :=
-    vc__femtoinit__gen RVPTVl.sannotated_block_verification_condition.
+    vc__femtoinit__gen (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails).
 
   (* NOTE: For now this proof covers both the MMIO and non-MMIO Femtokernel variants, since the start of the adversary region is the same in both cases.
      If this were not the case, we would take a naive approach to verifying both versions of the initialization code here; we would require that `adv_start` takes one of the two values present in the two versions of the initialization code.
      A more general approach would verify the contract under a logical value for `adv_start`.
      This would require the block verifier to support taking a list of instructions that can depend on symbolic values as input (i.e. proper terms).
    *)
-  Lemma sat__femtoinit : RVPTVl.safeE vc__femtoinit.
+  Lemma sat__femtoinit : RiscvPmpBlockVerifier.safeE vc__femtoinit.
   Proof.
     vm_compute.
     constructor; cbn.
@@ -464,37 +466,37 @@ Section BlockVerification.
   (*     simplify (VC__addr femtokernel_handler_pre femtokernel_handler femtokernel_handler_post). *)
 
   Definition vc__femtohandler_entry : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_entry_pre
                    femtokernel_handler_entry
                    femtokernel_handler_entry_post wnil).
 
   Definition vc__femtohandler_dispatch : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_dispatch_pre
                    femtokernel_handler_dispatch
                    femtokernel_handler_dispatch_post wnil).
 
   Definition vc__femtohandler_not_zero : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_not_zero_pre
                    femtokernel_handler_not_zero
                    femtokernel_handler_ack_post wnil).
 
   Definition vc__femtohandler_is_zero : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_is_zero_pre
                    femtokernel_handler_is_zero
                    femtokernel_handler_ack_post wnil).
 
   Definition vc__femtohandler_secret_write : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_secret_write_pre
                    femtokernel_handler_secret_write
                    femtokernel_handler_secret_write_post wnil).
 
   Definition vc__femtohandler_exit : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_exit_pre
                    femtokernel_handler_exit
                    femtokernel_handler_exit_post wnil).
@@ -510,7 +512,7 @@ Section BlockVerification.
   (* Eval vm_compute in vc__femtohandler. *)
 
   Import Erasure.notations.
-  Lemma sat__femtohandler_entry : RVPTVl.safeE vc__femtohandler_entry.
+  Lemma sat__femtohandler_entry : RiscvPmpBlockVerifier.safeE vc__femtohandler_entry.
   Proof.
     (* We still need to prove that our word falls within mmio *)
     vm_compute.
@@ -528,7 +530,7 @@ Section BlockVerification.
     now rewrite bv.app_nil_r.
   Qed.
 
-  Lemma sat__femtohandler_dispatch : RVPTVl.safeE vc__femtohandler_dispatch.
+  Lemma sat__femtohandler_dispatch : RiscvPmpBlockVerifier.safeE vc__femtohandler_dispatch.
   Proof.
     vm_compute.
     constructor; cbn.
@@ -539,7 +541,7 @@ Section BlockVerification.
          rewrite ?sext'_zero; intuition congruence.
   Qed.
 
-  Lemma sat__femtohandler_not_zero : RVPTVl.safeE vc__femtohandler_not_zero.
+  Lemma sat__femtohandler_not_zero : RiscvPmpBlockVerifier.safeE vc__femtohandler_not_zero.
   Proof.
     vm_compute.
     constructor; cbn.
@@ -547,7 +549,7 @@ Section BlockVerification.
     all: apply bounds_withinMMIO; now compute.
   Qed.
 
-  Lemma sat__femtohandler_is_zero : RVPTVl.safeE vc__femtohandler_is_zero.
+  Lemma sat__femtohandler_is_zero : RiscvPmpBlockVerifier.safeE vc__femtohandler_is_zero.
   Proof.
     vm_compute.
     constructor; cbn.
@@ -555,7 +557,7 @@ Section BlockVerification.
     all: apply bounds_withinMMIO; now compute.
   Qed.
 
-  Lemma sat__femtohandler_secret_write : RVPTVl.safeE vc__femtohandler_secret_write.
+  Lemma sat__femtohandler_secret_write : RiscvPmpBlockVerifier.safeE vc__femtohandler_secret_write.
   Proof.
     vm_compute.
     constructor; cbn.
@@ -564,25 +566,25 @@ Section BlockVerification.
   Qed.
 
   Definition vc__femtohandler_shutdown_check : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_shutdown_check_pre
                    femtokernel_handler_shutdown_check
                    femtokernel_handler_shutdown_check_post wnil).
 
   Definition vc__femtohandler_shutdown : 𝕊 [] :=
-    postprocess2 (RVPTVl.sannotated_block_verification_condition
+    postprocess2 (RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails
                    femtokernel_handler_shutdown_pre
                    femtokernel_handler_shutdown
                    femtokernel_handler_shutdown_post wnil).
 
-  Lemma sat__femtohandler_shutdown_check : RVPTVl.safeE vc__femtohandler_shutdown_check.
+  Lemma sat__femtohandler_shutdown_check : RiscvPmpBlockVerifier.safeE vc__femtohandler_shutdown_check.
   Proof.
     vm_compute.
     constructor; cbn.
     intuition bv_solve_Ltac.solveBvManual.
   Qed.
 
-  Lemma sat__femtohandler_shutdown : RVPTVl.safeE vc__femtohandler_shutdown.
+  Lemma sat__femtohandler_shutdown : RiscvPmpBlockVerifier.safeE vc__femtohandler_shutdown.
   Proof.
     vm_compute.
     constructor; cbn.
@@ -590,7 +592,7 @@ Section BlockVerification.
     all: apply bounds_withinMMIO; now compute.
   Qed.
 
-  Lemma sat__femtohandler_exit : RVPTVl.safeE vc__femtohandler_exit.
+  Lemma sat__femtohandler_exit : RiscvPmpBlockVerifier.safeE vc__femtohandler_exit.
   Proof.
     vm_compute.
     constructor; cbn.

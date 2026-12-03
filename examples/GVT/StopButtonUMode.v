@@ -160,16 +160,16 @@ Module inv := invariants.
     (* ASTs with a very limited form of labels, that allow us to refer to the address of the current instruction *)
     (* TODO: have the symbolic executor work with these types of instructions directly? *)
     Inductive ASM :=
-      | Instr (a: AnnotInstr)
-      | RelInstr (f : N -> AnnotInstr).
+      | Instr (a: (AnnotInstr AST))
+      | RelInstr (f : N -> (AnnotInstr AST)).
     Local Coercion AST_AnnotAST (a : AST) := AnnotAST (a).
-    Local Coercion AnnotAST_ASM (a : AnnotInstr) := Instr (a).
+    Local Coercion AnnotAST_ASM (a : (AnnotInstr AST)) := Instr (a).
     Local Notation "'Λ' x , a" := (RelInstr (fun x => a))
       (at level 200) : list_scope.
     Local Arguments List.cons {_} & _ _. (* Allow projecting individual ASM into AST  - TODO: wrap `cons` in another definition so this bidirectionality does not interfere with lists *)
 
     (* The following definitions are required for layouting in memory, because otherwise we will count other things than instructions as taking up space *)
-    Definition filter_AnnotInstr_AST (l : list AnnotInstr) := base.omap extract_AST l.
+    Definition filter_AnnotInstr_AST (l : list (AnnotInstr AST)) := base.omap extract_AST l.
     Definition ASM_extract_AST (a : ASM) :=
       extract_AST
       (match a with
@@ -178,7 +178,7 @@ Module inv := invariants.
     Definition filter_ASM_AST (l : list ASM) := base.omap ASM_extract_AST l.
 
     (* Address resolution *)
-    Fixpoint resolve_ASM (la : list ASM) (cur_off : N) : list AnnotInstr :=
+    Fixpoint resolve_ASM (la : list ASM) (cur_off : N) : list (AnnotInstr AST) :=
       match la with
       | nil => nil
       | cons hd tl =>
@@ -215,7 +215,7 @@ Module inv := invariants.
         ; MRET
       ].
 
-    Example femtokernel_init' (init_start : N) (handler_start : N) (adv_start : N) : list AnnotInstr :=
+    Example femtokernel_init' (init_start : N) (handler_start : N) (adv_start : N) : list (AnnotInstr AST) :=
       resolve_ASM (femtokernel_init_asm handler_start adv_start) init_start.
 
     (* dispatch *)
@@ -228,7 +228,7 @@ Module inv := invariants.
         ; Λ current_pc, BTYPE (bv.of_N (mmio_handler_start_block2 - current_pc)) t1 zero RISCV_BEQ (* branch if t1 = zero *)
       ].
 
-    Example femtokernel_mmio_handler_block0' (handler_start : N) (mmio_handler_start_block2 : N) : list AnnotInstr :=
+    Example femtokernel_mmio_handler_block0' (handler_start : N) (mmio_handler_start_block2 : N) : list (AnnotInstr AST) :=
       resolve_ASM (femtokernel_mmio_handler_asm_block0 mmio_handler_start_block2) handler_start.
 
 
@@ -267,7 +267,7 @@ Module inv := invariants.
         ; MRET (* return to where left of, no need to adapt MEPC *)
       ].
 
-    Example femtokernel_mmio_handler_block1' (handler_start: N) (data_start : N) (mmio_interrupt_addr : N) : list AnnotInstr :=
+    Example femtokernel_mmio_handler_block1' (handler_start: N) (data_start : N) (mmio_interrupt_addr : N) : list (AnnotInstr AST) :=
       resolve_ASM (femtokernel_mmio_handler_asm_block1 data_start mmio_interrupt_addr) handler_start.
 
     (* handle access faults *)
@@ -300,11 +300,11 @@ Module inv := invariants.
         ; MRET (* return one instruction further to where we left of *)
       ].
 
-    Example femtokernel_mmio_handler_block2' (handler_start : N) (data_start : N) (mmio_dev_addr : N) : list AnnotInstr :=
+    Example femtokernel_mmio_handler_block2' (handler_start : N) (data_start : N) (mmio_dev_addr : N) : list (AnnotInstr AST) :=
       resolve_ASM (femtokernel_mmio_handler_asm_block2 data_start mmio_dev_addr) handler_start.
 
     Definition Label       : Set := string.
-    Definition Block       : Set := list AnnotInstr.
+    Definition Block       : Set := list (AnnotInstr AST).
 
     Definition init           : Label := "init".
     Definition handler_block0 : Label := "handler_block0".
@@ -338,7 +338,7 @@ Module inv := invariants.
     Definition block_size : list AST -> N :=
       N.of_nat ∘ Nat.mul bytes_per_instr  ∘ List.length.
 
-    Definition annot_block_size : list AnnotInstr -> N :=
+    Definition annot_block_size : list (AnnotInstr AST) -> N :=
       block_size ∘ filter_AnnotInstr_AST.
 
     Definition femtokernel_block_sizes : list (Label * N) :=

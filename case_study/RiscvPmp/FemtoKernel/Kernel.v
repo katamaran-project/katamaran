@@ -140,10 +140,10 @@ Section FemtoKernel.
   (* ASTs with a very limited form of labels, that allow us to refer to the address of the current instruction *)
   (* TODO: have the symbolic executor work with these types of instructions directly? *)
   Inductive ASM :=
-    | Instr (a: AnnotInstr)
-    | RelInstr (f : N -> AnnotInstr).
+    | Instr (a: (AnnotInstr AST))
+    | RelInstr (f : N -> (AnnotInstr AST)).
   Local Coercion AST_AnnotAST (a : AST) := AnnotAST (a).
-  Local Coercion AnnotAST_ASM (a : AnnotInstr) := Instr (a).
+  Local Coercion AnnotAST_ASM (a : (AnnotInstr AST)) := Instr (a).
   Local Notation "'Λ' x , a" := (RelInstr (fun x => a))
     (at level 200) : list_scope.
   Local Arguments List.cons {_} & _ _. (* Allow projecting individual ASM into AST  - TODO: wrap `cons` in another definition so this bidirectionality does not interfere with lists *)
@@ -157,7 +157,7 @@ Section FemtoKernel.
   Definition filter_ASM_AST (l : list ASM) := base.omap ASM_extract_AST l.
 
   (* Address resolution *)
-  Fixpoint resolve_ASM (la : list ASM) (cur_off : N) : list AnnotInstr :=
+  Fixpoint resolve_ASM (la : list ASM) (cur_off : N) : list (AnnotInstr AST) :=
     match la with
     | nil => nil
     | cons hd tl =>
@@ -194,7 +194,7 @@ Section FemtoKernel.
     ; MRET
     ].
 
-  Example femtokernel_init' (init_start : N) (handler_start : N) (adv_start : N) : list AnnotInstr :=
+  Example femtokernel_init' (init_start : N) (handler_start : N) (adv_start : N) : list (AnnotInstr AST) :=
     resolve_ASM (femtokernel_init_asm handler_start adv_start) init_start.
 
   (* The trap handler is invoked for writes to MMIO. Only M-mode can access
@@ -228,7 +228,7 @@ Section FemtoKernel.
        -> ALWAYS falls through to femtokernel_exit_asm
      - femtokernel_handler_exit_asm
        -> Jumps back to U-mode (MRET). End of handler code. *)
-  Example femtokernel_handler_entry_asm (handler_skip_size : N) : list AnnotInstr :=
+  Example femtokernel_handler_entry_asm (handler_skip_size : N) : list (AnnotInstr AST) :=
     [ ADDI t0 zero (bv.of_N mmio_write_adv)
     ; BNE mmio_write_arg_reg t0 (bv.of_N (handler_skip_size + N.of_nat bytes_per_instr)) (* If the requested write argument is not one the trap invoker can write to, we need to jump over (hence the + bytes_per_instr) the dispatch, not_zero and is_zero blocks. *)
     ].
@@ -245,7 +245,7 @@ Section FemtoKernel.
     ; Λ x, LOAD (bv.of_N (data_addr - (x - 4))) ra ra false WORD
     ; BEQ ra zero (bv.of_N (not_zero_size + N.of_nat bytes_per_instr)) (* Jump over the not_zero block if the secret is zero. *)
     ].
-  Example femtokernel_handler_dispatch_asm (dispatch_addr data_addr not_zero_size : N) : list AnnotInstr :=
+  Example femtokernel_handler_dispatch_asm (dispatch_addr data_addr not_zero_size : N) : list (AnnotInstr AST) :=
     resolve_ASM (femtokernel_handler_dispatch_asm' data_addr not_zero_size) dispatch_addr.
 
   (* First performs the public write, then the private write. It has as many
@@ -262,7 +262,7 @@ Section FemtoKernel.
     ; ADD ra zero zero (* We need to clear ra, as it contains the secret *)
     ; RISCV_JALR (bv.of_N exit_addr) zero zero (* works because the exit block addr fits into 12 bits *)
     ].
-  Example femtokernel_handler_not_zero_asm (not_zero_addr data_addr exit_addr : N) : list AnnotInstr :=
+  Example femtokernel_handler_not_zero_asm (not_zero_addr data_addr exit_addr : N) : list (AnnotInstr AST) :=
     resolve_ASM (femtokernel_handler_not_zero_asm' data_addr exit_addr) not_zero_addr.
 
   (* First performs the private write, then the public write. *)
@@ -277,7 +277,7 @@ Section FemtoKernel.
     ; ADD ra zero zero (* We need to clear ra, as it contains the secret *)
     ; RISCV_JALR (bv.of_N exit_addr) zero zero
     ].
-  Example femtokernel_handler_is_zero_asm (is_zero_addr data_addr exit_addr : N) : list AnnotInstr :=
+  Example femtokernel_handler_is_zero_asm (is_zero_addr data_addr exit_addr : N) : list (AnnotInstr AST) :=
     resolve_ASM (femtokernel_handler_is_zero_asm' data_addr exit_addr) is_zero_addr.
 
   (* Checks whether the trap invoker requests to power off the machine, by
@@ -293,7 +293,7 @@ Section FemtoKernel.
      a longer block. Lifting this would require a variant of that lemma for
      blocks `instrs ++ [instr]`, where only the final instruction uses the
      power tokens. *)
-  Example femtokernel_handler_shutdown_check_asm (shutdown_size : N) : list AnnotInstr :=
+  Example femtokernel_handler_shutdown_check_asm (shutdown_size : N) : list (AnnotInstr AST) :=
     [ ADDI t0 zero (bv.of_N 2047)
     ; ADDI t0 t0 (bv.of_N 1021) (* t0 = mmioShutdownAddr *)
     ; ADDI ra zero (bv.of_N shutdown_code)
@@ -301,7 +301,7 @@ Section FemtoKernel.
     ].
 
   (* Powers off the machine, with exit value 0. *)
-  Example femtokernel_handler_shutdown_asm : list AnnotInstr :=
+  Example femtokernel_handler_shutdown_asm : list (AnnotInstr AST) :=
     [ AnnotLemmaInvocation (close_mmio_write (bv.of_N 0) WORD) [nenv exp_val ty_xlenbits mmioShutdownAddr; exp_val ty_regno zero]%env
     ; STORE (bv.of_N 0) zero t0 WORD
     ].
@@ -316,15 +316,15 @@ Section FemtoKernel.
     ; STORE (bv.of_N mmio_write_addr) ra zero WORD (* works because mmio_write_adv fits into 12 bits. *)
     ; ADD ra zero zero (* We need to clear ra, as it contains the secret *)
     ].
-  Example femtokernel_handler_secret_write_asm (secret_write_addr data_addr : N) : list AnnotInstr :=
+  Example femtokernel_handler_secret_write_asm (secret_write_addr data_addr : N) : list (AnnotInstr AST) :=
     resolve_ASM (femtokernel_handler_secret_write_asm' data_addr) secret_write_addr.
 
   (* Recover from the trap. *)
-  Example femtokernel_handler_exit_asm : list AnnotInstr :=
+  Example femtokernel_handler_exit_asm : list (AnnotInstr AST) :=
     [ MRET ].
 
   Definition Label       : Set := string.
-  Definition Block       : Set := list AnnotInstr.
+  Definition Block       : Set := list (AnnotInstr AST).
 
   Definition init                 : Label := "init".
   Definition handler_entry        : Label := "handler_entry".
@@ -368,7 +368,7 @@ Section FemtoKernel.
   Definition block_size : list AST -> N :=
     N.of_nat ∘ Nat.mul bytes_per_instr  ∘ List.length.
 
-  Definition annot_block_size : list AnnotInstr -> N :=
+  Definition annot_block_size : list (AnnotInstr AST) -> N :=
     block_size ∘ filter_AST.
 
   Definition femtokernel_block_sizes : list (Label * N) :=
@@ -434,7 +434,7 @@ Section FemtoKernel.
   Definition adv_addr                  : N :=
     data_addr + (N.of_nat bytes_per_word).
 
-  Definition femtokernel_handler : list AnnotInstr :=
+  Definition femtokernel_handler : list (AnnotInstr AST) :=
     (foldl app []%list ∘ map snd ∘ from_label handler_entry) femtokernel_block_layout.
 
   (* CODE AND CONFIG SHORTANDS*)

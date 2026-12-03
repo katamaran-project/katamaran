@@ -42,7 +42,9 @@
      compares whole capabilities (permission and bounds included). *)
 
 From Stdlib Require Import
+     Classes.Morphisms
      Lists.List
+     Relations.Relation_Definitions
      Strings.String
      ZArith.ZArith.
 From Katamaran Require Import
@@ -52,7 +54,10 @@ From Katamaran Require Import
      Symbolic.Propositions
      MicroSail.ShallowExecutor
      MicroSail.SymbolicExecutor
+     MicroSail.RefineExecutor
+     MicroSail.Soundness
      MicroSail.BlockVerifier
+     MicroSail.BlockVerifierRefine
      MinimalCaps.BlockVer.Spec
      MinimalCaps.Logic
      MinimalCaps.Machine
@@ -76,7 +81,7 @@ Module MinCapsBlockVerifKit <: BlockVerifierKit MinCapsBase MinCapsSignature
   Import ModalNotations.
   Import asn.notations.
 
-  Definition Instr : Type := Instruction.
+  Definition Instr : Set := Instruction.
   Definition ty_pc : Ty := ty.cap.
   Definition a_var : LVar := "a".
   Definition an_var : LVar := "an".
@@ -103,6 +108,15 @@ Module MinCapsBlockVerifKit <: BlockVerifierKit MinCapsBase MinCapsSignature
          "cap_end" "e")
          "cap_cursor" "c").
 
+  (* The fields of a capability whose cursor is the one of the fields [vs],
+     incremented by [incr]. Used symbolically and shallowly. *)
+  Definition next_cap_fields {V : Ty -> Set} (incr : V ty.int -> V ty.int)
+    (vs : NamedEnv V cap_fields) : NamedEnv V (recordf_ty capability) :=
+    [env].["cap_permission"∷ty.perm ↦ vs.[??"p"]]
+         .["cap_begin"∷ty.addr      ↦ vs.[??"b"]]
+         .["cap_end"∷ty.addr        ↦ vs.[??"e"]]
+         .["cap_cursor"∷ty.addr     ↦ incr vs.[??"c"]].
+
   (* The capability with the cursor of [c] incremented by one. If [c] is not
      syntactically a record, this introduces variables for its fields. *)
   Definition snext_pc {M : TYPE -> TYPE} {sm : SHeapSpecM.SHeapSpecM M} :
@@ -110,14 +124,27 @@ Module MinCapsBlockVerifKit <: BlockVerifierKit MinCapsBase MinCapsSignature
     fun w c =>
       SHeapSpecM.bind (SHeapSpecM.demonic_pattern_match id pat_cap c)
         (fun w1 _ '(existT _ ts) =>
-           let ts : NamedEnv (Term w1) cap_fields := ts in
            SHeapSpecM.pure (A := STerm ty_pc)
              (term_record capability
-                [env].["cap_permission"∷ty.perm ↦ ts.[??"p"]]
-                     .["cap_begin"∷ty.addr      ↦ ts.[??"b"]]
-                     .["cap_end"∷ty.addr        ↦ ts.[??"e"]]
-                     .["cap_cursor"∷ty.addr     ↦ term_binop bop.plus ts.[??"c"]
-                                                     (term_val ty.int 1)])).
+                (next_cap_fields (V := Term w1)
+                   (fun t => term_binop bop.plus t (term_val ty.int 1)) ts))).
+
+  (* The shallow counterpart of [snext_pc], with the same pattern match. On a
+     value it computes [cnext_pc]. *)
+  Definition cnext_pc_m {M : Type -> Type} {cm : CHeapSpecM.CHeapSpecM M} :
+    Val ty_pc -> M (Val ty_pc) :=
+    fun c =>
+      CHeapSpecM.bind (CHeapSpecM.demonic_pattern_match pat_cap c)
+        (fun '(existT _ vs) =>
+           CHeapSpecM.pure
+             (recordv_fold capability
+                (next_cap_fields (V := Val) (fun z => z + 1)%Z vs))).
+
+  Lemma mon_cnext_pc_m {M : Type -> Type} {cm : CHeapSpecM.CHeapSpecM M}
+    {RM : forall {A}, relation A -> relation (M A)}
+    {mm : MHeapSpecM.MHeapSpecM M (@RM)} (a : Val ty_pc) :
+    Proper (RM eq) (cnext_pc_m a).
+  Proof. unfold cnext_pc_m. solve_monotonic. Qed.
 
   Definition cnext_pc (c : Val ty_pc) : Val ty_pc :=
     match c with
@@ -134,3 +161,35 @@ Module MinCapsBlockVerifier :=
   MakeBlockVerifier MinCapsBase MinCapsSignature MinCapsProgram
     MinCapsProgramLogic MinCapsShallowExec MinCapsExecutor
     MinCapsBlockVerifAnnot MinCapsBlockVerifKit.
+
+Module MinCapsBlockVerifRefineKit <: BlockVerifierRefineKit MinCapsBase MinCapsSignature
+                                      MinCapsProgram MinCapsProgramLogic MinCapsBlockVerifKit.
+  Import MinCapsSignature MinCapsProgramLogic ModalNotations.
+  Import MinCapsSymbolicSoundness.
+  Import logicalrelation logicalrelation.notations.
+  Import MinCapsBlockVerifKit.
+
+  Lemma rnext_pc {MT : TYPE -> TYPE} {M : Type -> Type}
+    {smT : SHeapSpecM.SHeapSpecM MT} {cmM : CHeapSpecM.CHeapSpecM M}
+    {RM : forall {AT A} (R : Rel AT A), Rel (MT AT) (M A)}
+    {rm : RHeapSpecM.RHeapSpecM (@RM)} {w : World} :
+    Related (RVal ty_pc -> RM (RVal ty_pc)) cnext_pc_m w (snext_pc (w := w)).
+  Proof.
+    unfold cnext_pc_m, snext_pc. solve_related.
+    destruct pc0. rewrite Ha1. unfold RVal, RNEnv, RInst; cbn.
+    apply (repₚ_cong (T1 := fun w => NamedEnv (Term w) cap_fields)
+             (fun vs => recordv_fold capability
+                          (next_cap_fields (V := Val) (fun z => z + 1)%Z vs))
+             (fun ts => term_record capability
+                          (next_cap_fields (V := Term w0)
+                             (fun t => term_binop bop.plus t (term_val ty.int 1)) ts))).
+    intros ι ts. unfold cap_fields in ts. env.destroy ts. reflexivity.
+  Qed.
+
+End MinCapsBlockVerifRefineKit.
+
+Module MinCapsBlockVerifierRefine :=
+  MakeBlockVerifierRefine MinCapsBase MinCapsSignature MinCapsProgram
+    MinCapsProgramLogic MinCapsShallowExec MinCapsExecutor
+    MinCapsBlockVerifAnnot MinCapsBlockVerifKit MinCapsBlockVerifier
+    MinCapsBlockVerifRefineKit.

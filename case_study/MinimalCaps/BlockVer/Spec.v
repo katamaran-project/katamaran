@@ -89,9 +89,11 @@ Module MinCapsBlockVerifSpec.
       with ["v" :: ty.memval].
 
     (* Decoding is not used: the block verifier executes instructions that are
-       given, rather than fetching and decoding them. *)
+       given, rather than fetching and decoding them. Decoding can fail,
+       which this specification does not allow ([fail_rule_pre := false]),
+       so its precondition is false: a block that decodes doesn't verify. *)
     Definition sep_contract_dI : SepContractFunX dI :=
-      {{ ⊤ }} fn dI ["code" :: ty.int] ty.instr {{ "_", ⊤ }}.
+      {{ ⊥ }} fn dI ["code" :: ty.int] ty.instr {{ "_", ⊤ }}.
 
     Definition contract_environment_foreign : SepContractEnvEx :=
       fun Δ τ f =>

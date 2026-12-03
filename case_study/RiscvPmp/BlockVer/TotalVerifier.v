@@ -51,7 +51,9 @@ From Katamaran Require Import
      MicroSail.RefineExecutor
      MicroSail.Soundness
      RiscvPmp.Model
+     MicroSail.BlockVerifier
      RiscvPmp.BlockVer.Spec
+     RiscvPmp.BlockVer.Verifier
      RiscvPmp.IrisModel
      RiscvPmp.IrisInstance
      RiscvPmp.Machine
@@ -87,6 +89,8 @@ Module Type RiscvPmpBlockVerifTotalVerifier
   (Import RVPPRED : RiscvPmpIrisInstancePredicates LOR RVPCOM RVPBASE)
   (Import RVPINST : RiscvPmpIrisInstance LOR RVPCOM RVPBASE RVPPRED)
   (Import RVPCONTR : RiscvPmpIrisInstanceWithContracts LOR RVPCOM RVPBASE RVPPRED RVPINST).
+  Import RiscvPmpBlockVerifKit RiscvPmpBlockVerifier RiscvPmpBlockVerifierRefine.
+
   Section BlockVerificationDerived.
 
     Import RiscvPmpExecutor.
@@ -94,221 +98,6 @@ Module Type RiscvPmpBlockVerifTotalVerifier
     Import RiscvPmpShallowExec.
 
     Import RiscvPmpBlockVerifSpec.
-
-    Definition safeE {Σ} : 𝕊 Σ -> Prop :=
-      fun P => VerificationConditionWithErasure (Erasure.erase_symprop P).
-
-    Definition safeE_safe (p : 𝕊 wnil) (ι : Valuation wnil) : safeE p -> SymProp.safe p [].
-    Proof.
-      unfold safeE.
-      destruct 1 as [H].
-      now apply Erasure.erase_safe'.
-    Qed.
-
-    Section Symbolic.
-
-      Import ModalNotations.
-      Import SStoreT (evalStoreT).
-      Import SHeapSpecM SHeapSpecM.notations.
-      Import asn.notations.
-
-      Definition exec_instruction_prologue (i : AST) :
-        Assertion ([ctx] ▻ ("a":: ty_xlenbits)) :=
-        pc     ↦ term_var "a" ∗
-        asn.chunk (chunk_user ptstoinstr [term_var "a"; term_val ty_ast i]) ∗
-        asn.exist "an" ty_xlenbits (nextpc ↦ term_var "an").
-
-      Definition exec_instruction_epilogue (i : AST) :
-        Assertion ([ctx] ▻ ("a":: ty_xlenbits) ▻ ("an":: ty_xlenbits)) :=
-        pc     ↦ term_var "an" ∗
-        asn.chunk (chunk_user ptstoinstr [term_var "a"; term_val ty_ast i]) ∗
-        nextpc ↦ term_var "an".
-
-      Section Generic.
-
-      Context {M : TYPE -> TYPE} {sm : SHeapSpecM M}.
-
-      Definition sexec_instruction (i : AST) :
-        ⊢ STerm ty_xlenbits -> M (STerm ty_xlenbits) :=
-        let inline_fuel := 10%nat in
-        fun _ a =>
-          ⟨ θ1 ⟩ _  <- produce
-                         (exec_instruction_prologue i)
-                         [env].["a"∷_ ↦ a] ;;
-          ⟨ θ2 ⟩ _  <- evalStoreT (sexec default_config inline_fuel (FunDef loop_body) _) [env] ;;
-          ⟨ θ3 ⟩ na <- angelic None _ ;;
-          let a3 := persist__term a (θ1 ∘ θ2 ∘ θ3) in
-          ⟨ θ4 ⟩ _  <- consume
-                         (exec_instruction_epilogue i)
-                         [env].["a"∷_ ↦ a3].["an"∷_ ↦ na] ;;
-          pure (persist__term na θ4).
-
-      Fixpoint sexec_block_addr (b : list AST) :
-        ⊢ STerm ty_xlenbits -> STerm ty_xlenbits -> M (STerm ty_xlenbits) :=
-        fun _ ainstr apc =>
-          match b with
-          | nil       => pure apc
-          | cons i b' =>
-              ⟨ θ1 ⟩ _    <- assert_formula (fun _ => amsg.empty)
-                               (formula_relop bop.eq ainstr apc) ;;
-              ⟨ θ2 ⟩ apc' <- sexec_instruction i (persist__term apc θ1) ;;
-              sexec_block_addr b'
-                (term_binop bop.bvadd
-                   (persist__term ainstr (θ1 ∘ θ2))
-                   (term_val ty_word bv_instrsize))
-                apc'
-          end.
-
-      Definition sexec_triple_addr {Σ : LCtx}
-        (req : Assertion (Σ ▻ ("a"::ty_xlenbits))) (b : list AST)
-        (ens : Assertion (Σ ▻ ("a"::ty_xlenbits) ▻ ("an"::ty_xlenbits))) :
-        ⊢ M Unit :=
-        fun w =>
-          ⟨ θ0 ⟩ δ <- demonic_ctx id Σ ;;
-          ⟨ θ1 ⟩ a <- demonic (Some "a") _ ;;
-          let δ1 := env.snoc (persist ( A:= Sub Σ) δ θ1) _ a in
-          ⟨ θ2 ⟩ _ <- produce req δ1 ;;
-          let a2 := persist__term a θ2 in
-          ⟨ θ3 ⟩ na <- sexec_block_addr b a2 a2 ;;
-          let δ3 := persist δ1 (θ2 ∘ θ3) in
-          consume ens δ3.["an"∷ty_xlenbits ↦ na].
-
-      End Generic.
-
-      (* This is a VC for triples, for doubles we probably need to talk
-         about the continuation of a block. *)
-      Definition sblock_verification_condition {Σ : LCtx}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AST)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : ⊢ 𝕊 :=
-        fun w =>
-          (* SHeapSpec does not perform a leakcheck. We could include one here. *)
-          SHeapSpec.run (sexec_triple_addr (M := SHeapSpec) req b ens w).
-
-    End Symbolic.
-
-    Section Shallow.
-
-      Import CStoreT (evalStoreT).
-      Import CHeapSpecM CHeapSpecM.notations.
-
-      Section Generic.
-
-      Context {M : Type -> Type} {cm : CHeapSpecM M}.
-
-      Definition cexec_instruction (i : AST) :
-        Val ty_xlenbits -> M (Val ty_xlenbits) :=
-        let inline_fuel := 10%nat in
-        fun a =>
-          _ <- produce
-                 (exec_instruction_prologue i)
-                 [env].["a"∷_ ↦ a] ;;
-          _ <- evalStoreT (cexec default_config inline_fuel (FunDef loop_body)) [env] ;;
-          na <- angelic _ ;;
-          _ <- consume
-                 (exec_instruction_epilogue i)
-                 [env].["a"∷ty_xlenbits ↦ a].["an"∷_ ↦ na] ;;
-          pure na.
-
-      Fixpoint cexec_block_addr (b : list AST) :
-        Val ty_xlenbits -> Val ty_xlenbits -> M (Val ty_xlenbits) :=
-        fun ainstr apc =>
-          match b with
-          | nil       => pure apc
-          | cons i b' =>
-              _ <- assert_formula (ainstr = apc) ;;
-              apc' <- cexec_instruction i apc ;;
-              cexec_block_addr b' (bv.add ainstr bv_instrsize) apc'
-          end.
-
-      Definition cexec_triple_addr {Σ : LCtx}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AST)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) :
-        M unit :=
-        lenv <- demonic_ctx Σ ;;
-        a    <- demonic _ ;;
-        _    <- produce req lenv.["a"∷ty_xlenbits ↦ a]  ;;
-        na   <- cexec_block_addr b a a ;;
-        consume ens lenv.["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ na].
-
-      Import (hints) CStoreT.
-
-      Context {RM : forall {A}, relation A -> relation (M A)} {mm : MHeapSpecM M (@RM)}.
-
-      #[export] Instance mon_cexec_instruction {i a} :
-        Proper (RM eq) (cexec_instruction i a).
-      Proof. unfold cexec_instruction. solve_monotonic. Qed.
-
-      #[export] Instance mon_cexec_block_addr {instrs ainstr apc} :
-        Proper (RM eq) (cexec_block_addr instrs ainstr apc).
-      Proof. revert ainstr apc. induction instrs; cbn [cexec_block_addr]; solve_monotonic. Qed.
-
-      End Generic.
-
-      Definition cblock_verification_condition {Σ : LCtx}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AST)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : Prop :=
-        (* CHeapSpec.run does not perform a leakcheck. We could include one here. *)
-        CHeapSpec.run (cexec_triple_addr (M := CHeapSpec) req b ens).
-
-    End Shallow.
-
-    Section Relational.
-
-      Import iris.proofmode.proofmode logicalrelation logicalrelation.notations.
-      Import RiscvPmpSymbolicSoundness RiscvPmpSymbolicSoundness.StoreT.
-      Import (hints) HeapSpec.
-
-      Import RiscvPmpProgramLogic.
-
-      Import RiscvPmpProgramLogic.ProgLog.
-
-      Import RiscvPmpShallowSoundness.
-
-      Section Generic.
-
-      Context {MT : TYPE -> TYPE} {M : Type -> Type}
-        {smT : SHeapSpecM MT} {cmM : CHeapSpecM M}
-        {RM : forall {AT A} (R : Rel AT A), Rel (MT AT) (M A)}
-        {rm : RHeapSpecM (@RM)}.
-
-      #[export] Instance rexec_instruction (i : AST) {w} :
-        Related (RVal ty_xlenbits -> RM (RVal ty_xlenbits))
-          (cexec_instruction i) w (sexec_instruction (w := w) i).
-      Proof.
-        unfold cexec_instruction, sexec_instruction. solve_related.
-      Qed.
-
-      #[export] Instance rexec_block_addr (b : list AST) {w} :
-        Related (RVal ty_xlenbits -> RVal ty_xlenbits -> RM (RVal ty_xlenbits))
-            (cexec_block_addr b) w
-            (sexec_block_addr b (w := w)).
-      Proof.
-        revert w; induction b; intros w; cbn [cexec_block_addr sexec_block_addr]; solve_related.
-      Qed.
-
-      #[export] Instance rexec_triple_addr {Σ : LCtx}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AST)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) {w} :
-        Related (RM RUnit)
-            (cexec_triple_addr req b ens) w
-            (sexec_triple_addr req b ens w).
-      Proof.
-        unfold cexec_triple_addr, sexec_triple_addr. solve_related.
-      Qed.
-
-      End Generic.
-
-      Lemma rblock_verification_condition {Σ : LCtx}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AST)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) {w} :
-        ⊢ RSat LogicalSoundness.RProp (w := w)
-            (cblock_verification_condition req b ens)
-            (sblock_verification_condition req b ens w).
-      Proof.
-        unfold cblock_verification_condition, sblock_verification_condition. solve_related.
-      Qed.
-
-    End Relational.
 
     Section Soundness.
 
@@ -339,10 +128,10 @@ Module Type RiscvPmpBlockVerifTotalVerifier
         match instrs with
         | []   => POST apc
         | i :: instrs => ⌜ainstr = apc⌝
-                  ∗ (asn.interpret (exec_instruction_prologue i) [env].["a"∷ty_xlenbits ↦ ainstr]  -∗
+                  ∗ (asn.interpret (instr_prologue i) [env].["a"∷ty_xlenbits ↦ ainstr]  -∗
                      semTWP [env] fun_loop_body
                        (λ v δ, match v with
-                               | inl v => ∃ na, asn.interpret (exec_instruction_epilogue i) [env].["a"∷ty_xlenbits ↦ ainstr].["an"∷ty_xlenbits ↦ na] ∗ step_n instrs (bv.add ainstr bv_instrsize) na POST
+                               | inl v => ∃ na, asn.interpret (instr_epilogue i) [env].["a"∷ty_xlenbits ↦ ainstr].["an"∷ty_xlenbits ↦ na] ∗ step_n instrs (bv.add ainstr bv_instrsize) na POST
                                | inr _ =>
                                  if fail_rule_pre
                                  then True
@@ -382,7 +171,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
         ⊢ semTripleOneInstrStep (λ a, interpret_scheap h) instr
           (λ a an, ∃ h' : SCHeap, interpret_scheap h' ∧ ⌜Φ an h'⌝) a.
       Proof.
-        cbv [cexec_instruction exec_instruction_prologue CHeapSpecM.produce
+        cbv [cexec_instruction instr_prologue instr_stm instr_args inline_fuel CHeapSpecM.produce
              CStoreT.evalStoreT CHeapSpecM.bind CHeapSpecM.pure CHeapSpecM.demonic CHeapSpecM.angelic
              CHeapSpecM.assert_formula CHeapSpecM.produce_chunk CHeapSpecM.error
              CHeapSpec.cheapspecm_cheapspec CHeapSpec.bind CHeapSpec.pure CHeapSpec.demonic
@@ -415,7 +204,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
       Proof.
         revert ainstr apc Φ h.
         iInduction instrs as [|instr instrs]; cbn [cexec_block_addr]; iIntros (ainstr apc Φ h);
-          cbv [CHeapSpecM.bind CHeapSpecM.pure CHeapSpecM.demonic CHeapSpecM.angelic
+          cbv [cnext_pc_m cnext_pc CHeapSpecM.bind CHeapSpecM.pure CHeapSpecM.demonic CHeapSpecM.angelic
              CHeapSpecM.assert_formula CHeapSpecM.produce_chunk CHeapSpecM.error
              CHeapSpec.cheapspecm_cheapspec CHeapSpec.bind CHeapSpec.pure CHeapSpec.demonic
              CHeapSpec.angelic CHeapSpec.assert_formula CHeapSpec.produce_chunk
@@ -437,7 +226,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
           + iExists h'. now iFrame "Hh'".
           + remember Hexec as Hexec'.
             cbn [cexec_block_addr] in Hexec'.
-            cbv [CHeapSpecM.bind CHeapSpecM.pure CHeapSpecM.demonic CHeapSpecM.angelic
+            cbv [cnext_pc_m cnext_pc CHeapSpecM.bind CHeapSpecM.pure CHeapSpecM.demonic CHeapSpecM.angelic
              CHeapSpecM.assert_formula CHeapSpecM.produce_chunk CHeapSpecM.error
              CHeapSpec.cheapspecm_cheapspec CHeapSpec.bind CHeapSpec.pure CHeapSpec.demonic
              CHeapSpec.angelic CHeapSpec.assert_formula CHeapSpec.produce_chunk
@@ -578,248 +367,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
 
   Section AnnotatedBlockVerification.
 
-    Section Debug.
-
-      Import option.notations.
-
-      Record DebugBlockver (Σ : LCtx) : Type :=
-        MkDebugBlockver
-          { debug_blockver_pathcondition          : PathCondition Σ;
-            debug_blockver_heap                   : SHeap Σ;
-            debug_blockver_string                 : string;
-          }.
-      Record EDebugBlockver : Type :=
-        MkEDebugBlockver
-          { edebug_blockver_pathcondition          : list EFormula;
-            edebug_blockver_heap                   : list EChunk;
-            edebug_blockver_string                 : string;
-          }.
-      #[export] Instance EraseDebugBlockVer : Erase DebugBlockver EDebugBlockver :=
-        fun _ '(MkDebugBlockver pathc h s) => MkEDebugBlockver (erase pathc) (erase h) s.
-      #[export] Instance SubstDebugBlockver : Subst DebugBlockver :=
-        fun Σ0 d Σ1 ζ01 =>
-          match d with
-          | MkDebugBlockver pc1 h s => MkDebugBlockver (subst pc1 ζ01) (subst h ζ01) s
-          end.
-
-      #[export] Instance SubstSUDebugBlockver `{SubstUniv Sb} : SubstSU Sb DebugBlockver :=
-        fun Σ0 Σ1 d ζ01 =>
-          match d with
-          | MkDebugBlockver pc1 h s => MkDebugBlockver (substSU pc1 ζ01) (substSU h ζ01) s
-          end.
-
-      #[export] Instance SubstSULawsDebugBlockver `{SubstUnivLaws Sb} :
-        SubstSULaws Sb DebugBlockver.
-      Proof.
-        intros ? ? ? ? ? [pc h]; cbn; f_equal; now apply substSU_trans.
-      Qed.
-
-      #[export] Instance SubstLawsDebugBlockver : SubstLaws DebugBlockver.
-      Proof.
-        constructor.
-        - intros ? []; cbn; now rewrite ?subst_sub_id.
-        - intros ? ? ? ? ? []; cbn; now rewrite ?subst_sub_comp.
-      Qed.
-
-      #[export] Instance OccursCheckDebugBlockver : OccursCheck DebugBlockver :=
-        fun Σ x xIn d =>
-          match d with
-          | MkDebugBlockver pc1 h s =>
-              pc' <- occurs_check xIn pc1 ;;
-              h'  <- occurs_check xIn h ;;
-              Some (MkDebugBlockver pc' h' s)
-          end.
-
-      (* #[export] Instance GenOccursCheckDebugBlockver : GenOccursCheck DebugBlockver := *)
-      (*   fun Σ d => *)
-      (*     match d with *)
-      (*     | MkDebugBlockver pc1 h => *)
-      (*         liftBinOp (fun _ pc' h' => MkDebugBlockver pc' h') *)
-      (*           (gen_occurs_check pc1) (gen_occurs_check h) *)
-      (*     end. *)
-
-    End Debug.
-
     Import RiscvPmpBlockVerifSpec.
-
-    Section Symbolic.
-
-      Import ModalNotations.
-      Import SHeapSpecM SHeapSpecM.notations.
-      Import asn.notations.
-
-      Section Generic.
-
-      Context {M : TYPE -> TYPE} {sm : SHeapSpecM M}.
-
-      Fixpoint sexec_annotated_block_addr (b : list AnnotInstr) :
-        ⊢ STerm ty_xlenbits -> STerm ty_xlenbits -> M (STerm ty_xlenbits) :=
-        fun w0 ainstr apc =>
-          match b with
-          | nil       => pure apc
-          | cons instr b' =>
-              match instr with
-              | AnnotAST i =>
-                  ⟨ θ1 ⟩ _    <- assert_formula
-                                   (fun _ => amsg.empty)
-                                   (formula_relop bop.eq ainstr apc) ;;
-                  ⟨ θ2 ⟩ apc' <- sexec_instruction i (persist__term apc θ1) ;;
-                  sexec_annotated_block_addr b'
-                    (term_binop bop.bvadd
-                       (persist__term ainstr (θ1 ∘ θ2))
-                       (term_val ty_word bv_instrsize))
-                    apc'
-              | AnnotDebugBreak =>
-                  error
-                    (fun (h0 : SHeap w0) =>
-                       amsg.mk
-                         {| debug_blockver_pathcondition := wco w0;
-                            debug_blockver_heap := h0;
-                            debug_blockver_string := "Blockver encountered an AnnotDebugBreak. Failing the verification."
-                         |})
-              | AnnotLemmaInvocation l es =>
-                  let args := seval_exps [env] es in
-                  ⟨ θ1 ⟩ _ <- call_lemma (lemma_environment l) args ;;
-                  sexec_annotated_block_addr b'
-                    (persist__term ainstr θ1)
-                    (persist__term apc θ1)
-              end
-          end.
-
-      Definition sexec_annotated_block_triple_addr {Σ : LCtx}
-        (req : Assertion (Σ ▻ ("a"::ty_xlenbits))) (b : list AnnotInstr)
-        (ens : Assertion (Σ ▻ ("a"::ty_xlenbits) ▻ ("an"::ty_xlenbits))) :
-        ⊢ M Unit :=
-        fun _ =>
-          ⟨ θ1 ⟩ lenv1 <- demonic_ctx id Σ ;;
-          ⟨ θ2 ⟩ a2 <- demonic (Some "a") _ ;;
-          let lenv2 := env.snoc (persist (A := Sub Σ) lenv1 θ2) _ a2 in
-          ⟨ θ3 ⟩ _ <- produce req lenv2 ;;
-          let a3 := persist__term a2 θ3 in
-          ⟨ θ4 ⟩ na <- sexec_annotated_block_addr b a3 a3 ;;
-          let lenv4 := persist lenv2 (θ3 ∘ θ4) in
-          consume ens lenv4.["an"∷ty_xlenbits ↦ na].
-
-      End Generic.
-
-      (* This is a VC for triples, for doubles we probably need to talk
-       about the continuation of a block. *)
-      Definition sannotated_block_verification_condition {Σ : LCtx}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : ⊢ 𝕊 :=
-        (* SHeapSpec does not perform a leakcheck. We could include one here. *)
-        fun w => SHeapSpec.run (sexec_annotated_block_triple_addr (M := SHeapSpec) req b ens w).
-
-    End Symbolic.
-
-    Section Shallow.
-
-      Import CHeapSpecM CHeapSpecM.notations.
-
-      Section Generic.
-
-      Context {M : Type -> Type} {cm : CHeapSpecM M}.
-
-      Fixpoint cexec_annotated_block_addr (b : list AnnotInstr) :
-        Val ty_xlenbits -> Val ty_xlenbits -> M (Val ty_xlenbits) :=
-        fun ainstr apc =>
-          match b with
-          | nil       => pure apc
-          | cons instr b' =>
-              match instr with
-              | AnnotAST i =>
-                  _ <- assert_formula (ainstr = apc) ;;
-                  apc' <- cexec_instruction i apc ;;
-                  cexec_annotated_block_addr b' (bv.add ainstr bv_instrsize) apc'
-              | AnnotDebugBreak => error
-              | AnnotLemmaInvocation l es =>
-                  let args := evals es [env] in
-                  _ <- call_lemma (lemma_environment l) args ;;
-                  cexec_annotated_block_addr b' ainstr apc
-              end
-          end.
-
-      Definition cexec_annotated_block_triple_addr {Σ}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) :
-        M unit :=
-        lenv <- demonic_ctx Σ ;;
-        a  <- demonic _ ;;
-        _  <- produce req lenv.["a"∷ty_xlenbits ↦ a]  ;;
-        na <- cexec_annotated_block_addr b a a ;;
-        consume ens lenv.["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ na].
-
-      Context {RM : forall {A}, relation A -> relation (M A)} {mm : MHeapSpecM M (@RM)}.
-
-      #[export] Instance mon_cexec_annotated_block_addr {instrs ainstr apc} :
-        Proper (RM eq) (cexec_annotated_block_addr instrs ainstr apc).
-      Proof.
-        revert ainstr apc.
-        induction instrs; cbn [cexec_annotated_block_addr]; try solve_monotonic.
-        destruct a; solve_monotonic.
-      Qed.
-
-      End Generic.
-
-      Definition cannotated_block_verification_condition {Σ : LCtx}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) : Prop :=
-        (* SHeapSpec does not perform a leakcheck. We could include one here. *)
-        CHeapSpec.run (cexec_annotated_block_triple_addr (M := CHeapSpec) req b ens).
-
-    End Shallow.
-
-    Section Relational.
-
-      Import RiscvPmpSymbolicSoundness.
-
-      Import RiscvPmpShallowSoundness.
-      Import StoreT.
-      Import logicalrelation logicalrelation.notations.
-      Import proofmode.
-      Import iris.proofmode.proofmode.
-      Import (hints) HeapSpec.
-
-      Section Generic.
-
-      Context {MT : TYPE -> TYPE} {M : Type -> Type}
-        {smT : SHeapSpecM MT} {cmM : CHeapSpecM M}
-        {RM : forall {AT A} (R : Rel AT A), Rel (MT AT) (M A)}
-        {rm : RHeapSpecM (@RM)}.
-
-      #[export] Instance rexec_annotated_block_addr (b : list AnnotInstr) {w} :
-        Related (RVal ty_xlenbits -> RVal ty_xlenbits -> RM (RVal ty_xlenbits))
-            (cexec_annotated_block_addr b) w
-            (sexec_annotated_block_addr b (w := w)).
-      Proof.
-        revert w; induction b as [|instr b]; intros w;
-        cbn [cexec_annotated_block_addr sexec_annotated_block_addr]; solve_related.
-      Qed.
-
-      #[export] Instance rexec_annotated_block_triple_addr {Σ}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) {w} :
-        Related (RM RUnit)
-            (cexec_annotated_block_triple_addr req b ens) w
-            (sexec_annotated_block_triple_addr req b ens w).
-      Proof.
-        unfold cexec_annotated_block_triple_addr, sexec_annotated_block_triple_addr. solve_related.
-      Qed.
-
-      End Generic.
-
-      Lemma rannotated_block_verification_condition {Σ}
-        (req : Assertion (Σ ▻ "a"∷ty_xlenbits)) (b : list AnnotInstr)
-        (ens : Assertion (Σ ▻ "a"∷ty_xlenbits ▻ "an"∷ty_xlenbits)) {w} :
-        ⊢ ℛ⟦LogicalSoundness.RProp⟧
-            (cannotated_block_verification_condition req b ens)
-            (sannotated_block_verification_condition req b ens w).
-      Proof.
-        unfold cannotated_block_verification_condition, sannotated_block_verification_condition.
-        solve_related.
-      Qed.
-
-    End Relational.
 
     Section Soundness.
 
@@ -833,14 +381,14 @@ Module Type RiscvPmpBlockVerifTotalVerifier
 
       Lemma sound_exec_annotated_block_addr {instrs ainstr apc} (h : SCHeap) (POST : Val ty_xlenbits -> iProp Σ) :
         LemmaSem ->
-        cexec_annotated_block_addr (M := CHeapSpec) instrs ainstr apc (fun res h' => interpret_scheap h' ⊢ POST res) h ->
+        cexec_annotated_block_addr (M := CHeapSpec) BreakFails instrs ainstr apc (fun res h' => interpret_scheap h' ⊢ POST res) h ->
         (⊢ (stepTriple (filter_AST instrs) ainstr apc (λ a, interpret_scheap h) (λ a an, POST an)))%I.
       Proof.
         intros lemSem.
         revert ainstr apc h POST.
         induction instrs as [|instr instrs]; cbn [cexec_annotated_block_addr filter_AST];
           intros ainstr apc h POST;
-          cbv [CHeapSpecM.bind CHeapSpecM.pure CHeapSpecM.demonic CHeapSpecM.angelic
+          cbv [cnext_pc_m cnext_pc CHeapSpecM.bind CHeapSpecM.pure CHeapSpecM.demonic CHeapSpecM.angelic
              CHeapSpecM.assert_formula CHeapSpecM.produce_chunk CHeapSpecM.error
              CHeapSpec.cheapspecm_cheapspec CHeapSpec.bind CHeapSpec.pure CHeapSpec.demonic
              CHeapSpec.angelic CHeapSpec.assert_formula CHeapSpec.produce_chunk
@@ -861,6 +409,8 @@ Module Type RiscvPmpBlockVerifTotalVerifier
           + iIntros ([]).
           + intros Hexec.
             apply call_lemma_sound in Hexec.
+            unfold blockver_spec in Hexec.
+            cbn [LEnv riscvpmp_blockverif_specification] in Hexec.
             pose proof (lemSem _ lem) as H. cbn in H.
             destruct (lemma_environment lem) as [lvars lpats req ens].
             destruct Hexec as [lvars' lpats' req' ens' Hexec].
@@ -885,7 +435,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
 
       Lemma sound_cexec_annotated_block_triple_addr {Γ pre post a instrs} :
         LemmaSem ->
-        (cexec_annotated_block_triple_addr (M := CHeapSpec) (Σ := Γ) pre instrs post (λ _ _ , True) []%list) ->
+        (cexec_annotated_block_triple_addr (M := CHeapSpec) BreakFails (Σ := Γ) pre instrs post (λ _ _ , True) []%list) ->
         forall ι : Valuation Γ,
           ⊢ semTripleBlock (λ a : Val ty_xlenbits, asn.interpret pre (ι.[("a"::ty_xlenbits) ↦ a])) a (filter_AST instrs)
             (λ a na : Val ty_xlenbits, asn.interpret post (ι.[("a"::ty_xlenbits) ↦ a].[("an"::ty_xlenbits) ↦ na])).
@@ -908,7 +458,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
           { rewrite Einstrs. cbn. iIntros "$". }
           iApply "Himpl". iClear "Himpl".
           iApply (sound_exec_annotated_block_addr (apc := a) h2); auto.
-          eapply (mon_cexec_annotated_block_addr (RM := @MHeapSpec)).
+          eapply (mon_cexec_annotated_block_addr BreakFails (RM := @MHeapSpec)).
           intros ? ? <- h3 Hcons.
           iIntros "Hh3".
           iPoseProof (consume_sound _ _ Hcons with "Hh3") as "[Hcons _]".
@@ -920,13 +470,13 @@ Module Type RiscvPmpBlockVerifTotalVerifier
           iRevert "Hh2".
           iAssert (stepTriple (filter_AST instrs) a a (λ _, interpret_scheap h2) (λ _ an, asn.interpret post ι.["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ an]) -∗
                    interpret_scheap h2 -∗
-                   asn.interpret (exec_instruction_prologue ainstr) [env].["a"∷ty_xlenbits ↦ a] -∗
+                   asn.interpret (instr_prologue ainstr) [env].["a"∷ty_xlenbits ↦ a] -∗
                    semTWP [env] fun_loop_body
                        (λ (v : IVal ty.unit) (_ : NamedEnv Val [ctx]),
                          match v with
                          | inl _ =>
                            ∃ na : bv 32,
-                             asn.interpret (exec_instruction_epilogue ainstr) [env].["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ na] ∗
+                             asn.interpret (instr_epilogue ainstr) [env].["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ na] ∗
                              step_n ainstrs (bv.add a bv_instrsize) na
                                (λ an : bv 32, asn.interpret post ι.["a"∷ty_xlenbits ↦ a].["an"∷ty_xlenbits ↦ an])
                          | inr _ => False
@@ -936,7 +486,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
             now iSpecialize ("H" with "Hpro"). }
           iApply "Himpl". iClear "Himpl".
           iApply (sound_exec_annotated_block_addr (apc := a) h2); auto.
-          eapply (mon_cexec_annotated_block_addr (RM := @MHeapSpec)).
+          eapply (mon_cexec_annotated_block_addr BreakFails (RM := @MHeapSpec)).
           intros ? ? <- h3 Hcons.
           iIntros "Hh3".
           iPoseProof (consume_sound _ _ Hcons with "Hh3") as "[Hcons _]".
@@ -946,7 +496,7 @@ Module Type RiscvPmpBlockVerifTotalVerifier
 
       Lemma sound_sannotated_block_verification_condition {Γ pre post a instrs} :
         LemmaSem ->
-        safeE (postprocess2 (sannotated_block_verification_condition (Σ := Γ)
+        safeE (postprocess2 (sannotated_block_verification_condition BreakFails (Σ := Γ)
                                pre instrs post wnil)) ->
         forall ι : Valuation Γ,
           ⊢ semTripleBlock (fun a => asn.interpret pre (ι.[("a"::ty_xlenbits) ↦ a]))

@@ -30,6 +30,7 @@ case_study/MinimalCaps/LoopVerification.v
 case_study/MinimalCaps/BlockVer/Spec.v
 case_study/MinimalCaps/BlockVer/Verifier.v
 case_study/MinimalCaps/BlockVer/Examples.v
+case_study/MinimalCaps/BlockVer/Soundness.v
 -Q case_study/RiscvPmp Katamaran.RiscvPmp
 case_study/RiscvPmp/Base.v
 case_study/RiscvPmp/Machine.v
@@ -50,6 +51,7 @@ case_study/RiscvPmp/LoopVerification.v
 case_study/RiscvPmp/LoopVerificationBinary.v
 case_study/RiscvPmp/BlockVer/Examples.v
 case_study/RiscvPmp/BlockVer/Spec.v
+case_study/RiscvPmp/BlockVer/Verifier.v
 case_study/RiscvPmp/BlockVer/PartialVerifier.v
 case_study/RiscvPmp/BlockVer/TotalVerifier.v
 case_study/RiscvPmp/BlockVer/BinaryVerifier.v
@@ -96,6 +98,8 @@ theories/Iris/BinaryWeakestPre.v
 theories/Iris/BinaryAdequacy.v
 theories/Iris/BinaryInstance.v
 theories/MicroSail/BlockVerifier.v
+theories/MicroSail/BlockVerifierAnnot.v
+theories/MicroSail/BlockVerifierRefine.v
 theories/MicroSail/RefineExecutor.v
 theories/MicroSail/ShallowExecutor.v
 theories/MicroSail/ShallowSoundness.v

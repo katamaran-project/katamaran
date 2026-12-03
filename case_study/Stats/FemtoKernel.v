@@ -12,6 +12,8 @@ From Katamaran Require Import
      RiscvPmp.Contracts
      RiscvPmp.BlockVer.Spec
      RiscvPmp.BlockVer.PartialVerifier
+     MicroSail.BlockVerifierAnnot
+     RiscvPmp.BlockVer.Verifier
      RiscvPmp.Everything
      RiscvPmp.FemtoKernel.Kernel
      RiscvPmp.FemtoKernel.BlockVerification.
@@ -27,7 +29,7 @@ Import ListNotations.
 (* Number of instructions, then [raw; postprocess; postprocess2 (the VC used in
    FemtoKernel/BlockVerification.v)]. *)
 Definition block_stats {Σ} pre b post : N * list (list N) :=
-  let vc := @RVPTVl.sannotated_block_verification_condition Σ pre b post wnil in
+  let vc := @RiscvPmpBlockVerifier.sannotated_block_verification_condition BreakFails Σ pre b post wnil in
   (N.of_nat (length (filter_AST b)),
    [vc_count_to_list (vc_count vc vc_count_empty);
     vc_count_to_list (vc_count (postprocess vc) vc_count_empty);

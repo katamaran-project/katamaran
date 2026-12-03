@@ -34,8 +34,9 @@
      {{ req a }} b {{ ens a an }}
 
    where [a] is the pc value at which the block starts and [an] the pc value
-   after executing it. It is derived from the RISC-V PMP block verifier
-   (case_study/RiscvPmp/BlockVer/PartialVerifier.v). What differs between case
+   after executing it. It was derived from the RISC-V PMP block verifier, and
+   is instantiated in case_study/RiscvPmp/BlockVer/Verifier.v and
+   case_study/MinimalCaps/BlockVer/Verifier.v. What differs between case
    studies is collected in a [BlockVerifierKit]:
 
    - the type of instructions and of pc values;
@@ -49,7 +50,9 @@
    - the specification (contracts and lemmas) used during block verification.
 
    This file only contains the symbolic and shallow verifiers. The relational
-   and soundness proofs are still case-study specific. *)
+   proofs are in BlockVerifierRefine.v. The soundness proofs are case-study
+   specific (for RISC-V PMP: PartialVerifier.v and TotalVerifier.v, both
+   about the same instance). *)
 
 From Stdlib Require Import
      Classes.Morphisms
@@ -66,36 +69,14 @@ From Katamaran Require Import
      Symbolic.Propositions
      MicroSail.ShallowExecutor
      MicroSail.SymbolicExecutor.
+From Katamaran Require Export
+     MicroSail.BlockVerifierAnnot.
 
 Import ctx.notations.
 Import env.notations.
 Import ListNotations.
 
 Set Implicit Arguments.
-
-(* Annotated instructions, i.e. instructions mixed with ghost code. This lives
-   in its own module, so that a case study can share one [AnnotInstr] between
-   several instantiations of the block verifier. *)
-Module Type BlockVerifierAnnotOn (Import B : Base) (Import PROG : Program B).
-
-  Inductive AnnotInstr {Instr : Type} :=
-  | AnnotInstruction (i : Instr)
-  | AnnotDebugBreak
-  | AnnotLemmaInvocation {Δ} (l : 𝑳 Δ) (es : NamedEnv (Exp [ctx]) Δ).
-  #[global] Arguments AnnotInstr Instr : clear implicits.
-
-  Definition extract_instr {Instr} (i : AnnotInstr Instr) : option Instr :=
-    match i with
-    | AnnotInstruction a => Some a
-    | _                  => None
-    end.
-
-End BlockVerifierAnnotOn.
-
-Module MakeBlockVerifierAnnot (B : Base) (PROG : Program B) <:
-  BlockVerifierAnnotOn B PROG.
-  Include BlockVerifierAnnotOn B PROG.
-End MakeBlockVerifierAnnot.
 
 (* What a case study provides to instantiate the block verifier. *)
 Module Type BlockVerifierKit
@@ -107,7 +88,7 @@ Module Type BlockVerifierKit
   Import ModalNotations.
 
   (* The instructions of a block. *)
-  Parameter Instr : Type.
+  Parameter Instr : Set.
   (* The type of pc values. A block starts at pc value [a_var] and ends at pc
      value [an_var]; pre- and postconditions of blocks can refer to them. These
      are parameters because logic variable names are abstract here (typically
@@ -127,11 +108,21 @@ Module Type BlockVerifierKit
   Parameter instr_epilogue : Instr -> Assertion [a_var∷ty_pc; an_var∷ty_pc].
 
   (* The pc value of the next instruction in the block, symbolically and
-     concretely. *)
+     shallowly. Both are monadic, so that e.g. a capability can be taken apart
+     by a pattern match on both sides; the relational proofs need [snext_pc]
+     to refine [cnext_pc_m]. The shallow verifiers need [cnext_pc_m] to be
+     monotone. *)
   Parameter snext_pc :
     forall {M : TYPE -> TYPE} {sm : SHeapSpecM.SHeapSpecM M},
       ⊢ STerm ty_pc -> M (STerm ty_pc).
-  Parameter cnext_pc : Val ty_pc -> Val ty_pc.
+  Parameter cnext_pc_m :
+    forall {M : Type -> Type} {cm : CHeapSpecM.CHeapSpecM M},
+      Val ty_pc -> M (Val ty_pc).
+  Parameter mon_cnext_pc_m :
+    forall {M : Type -> Type} {cm : CHeapSpecM.CHeapSpecM M}
+      {RM : forall {A}, relation A -> relation (M A)}
+      {mm : MHeapSpecM.MHeapSpecM M (@RM)} (a : Val ty_pc),
+      Proper (RM eq) (cnext_pc_m a).
 
   (* The specification used for block verification, and how many levels of
      calls to functions without a contract are inlined. *)
@@ -151,6 +142,7 @@ Module Type BlockVerifierOn
   (Import KIT  : BlockVerifierKit B SIG PROG PLOG).
 
   #[local] Existing Instance blockver_spec.
+  #[local] Existing Instance mon_cnext_pc_m.
 
   Definition safeE {Σ} : 𝕊 Σ -> Prop :=
     fun P => VerificationConditionWithErasure (Erasure.erase_symprop P).
@@ -300,7 +292,7 @@ Module Type BlockVerifierOn
       fun _ a =>
         ⟨ θ1 ⟩ _  <- produce (instr_prologue i) [env].[a_var∷_ ↦ a] ;;
         ⟨ θ2 ⟩ _  <- evalStoreT (sexec default_config inline_fuel instr_stm _)
-                       (env.map (fun b v => term_val (type b) v) (instr_args i)) ;;
+                       (lift (instr_args i)) ;;
         ⟨ θ3 ⟩ na <- angelic None _ ;;
         let a3 := persist__term a (θ1 ∘ θ2 ∘ θ3) in
         ⟨ θ4 ⟩ _  <- consume (instr_epilogue i) [env].[a_var∷_ ↦ a3].[an_var∷_ ↦ na] ;;
@@ -387,7 +379,8 @@ Module Type BlockVerifierOn
         | cons i b' =>
             _ <- assert_formula (ainstr = apc) ;;
             apc' <- cexec_instruction i apc ;;
-            cexec_block_addr b' (cnext_pc ainstr) apc'
+            ainstr' <- cnext_pc_m ainstr ;;
+            cexec_block_addr b' ainstr' apc'
         end.
 
     Definition cexec_triple_addr {Σ : LCtx}
@@ -424,6 +417,9 @@ Module Type BlockVerifierOn
 
   Section AnnotatedBlockVerification.
 
+    (* What a debug break does: see [DebugBreakMode]. *)
+    Context (mode : DebugBreakMode).
+
     Section Symbolic.
 
       Import ModalNotations.
@@ -434,7 +430,8 @@ Module Type BlockVerifierOn
       Context {M : TYPE -> TYPE} {sm : SHeapSpecM M}.
 
       (* Like [sexec_block_addr], but also executes ghost code. A debug break
-         stops execution and reports the current path condition and heap. *)
+         reports the current path condition and heap, and then either ends
+         the block or fails, depending on [mode]. *)
       Fixpoint sexec_annotated_block_addr (b : list (AnnotInstr Instr)) :
         ⊢ STerm ty_pc -> STerm ty_pc -> M (STerm ty_pc) :=
         fun w0 ainstr apc =>
@@ -449,13 +446,15 @@ Module Type BlockVerifierOn
                   ⟨ θ3 ⟩ ainstr' <- snext_pc (persist__term ainstr (θ1 ∘ θ2)) ;;
                   sexec_annotated_block_addr b' ainstr' (persist__term apc' θ3)
               | AnnotDebugBreak =>
-                  debug
-                    (fun (h0 : SHeap w0) =>
-                       amsg.mk
-                         {| debug_blockver_pathcondition := wco w0;
-                            debug_blockver_heap := h0
-                         |})
-                    (pure apc)
+                  let msg (h0 : SHeap w0) :=
+                    amsg.mk
+                      {| debug_blockver_pathcondition := wco w0;
+                         debug_blockver_heap := h0
+                      |} in
+                  match mode with
+                  | BreakEndsBlock => debug msg (pure apc)
+                  | BreakFails     => error msg
+                  end
               | AnnotLemmaInvocation l es =>
                   let args := seval_exps [env] es in
                   ⟨ θ1 ⟩ _ <- call_lemma (LEnv l) args ;;
@@ -509,8 +508,13 @@ Module Type BlockVerifierOn
               | AnnotInstruction i =>
                   _ <- assert_formula (ainstr = apc) ;;
                   apc' <- cexec_instruction i apc ;;
-                  cexec_annotated_block_addr b' (cnext_pc ainstr) apc'
-              | AnnotDebugBreak => debug (pure apc)
+                  ainstr' <- cnext_pc_m ainstr ;;
+                  cexec_annotated_block_addr b' ainstr' apc'
+              | AnnotDebugBreak =>
+                  match mode with
+                  | BreakEndsBlock => debug (pure apc)
+                  | BreakFails     => error
+                  end
               | AnnotLemmaInvocation l es =>
                   let args := evals es [env] in
                   _ <- call_lemma (LEnv l) args ;;
@@ -537,7 +541,7 @@ Module Type BlockVerifierOn
       Proof.
         revert ainstr apc.
         induction instrs; cbn [cexec_annotated_block_addr]; try solve_monotonic.
-        destruct a; solve_monotonic.
+        destruct a; try destruct mode; solve_monotonic.
       Qed.
 
       End Generic.

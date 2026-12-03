@@ -84,7 +84,7 @@ Module Examples.
 
   Definition Valid_Annotated_VC {Σ} (pre : Assertion (Σ ▻ "a"∷ty.cap))
     (b : list (AnnotInstr Instruction)) (post : Assertion (Σ ▻ "a"∷ty.cap ▻ "an"∷ty.cap)) : Prop :=
-    safeE (postprocess2 (sannotated_block_verification_condition pre b post wnil)).
+    safeE (postprocess2 (sannotated_block_verification_condition BreakEndsBlock pre b post wnil)).
 
   Local Ltac solve_vc :=
     vm_compute; constructor; cbn; intros; repeat split; auto; try lia.

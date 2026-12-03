@@ -38,6 +38,7 @@ From Katamaran Require Import
      Instance
      RiscvPmp.BlockVer.Spec
      RiscvPmp.BlockVer.PartialVerifier
+     RiscvPmp.BlockVer.Verifier
      RiscvPmp.Machine
      RiscvPmp.Logic
      RiscvPmp.IrisInstance
@@ -68,7 +69,7 @@ Module RVPPVl := RiscvPmpBlockVerifPartialVerifier LeftOrRightLeft RVPCOM RVPBAS
 
 Module Examples.
   Import RiscvPmpExecutor.
-  Import RVPPVl.
+  Import RiscvPmpBlockVerifier RVPPVl.
   Import Assembly.
   Import RiscvPmp.Sig.
   Import iris.proofmode.proofmode.
