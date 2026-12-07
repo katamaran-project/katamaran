@@ -1674,4 +1674,497 @@ Section HandlerEnds.
     all: first [ exact Hpriv | iApply femtokernel_handler0_safe ].
   Qed.
 
+  (* ---------------------------------------------------------------------- *)
+  (* The init chain, up to the first mret                                    *)
+  (* ---------------------------------------------------------------------- *)
+
+  (* Every init block at its address, in the pieces InitChain.v verifies. *)
+  Definition femtokernel_init_blocks : list (N * Block) :=
+    [ (entry_addr, femtokernel_entry_gen);
+      (init_block0_addr, femtokernel_init0a_gen);
+      (init0a2_addr, femtokernel_init0a2_gen);
+      (init0b_addr, femtokernel_init0b_gen);
+      (init0c_addr, femtokernel_init0c_gen);
+      (init0d_addr, femtokernel_init0d_gen);
+      (virtio_init_addr, femtokernel_virtio_v1_gen);
+      (virtio_v2_addr, femtokernel_virtio_v2_gen);
+      (virtio_v3_addr, femtokernel_virtio_v3_gen);
+      (virtio_v4_addr, femtokernel_virtio_v4_gen);
+      (init_block1_addr, femtokernel_init1a_gen);
+      (init1b_addr, femtokernel_init1b_gen);
+      (init1c_addr, femtokernel_init1c_gen);
+      (init1d_addr, femtokernel_init1d_gen);
+      (init1e_addr, femtokernel_init1e_gen) ]%list.
+
+  Definition init_code : iProp Σ :=
+    [∗ list] ab ∈ femtokernel_init_blocks, ptsto_instrs (bv.of_N ab.1) (filter_AST ab.2).
+
+  Lemma init_code_take (a : N) (b : Block) :
+    (a, b) ∈ femtokernel_init_blocks ->
+    init_code ⊢ ptsto_instrs (bv.of_N a) (filter_AST b) ∗
+                (ptsto_instrs (bv.of_N a) (filter_AST b) -∗ init_code).
+  Proof.
+    intros [i Hi]%list_elem_of_lookup.
+    unfold init_code.
+    exact (big_sepL_lookup_acc _ _ i (a, b) Hi).
+  Qed.
+
+  (* The handler's stack frame and spilled-ra word: kernel RAM the init
+     chain does not touch, handed to the handler at the first trap. *)
+  Definition asn_init_frame {Σ'} : Assertion Σ' :=
+    asn_handler_frame ∗ asn_frame_word frame_ra_addr.
+  Definition init_frame : iProp Σ :=
+    asn.interpret (@asn_init_frame [ctx]) [env].
+
+  (* What the init chain carries along untouched, for the first mret: the
+     handler's code and frame, mtval (which no init block mentions), and the
+     adversary's memory. *)
+  Definition init_rest : iProp Σ :=
+    handler_code ∗ init_frame ∗ bi_exist (λ v : Val ty_xlenbits, reg_pointsTo mtval v) ∗
+    interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries User.
+
+  #[local] Typeclasses Opaque init_code init_frame.
+
+  Definition init_block_safe (pre : Assertion ["a" :: ty_xlenbits]) (addr : N) : iProp Σ :=
+    (reg_pointsTo pc (bv.of_N addr) -∗ bi_exist (λ npc : Val ty_xlenbits, reg_pointsTo nextpc npc) -∗
+      init_code -∗ init_rest -∗ init_iprop_pre pre (bv.of_N addr) -∗ WP_loop)%I.
+
+  Lemma regs_x1x2_sub : ({[x1; x2]} : gset (Reg ty_xlenbits)) ⊆ GPRS.
+  Proof. solve_subseteq. Qed.
+
+  (* init_block1's last piece: csrw mepc, mret into S-mode at adv_start.
+     The machine is then in the state the adversary runs in; its first trap
+     goes to the handler. *)
+  Lemma femtokernel_init1e_safe : ⊢ init_block_safe femtokernel_init1e_pre init1e_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iDestruct "Hrest" as "(Hhcode & Hframe & [%tv Hmtval] & HaccU)".
+    iDestruct (init_code_take (a := init1e_addr) (b := femtokernel_init1e_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit1e_verified Σ sg rG (bv.of_N init1e_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init1e_pre) (bv.of_N init1e_addr)
+              (filter_AST femtokernel_init1e_gen) (init_iprop_post femtokernel_init_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & _ & Hnpc)".
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries asn_regs_ptsto]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hmtvec & [%c Hmcause] & [%d Hmideleg] & [%e Hmedeleg]
+                           & [%ip Hmip] & [%ie Hmie] & Hmepc & Hmscratch & [%st Hstvec] & [%se Hsepc]
+                           & [%sc Hscause] & [%ss Hsscratch] & Hmstatus & Hcurpriv
+                           & Hregs & Hx1 & Hx2 & Hrx & Hpmp & Hinv & Hst)".
+    subst an.
+    (* all registers back to the adversary's *)
+    iEval (rewrite -gprs_equiv) in "Hregs".
+    iAssert (interp_gprs ∅) with "[Hregs Hx1 Hx2]" as "Hgprs".
+    { rewrite -(interp_gprs_with_excluded regs_x1x2_sub).
+      iSplitL "Hx1 Hx2"; [ | iExact "Hregs" ].
+      rewrite big_sepS_union;
+        [ | apply disjoint_singleton_l, not_elem_of_singleton; discriminate ].
+      rewrite !big_sepS_singleton.
+      iSplitL "Hx1"; iExists _; [ iExact "Hx1" | iExact "Hx2" ]. }
+    iAssert (interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries Supervisor)
+      with "[HaccU]" as "Hacc".
+    { iApply (interp_pmp_addr_access_not_machine with "HaccU"); discriminate. }
+    iApply (loop_pre_WP_loop
+              (femto_archstate Supervisor
+                 {| ArchState.mtvec      := bv.of_N handler_block0_addr;
+                    ArchState.pmpentries := smode_pmpentries;
+                    ArchState.mpp        := User;
+                    ArchState.mcause     := c;
+                    ArchState.mtval      := tv;
+                    ArchState.mscratch   := bv.of_N kernel_stack_top_addr;
+                    ArchState.mepc       := bv.of_N adv_addr;
+                    ArchState.mpie       := true;
+                    ArchState.mie        := false;
+                    ArchState.mideleg    := d;
+                    ArchState.medeleg    := e |}
+                 {| ArchState.stvec    := st;
+                    ArchState.spp      := User;
+                    ArchState.scause   := sc;
+                    ArchState.sscratch := ss;
+                    ArchState.sepc     := se;
+                    ArchState.spie     := false;
+                    ArchState.sie      := false |}
+                 (bv.of_N adv_addr))).
+    unfold loop_pre.
+    iSplitR "Hhcode Hframe Hrx Hst Hinv".
+    { unfold Step_pre.
+      cbn [asn.interpret sep_contract_precondition RiscvPmpSpecification.sep_contract_step
+                  ArchState.archstate_valuation femto_archstate femto_mstate].
+      iFrame "Hacc Hgprs Hpmp Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmstatus Hmepc Hsepc
+              Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause".
+      auto. }
+    iSplitR.
+    { iIntros "!> H'". iDestruct (M_CSRMod_machine with "H'") as %Heq. cbn in Heq. discriminate Heq. }
+    iSplitL "Hhcode Hframe Hrx Hst Hinv".
+    { iIntros "!> Htrap".
+      iPoseProof femtokernel_handler_safe as "Hk".
+      iApply ("Hk" $! Supervisor with "[] Hhcode [Hframe Hrx Hst Hinv] Htrap").
+      - iPureIntro. discriminate.
+      - unfold init_frame, asn_init_frame, handler_data, asn_handler_data.
+        iEval (cbn - [interp_ptstomem]) in "Hframe".
+        iDestruct "Hframe" as "[Hframe Hfra]".
+        cbn - [interp_ptstomem].
+        iFrame "Hframe Hrx Hfra Hinv".
+        iExists bv.zero. iFrame "Hst". iSplit; [ iPureIntro; reflexivity | done ]. }
+    iSplitR.
+    { iIntros "!> H'". iDestruct (MRET_machine with "H'") as %Heq. cbn in Heq. discriminate Heq. }
+    iIntros "!> H'". iDestruct (SRET_machine with "H'") as %Heq. cbn in Heq. discriminate Heq.
+  Qed.
+
+  Lemma femtokernel_init1d_safe : ⊢ init_block_safe femtokernel_init1d_pre init1d_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init1e_safe as "Hnext".
+    iDestruct (init_code_take (a := init1d_addr) (b := femtokernel_init1d_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit1d_verified Σ sg rG (bv.of_N init1d_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init1d_pre) (bv.of_N init1d_addr)
+              (filter_AST femtokernel_init1d_gen) (init_iprop_post femtokernel_init1d_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init1c_safe : ⊢ init_block_safe femtokernel_init1c_pre init1c_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init1d_safe as "Hnext".
+    iDestruct (init_code_take (a := init1c_addr) (b := femtokernel_init1c_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit1c_verified Σ sg rG (bv.of_N init1c_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init1c_pre) (bv.of_N init1c_addr)
+              (filter_AST femtokernel_init1c_gen) (init_iprop_post femtokernel_init1c_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init1b_safe : ⊢ init_block_safe femtokernel_init1b_pre init1b_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init1c_safe as "Hnext".
+    iDestruct (init_code_take (a := init1b_addr) (b := femtokernel_init1b_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit1b_verified Σ sg rG (bv.of_N init1b_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init1b_pre) (bv.of_N init1b_addr)
+              (filter_AST femtokernel_init1b_gen) (init_iprop_post femtokernel_init1b_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init1a_safe : ⊢ init_block_safe femtokernel_init1_pre init_block1_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init1b_safe as "Hnext".
+    iDestruct (init_code_take (a := init_block1_addr) (b := femtokernel_init1a_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit1a_verified Σ sg rG (bv.of_N init_block1_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init1_pre) (bv.of_N init_block1_addr)
+              (filter_AST femtokernel_init1a_gen) (init_iprop_post femtokernel_init1a_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_virtio_v4_safe : ⊢ init_block_safe femtokernel_virtio_v4_pre virtio_v4_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init1a_safe as "Hnext".
+    iDestruct (init_code_take (a := virtio_v4_addr) (b := femtokernel_virtio_v4_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtovirtio_v4_verified Σ sg rG (bv.of_N virtio_v4_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_virtio_v4_pre) (bv.of_N virtio_v4_addr)
+              (filter_AST femtokernel_virtio_v4_gen) (init_iprop_post femtokernel_virtio_init_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_virtio_v3_safe : ⊢ init_block_safe femtokernel_virtio_v3_pre virtio_v3_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_virtio_v4_safe as "Hnext".
+    iDestruct (init_code_take (a := virtio_v3_addr) (b := femtokernel_virtio_v3_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtovirtio_v3_verified Σ sg rG (bv.of_N virtio_v3_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_virtio_v3_pre) (bv.of_N virtio_v3_addr)
+              (filter_AST femtokernel_virtio_v3_gen) (init_iprop_post femtokernel_virtio_v3_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_virtio_v2_safe : ⊢ init_block_safe femtokernel_virtio_v2_pre virtio_v2_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_virtio_v3_safe as "Hnext".
+    iDestruct (init_code_take (a := virtio_v2_addr) (b := femtokernel_virtio_v2_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtovirtio_v2_verified Σ sg rG (bv.of_N virtio_v2_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_virtio_v2_pre) (bv.of_N virtio_v2_addr)
+              (filter_AST femtokernel_virtio_v2_gen) (init_iprop_post femtokernel_virtio_v2_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_virtio_v1_safe : ⊢ init_block_safe femtokernel_virtio_init_pre virtio_init_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_virtio_v2_safe as "Hnext".
+    iDestruct (init_code_take (a := virtio_init_addr) (b := femtokernel_virtio_v1_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtovirtio_v1_verified Σ sg rG (bv.of_N virtio_init_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_virtio_init_pre) (bv.of_N virtio_init_addr)
+              (filter_AST femtokernel_virtio_v1_gen) (init_iprop_post femtokernel_virtio_v1_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init0d_safe : ⊢ init_block_safe femtokernel_init0d_pre init0d_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_virtio_v1_safe as "Hnext".
+    iDestruct (init_code_take (a := init0d_addr) (b := femtokernel_init0d_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit0d_verified Σ sg rG (bv.of_N init0d_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init0d_pre) (bv.of_N init0d_addr)
+              (filter_AST femtokernel_init0d_gen) (init_iprop_post femtokernel_init0d_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init0c_safe : ⊢ init_block_safe femtokernel_init0c_pre init0c_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init0d_safe as "Hnext".
+    iDestruct (init_code_take (a := init0c_addr) (b := femtokernel_init0c_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit0c_verified Σ sg rG (bv.of_N init0c_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init0c_pre) (bv.of_N init0c_addr)
+              (filter_AST femtokernel_init0c_gen) (init_iprop_post femtokernel_init0c_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init0b_safe : ⊢ init_block_safe femtokernel_init0b_pre init0b_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init0c_safe as "Hnext".
+    iDestruct (init_code_take (a := init0b_addr) (b := femtokernel_init0b_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit0b_verified Σ sg rG (bv.of_N init0b_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init0b_pre) (bv.of_N init0b_addr)
+              (filter_AST femtokernel_init0b_gen) (init_iprop_post femtokernel_init0b_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init0a2_safe : ⊢ init_block_safe femtokernel_init0a2_pre init0a2_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init0b_safe as "Hnext".
+    iDestruct (init_code_take (a := init0a2_addr) (b := femtokernel_init0a2_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit0a2_verified Σ sg rG (bv.of_N init0a2_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init0a2_pre) (bv.of_N init0a2_addr)
+              (filter_AST femtokernel_init0a2_gen) (init_iprop_post femtokernel_init0a2_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_init0a_safe : ⊢ init_block_safe femtokernel_init0a_pre init_block0_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init0a2_safe as "Hnext".
+    iDestruct (init_code_take (a := init_block0_addr) (b := femtokernel_init0a_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoinit0a_verified Σ sg rG (bv.of_N init_block0_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_init0a_pre) (bv.of_N init_block0_addr)
+              (filter_AST femtokernel_init0a_gen) (init_iprop_post femtokernel_init0a_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  Lemma femtokernel_entry_safe : ⊢ init_block_safe femtokernel_entry_pre entry_addr.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hrest Hpre".
+    iPoseProof femtokernel_init0a_safe as "Hnext".
+    iDestruct (init_code_take (a := entry_addr) (b := femtokernel_entry_gen) with "Hcode")
+      as "[Hinstrs Hcode]"; first solve_elem_of.
+    pose proof (@contract_femtoentry_verified Σ sg rG (bv.of_N entry_addr)) as Hc.
+    (* explicit arguments: unifying ?PRE ?a against the interpreted
+       precondition makes Coq compute the assertion *)
+    iApply (WP_loop_semTripleBlock (init_iprop_pre femtokernel_entry_pre) (bv.of_N entry_addr)
+              (filter_AST femtokernel_entry_gen) (init_iprop_post femtokernel_entry_post)
+              with "[$Hpc $Hinstrs $Hnpc] Hpre []").
+    { iStopProof. etrans; [ | exact Hc ]. by iIntros "_". }
+    iIntros (an) "[Hpost Hepi]".
+    iEval (unfold exec_instructions_epilogue) in "Hepi".
+    iDestruct "Hepi" as "(Hpc & Hinstrs & Hnpc)".
+    iSpecialize ("Hcode" with "Hinstrs").
+    iEval (unfold init_iprop_post; cbn - [interp_ptstomem interp_pmp_entries]) in "Hpost".
+    iDestruct "Hpost" as "([%Han _] & Hpost)"; subst an.
+    iApply ("Hnext" with "Hpc [$Hnpc] Hcode Hrest [Hpost]").
+    iEval (unfold init_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
+    iSplitR; [ done | iExact "Hpost" ].
+  Qed.
+
+  (* The kernel from its first instruction: init, then the adversary with
+     the handler behind every trap. *)
+  Lemma femtokernel_init_safe :
+    ⊢ reg_pointsTo pc (bv.of_N entry_addr) -∗
+      bi_exist (λ npc : Val ty_xlenbits, reg_pointsTo nextpc npc) -∗
+      init_code -∗ handler_code -∗ init_frame -∗
+      bi_exist (λ v : Val ty_xlenbits, reg_pointsTo mtval v) -∗
+      interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries User -∗
+      init_iprop_pre femtokernel_entry_pre (bv.of_N entry_addr) -∗
+      WP_loop.
+  Proof.
+    iIntros "Hpc Hnpc Hcode Hhcode Hframe Hmtval Hacc Hpre".
+    iApply (femtokernel_entry_safe with "Hpc Hnpc Hcode [$Hhcode $Hframe $Hmtval $Hacc] Hpre").
+  Qed.
+
 End HandlerEnds.
