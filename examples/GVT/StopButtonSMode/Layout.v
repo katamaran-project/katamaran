@@ -51,7 +51,7 @@ Module Layout.
   Definition code_start          : N := Target.ram_start.            (* KERNEL_ROM_START     0x80000000 *)
   Definition adv_start           : N := Target.ram_start + 0x4000.   (* ADVERSARY_ROM_START  0x80010000 *)
   Definition kernel_ram_start    : N := Target.kernel_ram_start.     (* KERNEL_RAM_START     0x80030000 *)
-  Definition kernel_ram_private  : N := Target.kernel_ram_start + 0x1000. (* KERNEL_RAM_PRIVATE 0x80031000 *)
+  Definition kernel_ram_private  : N := Target.kernel_ram_start + 0x8. (* KERNEL_RAM_PRIVATE   0x80030008 *)
   Definition adversary_ram_start : N := Target.ram_start + 0xc000.   (* ADVERSARY_RAM_START  0x80040000 *)
   Definition ram_end             : N := Target.ram_end.              (* RAM_END              0x88000000 *)
 
@@ -85,7 +85,8 @@ Module Layout.
   (*                                                     memory             *)
   (*  10 [code_start,          adv_start)           ---  kernel code        *)
   (*  11 [adv_start,           kernel_ram_start)    RWX  S-mode image       *)
-  (*  12 [kernel_ram_start,    kernel_ram_private)  R-X  iostate, LED word  *)
+  (*  12 [kernel_ram_start,    kernel_ram_private)  R-X  iostate, LED word, *)
+  (*                                                     nothing else       *)
   (*  13 [kernel_ram_private,  adversary_ram_start) ---  virtqueue memory, *)
   (*                                                     kernel data, stack *)
   (*  14 [adversary_ram_start, ram_end)             RWX  S-mode RAM         *)
@@ -111,7 +112,7 @@ Module Layout.
   Definition region9  : N := pmpaddr code_start.                                   (* 0x20000000 *)
   Definition region10 : N := pmpaddr adv_start.                                    (* 0x20004000 *)
   Definition region11 : N := pmpaddr kernel_ram_start.                             (* 0x2000c000 *)
-  Definition region12 : N := pmpaddr kernel_ram_private.                           (* 0x2000c400 *)
+  Definition region12 : N := pmpaddr kernel_ram_private.                           (* 0x2000c002 *)
   Definition region13 : N := pmpaddr adversary_ram_start.                          (* 0x20010000 *)
   Definition region14 : N := pmpaddr ram_end.                                      (* 0x22000000 *)
 
@@ -149,6 +150,15 @@ Module Layout.
        /\ Target.virtio_slots_start <= Target.virtio_base.
   Proof. repeat split; now vm_compute. Qed.
 
+  (* Entry 12 is exactly the two MMIO windows: no S-accessible PMP entry
+     mixes MMIO and RAM. An access passes the PMP only if it lies inside one
+     entry, so every S access is either all MMIO or all RAM; the universal
+     memory contracts rely on this (the RAM path needs every byte to be
+     RAM). Widening entry 12 breaks this goal. *)
+  Goal kernel_ram_start = Target.io_register /\ kernel_ram_private = Target.io_led + 4
+       /\ Target.io_led = Target.io_register + 4.
+  Proof. repeat split; now vm_compute. Qed.
+
   (* ---------------------------------------------------------------------- *)
   (* The board, and where each kernel object sits relative to the PMP       *)
   (* ---------------------------------------------------------------------- *)
@@ -160,7 +170,7 @@ Module Layout.
     Definition kernel_rom_start    : N := 0x80000000.  (* KERNEL_ROM_START *)
     Definition adv_start           : N := 0x80010000.  (* ADVERSARY_ROM_START *)
     Definition kernel_ram_start    : N := 0x80030000.  (* KERNEL_RAM_START *)
-    Definition kernel_ram_private  : N := 0x80031000.  (* KERNEL_RAM_PRIVATE *)
+    Definition kernel_ram_private  : N := 0x80030008.  (* KERNEL_RAM_PRIVATE *)
     Definition adversary_ram_start : N := 0x80040000.  (* ADVERSARY_RAM_START *)
     Definition ram_end             : N := 0x88000000.  (* + ADVERSARY_RAM_LENGTH 0x7FC0000 *)
 
@@ -198,7 +208,7 @@ Module Layout.
     Goal map (fun b => b / 4) region_bounds =
          [0x00800000; 0x00804000; 0x03000008; 0x03000009; 0x03000800; 0x03000820;
           0x03080000; 0x03080400; 0x04000400; 0x20000000; 0x20004000; 0x2000c000;
-          0x2000c400; 0x20010000; 0x22000000].
+          0x2000c002; 0x20010000; 0x22000000].
     Proof. now vm_compute. Qed.
   End Board.
 

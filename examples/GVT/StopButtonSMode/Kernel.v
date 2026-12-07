@@ -547,7 +547,7 @@ Module inv := invariants.
         ; CSRW MPMP2CFG t0
 
         ; UTYPE (hi20 Layout.region12) t0 RISCV_LUI
-        ; ITYPE (lo12 Layout.region12) t0 t0 RISCV_ADDI           (* REGION12_ADDR: kernel_ram_private *)
+        ; ITYPE (lo12 Layout.region12) t0 t0 RISCV_ADDI           (* REGION12_ADDR: kernel_ram_private (lo12 = 2) *)
         ; CSRW MPMPADDR12 t0
         ; UTYPE (hi20 Layout.region13) t0 RISCV_LUI               (* REGION13_ADDR: adversary_ram_start *)
         ; CSRW MPMPADDR13 t0
