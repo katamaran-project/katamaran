@@ -1024,9 +1024,9 @@ Section Handler.
   Definition vc__femtohbiss      := vc__block femtokernel_hbiss_pre femtokernel_hbiss_gen femtokernel_hbiss_post.
 
   (* skip_read reads the parcel at the symbolic mepc in M-mode. Above
-     adv_addr the entries are 10 [adv_start, kernel_ram_start),
-     11 [kernel_ram_start, kernel_ram_private), 12 [.., adversary_ram_start)
-     and 13 [.., ram_end), and above ram_end none. M-mode ignores the permissions of an unlocked
+     adv_addr the entries are 11 [adv_start, kernel_ram_start),
+     12 [kernel_ram_start, kernel_ram_private), 13 [.., adversary_ram_start)
+     and 14 [.., ram_end), and above ram_end none. M-mode ignores the permissions of an unlocked
      entry, so the read is allowed unless it straddles one of those bounds
      (PMP_PartialMatch fails even in M-mode). The bounds are multiples of
      four, so an even address and a width of two rule that out. *)

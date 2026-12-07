@@ -70,8 +70,8 @@ Module Layout.
 
   (* ---------------------------------------------------------------------- *)
   (* PMP regions, as in init.S: pmpaddr values (address >> 2), all TOR.     *)
-  (* Deny-list for S-mode: among 0..11 even entries RWX, odd R-X; 7 and 12 *)
-  (* deny all access, 13 is RWX.                                           *)
+  (* Deny-list for S-mode: among 0..9 even entries RWX, odd R-X; 7, 10    *)
+  (* and 13 deny all access, 11 and 14 are RWX, 12 is R-X.                 *)
   (*   0 [0,                   CLINT)               RWX                     *)
   (*   1 [CLINT,               CLINT end)           R-X  mtimecmp, msip     *)
   (*   2 [..,                  PLIC prio[button])   RWX                     *)
@@ -81,13 +81,17 @@ Module Layout.
   (*   6 [..,                  PLIC threshold0)     RWX                     *)
   (*   7 [PLIC threshold0,     PLIC threshold1)     ---  M context (claim)  *)
   (*   8 [..,                  virtio slots)        RWX  PLIC S context     *)
-  (*   9 [virtio slots,        adv_start)           R-X  virtio, device     *)
-  (*                                                     memory, kernel code*)
-  (*  10 [adv_start,           kernel_ram_start)    RWX  S-mode image       *)
-  (*  11 [kernel_ram_start,    kernel_ram_private)  R-X  iostate, LED word  *)
-  (*  12 [kernel_ram_private,  adversary_ram_start) ---  virtqueue memory, *)
+  (*   9 [virtio slots,        code_start)          R-X  virtio, device     *)
+  (*                                                     memory             *)
+  (*  10 [code_start,          adv_start)           ---  kernel code        *)
+  (*  11 [adv_start,           kernel_ram_start)    RWX  S-mode image       *)
+  (*  12 [kernel_ram_start,    kernel_ram_private)  R-X  iostate, LED word  *)
+  (*  13 [kernel_ram_private,  adversary_ram_start) ---  virtqueue memory, *)
   (*                                                     kernel data, stack *)
-  (*  13 [adversary_ram_start, ram_end)             RWX  S-mode RAM         *)
+  (*  14 [adversary_ram_start, ram_end)             RWX  S-mode RAM         *)
+  (* S-mode can neither read nor execute the kernel's code: its bytes stay  *)
+  (* the kernel's alone, which is what the adversary's memory in the       *)
+  (* integrity theorem needs (no live byte the kernel owns is S-accessible). *)
   (* Kernel RAM is split so S-mode can still read the decision and the LED *)
   (* (legacy applications do), but not the virtqueue memory the button     *)
   (* device writes: the IO protocol about button presses needs the kernel  *)
@@ -104,15 +108,16 @@ Module Layout.
   Definition region6  : N := pmpaddr Target.plic_threshold0.                       (* 0x03080000 *)
   Definition region7  : N := pmpaddr Target.plic_threshold1.                       (* 0x03080400 *)
   Definition region8  : N := pmpaddr Target.virtio_slots_start.                    (* 0x04000400 *)
-  Definition region9  : N := pmpaddr adv_start.                                    (* 0x20004000 *)
-  Definition region10 : N := pmpaddr kernel_ram_start.                             (* 0x2000c000 *)
-  Definition region11 : N := pmpaddr kernel_ram_private.                           (* 0x2000c400 *)
-  Definition region12 : N := pmpaddr adversary_ram_start.                          (* 0x20010000 *)
-  Definition region13 : N := pmpaddr ram_end.                                      (* 0x22000000 *)
+  Definition region9  : N := pmpaddr code_start.                                   (* 0x20000000 *)
+  Definition region10 : N := pmpaddr adv_start.                                    (* 0x20004000 *)
+  Definition region11 : N := pmpaddr kernel_ram_start.                             (* 0x2000c000 *)
+  Definition region12 : N := pmpaddr kernel_ram_private.                           (* 0x2000c400 *)
+  Definition region13 : N := pmpaddr adversary_ram_start.                          (* 0x20010000 *)
+  Definition region14 : N := pmpaddr ram_end.                                      (* 0x22000000 *)
 
   Definition regions : list N :=
     [region0; region1; region2; region3; region4; region5; region6;
-     region7; region8; region9; region10; region11; region12; region13].
+     region7; region8; region9; region10; region11; region12; region13; region14].
 
   (* ---------------------------------------------------------------------- *)
   (* Obligations                                                            *)
@@ -122,7 +127,7 @@ Module Layout.
   Goal region0 <= region1 /\ region1 <= region2 /\ region2 <= region3 /\ region3 <= region4
        /\ region4 <= region5 /\ region5 <= region6 /\ region6 <= region7 /\ region7 <= region8
        /\ region8 <= region9 /\ region9 <= region10 /\ region10 <= region11 /\ region11 <= region12
-       /\ region12 <= region13.
+       /\ region12 <= region13 /\ region13 <= region14.
   Proof. repeat split; now vm_compute. Qed.
 
   (* The region bounds are word aligned, so `>> 2` loses nothing. *)
@@ -131,12 +136,12 @@ Module Layout.
         Target.plic_priority Target.virtio_irq; Target.plic_priority (Target.virtio_irq + 1);
         Target.plic_enable0; Target.plic_enable1;
         Target.plic_threshold0; Target.plic_threshold1;
-        Target.virtio_slots_start; adv_start; kernel_ram_start; kernel_ram_private;
+        Target.virtio_slots_start; code_start; adv_start; kernel_ram_start; kernel_ram_private;
         adversary_ram_start; ram_end].
   Proof. now vm_compute. Qed.
 
   (* The layout fits the target, in the order the PMP regions rely on. *)
-  Goal code_start < adv_start /\ adv_start < kernel_ram_start
+  Goal Target.virtio_slots_start < code_start /\ code_start < adv_start /\ adv_start < kernel_ram_start
        /\ kernel_ram_start < kernel_ram_private /\ kernel_ram_private < adversary_ram_start
        /\ adversary_ram_start < ram_end
        /\ led_sim + 4 <= kernel_ram_private /\ kernel_ram_private <= virtq_mem
@@ -180,20 +185,20 @@ Module Layout.
     Definition kernel_stack_bot : N := 0x8003f800.  (* __kernel_stack_bottom *)
     Definition kernel_stack_top : N := 0x80040000.  (* __kernel_stack_top *)
 
-    (* The upper bounds of PMP entries 0..13 in bytes, as init.S computes
+    (* The upper bounds of PMP entries 0..14 in bytes, as init.S computes
        them (REGIONn_ADDR << 2). *)
     Definition region_bounds : list N :=
       [clint_base; clint_end;
        plic_base + 4 * virtio_irq; plic_base + 4 * (virtio_irq + 1);
        plic_enable0; plic_enable1; plic_threshold0; plic_threshold1;
-       virtio_slots_start; adv_start; kernel_ram_start; kernel_ram_private;
+       virtio_slots_start; kernel_rom_start; adv_start; kernel_ram_start; kernel_ram_private;
        adversary_ram_start; ram_end].
 
     (* The REGIONn_ADDR values of the ELF (nm -n init.elf). *)
     Goal map (fun b => b / 4) region_bounds =
          [0x00800000; 0x00804000; 0x03000008; 0x03000009; 0x03000800; 0x03000820;
-          0x03080000; 0x03080400; 0x04000400; 0x20004000; 0x2000c000; 0x2000c400;
-          0x20010000; 0x22000000].
+          0x03080000; 0x03080400; 0x04000400; 0x20000000; 0x20004000; 0x2000c000;
+          0x2000c400; 0x20010000; 0x22000000].
     Proof. now vm_compute. Qed.
   End Board.
 

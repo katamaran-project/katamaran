@@ -221,8 +221,8 @@ Section SkipParcel.
      Z.of_N maxAddr = 0x24000 ∧ Z.of_N minAddr = 0x14000)%Z.
   Proof. repeat split; vm_compute; reflexivity. Qed.
 
-  (* S-mode may read an even halfword in adversary ROM or RAM: entry 10
-     resp. 13 of smode_pmpentries matches, every entry before it misses. *)
+  (* S-mode may read an even halfword in adversary ROM or RAM: entry 11
+     resp. 14 of smode_pmpentries matches, every entry before it misses. *)
   Lemma smode_parcel_pmp (v : bv 32) (k : Z) :
     bv.unsigned v = (2 * k)%Z ->
     ((0x18000 <= bv.unsigned v < 0x1c000) ∨ (0x20000 <= bv.unsigned v < 0x24000))%Z ->

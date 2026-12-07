@@ -477,7 +477,7 @@ Module inv := invariants.
     (* femto_init                                                              *)
     (* ---------------------------------------------------------------------- *)
 
-    (* 0x1d8 .. 0x2bc : trap vector, iostate, M-mode stack, PMP; ends in a
+    (* 0x1d8 .. 0x2c4 : trap vector, iostate, M-mode stack, PMP; ends in a
        call to virtio_btn_init *)
     Example femtokernel_init_asm_block0
       (handler_start iostate kernel_stack_top virtio_init_start : N) : list ASM :=
@@ -496,11 +496,12 @@ Module inv := invariants.
         ; Λ x, ITYPE (pcrel_lo kernel_stack_top (x - 4)) sp sp RISCV_ADDI
         ; CSRW MScratch sp
 
-        (* PMP regions (TOR), deny-list for S-mode: even entries RWX, odd
-           entries R-X, except entry 7 (PLIC threshold/claim, M context)
-           and entry 12 (the private part of kernel RAM), which S-mode
-           cannot access at all, and entry 13 (S-mode RAM), which is RWX;
-           see Layout.v for the regions. `li t0, REGIONn` is a lone lui
+        (* PMP regions (TOR), deny-list for S-mode: among 0..9 even
+           entries RWX, odd entries R-X, except entry 7 (PLIC
+           threshold/claim, M context); then 10 (kernel code) and 13 (the
+           private part of kernel RAM), which S-mode cannot access at all,
+           11 (S-mode image) and 14 (S-mode RAM), which are RWX, and 12
+           (iostate, LED word), which is R-X; see Layout.v for the regions. `li t0, REGIONn` is a lone lui
            where the binary has one, which needs the low 12 bits of that
            region to be zero (checked below the layout). *)
         ; UTYPE (hi20 Layout.region0) t0 RISCV_LUI                (* REGION0_ADDR: CLINT *)
@@ -535,23 +536,25 @@ Module inv := invariants.
         ; UTYPE (hi20 Layout.region8) t0 RISCV_LUI
         ; ITYPE (lo12 Layout.region8) t0 t0 RISCV_ADDI            (* REGION8_ADDR: virtio slots *)
         ; CSRW MPMPADDR8 t0
-        ; UTYPE (hi20 Layout.region9) t0 RISCV_LUI                (* REGION9_ADDR: adv_start *)
+        ; UTYPE (hi20 Layout.region9) t0 RISCV_LUI                (* REGION9_ADDR: code_start (FEMTO_START) *)
         ; CSRW MPMPADDR9 t0
-        ; UTYPE (hi20 Layout.region10) t0 RISCV_LUI               (* REGION10_ADDR: kernel_ram_start *)
+        ; UTYPE (hi20 Layout.region10) t0 RISCV_LUI               (* REGION10_ADDR: adv_start *)
         ; CSRW MPMPADDR10 t0
-        ; UTYPE (hi20 Layout.region11) t0 RISCV_LUI
-        ; ITYPE (lo12 Layout.region11) t0 t0 RISCV_ADDI           (* REGION11_ADDR: kernel_ram_private *)
+        ; UTYPE (hi20 Layout.region11) t0 RISCV_LUI               (* REGION11_ADDR: kernel_ram_start *)
         ; CSRW MPMPADDR11 t0
-        ; UTYPE [bv 0x0d0f1] t0 RISCV_LUI
-        ; ITYPE [bv 0xd0f] t0 t0 RISCV_ADDI                       (* PMPCFG2 = 0x0d0f0d0f *)
+        ; UTYPE [bv 0x0f081] t0 RISCV_LUI
+        ; ITYPE [bv 0xd0f] t0 t0 RISCV_ADDI                       (* PMPCFG2 = 0x0f080d0f: entry 10 no access *)
         ; CSRW MPMP2CFG t0
 
-        ; UTYPE (hi20 Layout.region12) t0 RISCV_LUI               (* REGION12_ADDR: adversary_ram_start *)
+        ; UTYPE (hi20 Layout.region12) t0 RISCV_LUI
+        ; ITYPE (lo12 Layout.region12) t0 t0 RISCV_ADDI           (* REGION12_ADDR: kernel_ram_private *)
         ; CSRW MPMPADDR12 t0
-        ; UTYPE (hi20 Layout.region13) t0 RISCV_LUI               (* REGION13_ADDR: ram_end *)
+        ; UTYPE (hi20 Layout.region13) t0 RISCV_LUI               (* REGION13_ADDR: adversary_ram_start *)
         ; CSRW MPMPADDR13 t0
-        ; UTYPE [bv 0x00001] t0 RISCV_LUI
-        ; ITYPE [bv 0xf08] t0 t0 RISCV_ADDI                       (* PMPCFG3 = 0x00000f08: entry 12 no access, 13 RWX *)
+        ; UTYPE (hi20 Layout.region14) t0 RISCV_LUI               (* REGION14_ADDR: ram_end *)
+        ; CSRW MPMPADDR14 t0
+        ; UTYPE [bv 0x000f1] t0 RISCV_LUI
+        ; ITYPE [bv 0x80d] t0 t0 RISCV_ADDI                       (* PMPCFG3 = 0x000f080d: 12 R-X, 13 no access, 14 RWX *)
         ; CSRW MPMP3CFG t0
 
         ; Λ x, RISCV_JAL (rel virtio_init_start x) ra             (* call virtio_btn_init *)
@@ -559,7 +562,7 @@ Module inv := invariants.
     Example femtokernel_init_block0' (start handler_start iostate kernel_stack_top virtio_init_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_init_asm_block0 handler_start iostate kernel_stack_top virtio_init_start) start.
 
-    (* 0x2c0 .. 0x334 : PLIC, interrupt enables, delegation, drop to S-mode.
+    (* 0x2c8 .. 0x33c : PLIC, interrupt enables, delegation, drop to S-mode.
        NOTE: `lui t0, %hi(ADV_START)` alone is only correct if adv_start is
        4 KiB aligned (low 12 bits 0); the binary has no addi here. *)
     Example femtokernel_init_asm_block1 (adv_start : N) : list ASM :=
@@ -610,7 +613,7 @@ Module inv := invariants.
       resolve_ASM (femtokernel_init_asm_block1 adv_start) start.
 
     (* ====================================================================== *)
-    (*  .femto_handler (directly follows .text, at 0x338)                      *)
+    (*  .femto_handler (directly follows .text, at 0x340)                      *)
     (* ====================================================================== *)
 
     (* 0x334 .. 0x370 : switch to M stack, save context, interrupt? *)
@@ -896,7 +899,7 @@ Module inv := invariants.
     Example femtokernel_update_mmio' (start iostate led_sim : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_update_mmio_asm iostate led_sim) start.
 
-    (* __skip_done, 0x524 .. 0x560 : which mepc may be read. Only an even
+    (* __skip_done, 0x52c .. 0x568 : which mepc may be read. Only an even
        mepc in adversary ROM [ADVERSARY_ROM_START, KERNEL_RAM_START) or
        adversary RAM [ADVERSARY_RAM_START, RAM_END) is read; anything else
        (a fetch fault into kernel memory, MMIO or unbacked memory) is
@@ -917,20 +920,20 @@ Module inv := invariants.
         ; ITYPE (lo12 bound) t1 t1 RISCV_ADDI
         ; Λ x, BTYPE (rel target x) t1 t0 op
       ].
-    (* 0x530: below adversary ROM: reflect *)
+    (* 0x538: below adversary ROM: reflect *)
     Example femtokernel_skip_done_block1' (start adv_rom reflect_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_skip_done_asm_bound adv_rom reflect_start RISCV_BLTU) start.
-    (* 0x53c: in adversary ROM: read *)
+    (* 0x544: in adversary ROM: read *)
     Example femtokernel_skip_done_block2' (start kernel_ram read_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_skip_done_asm_bound kernel_ram read_start RISCV_BLTU) start.
-    (* 0x548: in kernel RAM: reflect *)
+    (* 0x550: in kernel RAM: reflect *)
     Example femtokernel_skip_done_block3' (start adv_ram reflect_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_skip_done_asm_bound adv_ram reflect_start RISCV_BLTU) start.
-    (* 0x554: beyond RAM: reflect; else fall through into __skip_read *)
+    (* 0x55c: beyond RAM: reflect; else fall through into __skip_read *)
     Example femtokernel_skip_done_block4' (start ram_end reflect_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_skip_done_asm_bound ram_end reflect_start RISCV_BGEU) start.
 
-    (* __skip_read, 0x560 .. 0x574 : the parcel's low bits give its length *)
+    (* __skip_read, 0x568 .. 0x57c : the parcel's low bits give its length *)
     Example femtokernel_skip_read_asm (set_start : N) : list ASM :=
       [
           LOAD bv.zero t0 t1 false HALF                           (* lh t1, 0(t0) *)
@@ -942,7 +945,7 @@ Module inv := invariants.
     Example femtokernel_skip_read' (start set_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_skip_read_asm set_start) start.
 
-    (* 0x574 : 32-bit instruction: +4 in all *)
+    (* 0x57c : 32-bit instruction: +4 in all *)
     Example femtokernel_skip_read32_asm : list ASM :=
       [
           ITYPE [bv 0x002] t0 t0 RISCV_ADDI
@@ -950,7 +953,7 @@ Module inv := invariants.
     Example femtokernel_skip_read32' (start : N) : list AnnotInstr :=
       resolve_ASM femtokernel_skip_read32_asm start.
 
-    (* __skip_set, 0x578 .. 0x57c *)
+    (* __skip_set, 0x580 .. 0x584 *)
     Example femtokernel_skip_set_asm (rr_start : N) : list ASM :=
       [
           CSRW MEpc t0
@@ -959,7 +962,7 @@ Module inv := invariants.
     Example femtokernel_skip_set' (start rr_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_skip_set_asm rr_start) start.
 
-    (* __skip_reflect, 0x580 : hand the trap to S-mode *)
+    (* __skip_reflect, 0x588 : hand the trap to S-mode *)
     Example femtokernel_skip_reflect_asm (forward_start : N) : list ASM :=
       [
           Λ x, RISCV_JAL (rel forward_start x) zero
@@ -967,7 +970,7 @@ Module inv := invariants.
     Example femtokernel_skip_reflect' (start forward_start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_skip_reflect_asm forward_start) start.
 
-    (* __unhandled, 0x584 .. 0x588 : halt *)
+    (* __unhandled, 0x58c .. 0x590 : halt *)
     Example femtokernel_unhandled_asm (unhandled_start : N) : list ASM :=
       [
           NOP                                                     (* wfi: implementing it as a NOP is legal *)
@@ -976,7 +979,7 @@ Module inv := invariants.
     Example femtokernel_unhandled' (start : N) : list AnnotInstr :=
       resolve_ASM (femtokernel_unhandled_asm start) start.
 
-    (* __rr, 0x58c .. 0x5c4 : restore context and return *)
+    (* __rr, 0x594 .. 0x5cc : restore context and return *)
     Example femtokernel_rr_asm : list ASM :=
       [
           LOAD [bv 0x000] sp ra false WORD
@@ -1069,41 +1072,41 @@ Module inv := invariants.
       ; (handle_byte_is_r  , femtokernel_handle_byte_is_r' 0)            (* 0x1c8 *)
       ; (handle_byte_is_s  , femtokernel_handle_byte_is_s' 0)            (* 0x1d0 *)
       ; (init_block0       , femtokernel_init_block0' 0 0 0 0 0)         (* 0x1d8 *)
-      ; (init_block1       , femtokernel_init_block1' 0 0)               (* 0x2c0 *)
-      ; (handler_block0    , femtokernel_handler_block0' 0 0)            (* 0x338 *)
-      ; (handler_block1    , femtokernel_handler_block1' 0 0)            (* 0x378 *)
-      ; (handler_block2    , femtokernel_handler_block2' 0 0 0)          (* 0x380 *)
-      ; (handler_block3    , femtokernel_handler_block3' 0 0)            (* 0x390 *)
-      ; (isr_block0        , femtokernel_isr_block0' 0 0)                (* 0x394 *)
-      ; (isr_block1        , femtokernel_isr_block1' 0 0)                (* 0x3b0 *)
-      ; (isr_block2        , femtokernel_isr_block2' 0 0)                (* 0x3b8 *)
-      ; (isr_block3        , femtokernel_isr_block3' 0 0)                (* 0x3c0 *)
-      ; (mtip              , femtokernel_mtip' 0 0)                      (* 0x3c4 *)
-      ; (forward_s_mode    , femtokernel_forward_s_mode' 0 0)            (* 0x3e0 *)
-      ; (sbi_ecall_block0  , femtokernel_sbi_ecall_block0' 0 0)          (* 0x428 *)
-      ; (sbi_ecall_block1  , femtokernel_sbi_ecall_block1' 0 0)          (* 0x440 *)
-      ; (sbi_ecall_block2  , femtokernel_sbi_ecall_block2' 0 0)          (* 0x44c *)
-      ; (sbi_time_block0   , femtokernel_sbi_time_block0' 0 0)           (* 0x458 *)
-      ; (sbi_time_block1   , femtokernel_sbi_time_block1' 0 0)           (* 0x460 *)
-      ; (sbi_notsup        , femtokernel_sbi_notsup' 0 0)                (* 0x488 *)
-      ; (sbi_srst          , femtokernel_sbi_srst' 0 0)                  (* 0x490 *)
-      ; (sbi_srst_loop     , femtokernel_sbi_srst_loop' 0)               (* 0x498 *)
-      ; (sbi_done          , femtokernel_sbi_done' 0 0)                  (* 0x4a0 *)
-      ; (button_block0     , femtokernel_button_block0' 0 0)             (* 0x4ac *)
-      ; (button_block1     , femtokernel_button_block1' 0 0 0)           (* 0x4b0 *)
-      ; (update_mmio       , femtokernel_update_mmio' 0 0 0)             (* 0x4fc *)
-      ; (skip_done_block0  , femtokernel_skip_done_block0' 0 0)          (* 0x524 *)
-      ; (skip_done_block1  , femtokernel_skip_done_block1' 0 0 0)        (* 0x530 *)
-      ; (skip_done_block2  , femtokernel_skip_done_block2' 0 0 0)        (* 0x53c *)
-      ; (skip_done_block3  , femtokernel_skip_done_block3' 0 0 0)        (* 0x548 *)
-      ; (skip_done_block4  , femtokernel_skip_done_block4' 0 0 0)        (* 0x554 *)
-      ; (skip_read         , femtokernel_skip_read' 0 0)                 (* 0x560 *)
-      ; (skip_read32       , femtokernel_skip_read32' 0)                 (* 0x574 *)
-      ; (skip_set          , femtokernel_skip_set' 0 0)                  (* 0x578 *)
-      ; (skip_reflect      , femtokernel_skip_reflect' 0 0)              (* 0x580 *)
-      ; (unhandled         , femtokernel_unhandled' 0)                   (* 0x584 *)
-      ; (rr                , femtokernel_rr' 0)                          (* 0x58c *)
-      ]%list.                                                            (* end: 0x5c8 *)
+      ; (init_block1       , femtokernel_init_block1' 0 0)               (* 0x2c8 *)
+      ; (handler_block0    , femtokernel_handler_block0' 0 0)            (* 0x340 *)
+      ; (handler_block1    , femtokernel_handler_block1' 0 0)            (* 0x380 *)
+      ; (handler_block2    , femtokernel_handler_block2' 0 0 0)          (* 0x388 *)
+      ; (handler_block3    , femtokernel_handler_block3' 0 0)            (* 0x398 *)
+      ; (isr_block0        , femtokernel_isr_block0' 0 0)                (* 0x39c *)
+      ; (isr_block1        , femtokernel_isr_block1' 0 0)                (* 0x3b8 *)
+      ; (isr_block2        , femtokernel_isr_block2' 0 0)                (* 0x3c0 *)
+      ; (isr_block3        , femtokernel_isr_block3' 0 0)                (* 0x3c8 *)
+      ; (mtip              , femtokernel_mtip' 0 0)                      (* 0x3cc *)
+      ; (forward_s_mode    , femtokernel_forward_s_mode' 0 0)            (* 0x3e8 *)
+      ; (sbi_ecall_block0  , femtokernel_sbi_ecall_block0' 0 0)          (* 0x430 *)
+      ; (sbi_ecall_block1  , femtokernel_sbi_ecall_block1' 0 0)          (* 0x448 *)
+      ; (sbi_ecall_block2  , femtokernel_sbi_ecall_block2' 0 0)          (* 0x454 *)
+      ; (sbi_time_block0   , femtokernel_sbi_time_block0' 0 0)           (* 0x460 *)
+      ; (sbi_time_block1   , femtokernel_sbi_time_block1' 0 0)           (* 0x468 *)
+      ; (sbi_notsup        , femtokernel_sbi_notsup' 0 0)                (* 0x490 *)
+      ; (sbi_srst          , femtokernel_sbi_srst' 0 0)                  (* 0x498 *)
+      ; (sbi_srst_loop     , femtokernel_sbi_srst_loop' 0)               (* 0x4a0 *)
+      ; (sbi_done          , femtokernel_sbi_done' 0 0)                  (* 0x4a8 *)
+      ; (button_block0     , femtokernel_button_block0' 0 0)             (* 0x4b4 *)
+      ; (button_block1     , femtokernel_button_block1' 0 0 0)           (* 0x4b8 *)
+      ; (update_mmio       , femtokernel_update_mmio' 0 0 0)             (* 0x504 *)
+      ; (skip_done_block0  , femtokernel_skip_done_block0' 0 0)          (* 0x52c *)
+      ; (skip_done_block1  , femtokernel_skip_done_block1' 0 0 0)        (* 0x538 *)
+      ; (skip_done_block2  , femtokernel_skip_done_block2' 0 0 0)        (* 0x544 *)
+      ; (skip_done_block3  , femtokernel_skip_done_block3' 0 0 0)        (* 0x550 *)
+      ; (skip_done_block4  , femtokernel_skip_done_block4' 0 0 0)        (* 0x55c *)
+      ; (skip_read         , femtokernel_skip_read' 0 0)                 (* 0x568 *)
+      ; (skip_read32       , femtokernel_skip_read32' 0)                 (* 0x57c *)
+      ; (skip_set          , femtokernel_skip_set' 0 0)                  (* 0x580 *)
+      ; (skip_reflect      , femtokernel_skip_reflect' 0 0)              (* 0x588 *)
+      ; (unhandled         , femtokernel_unhandled' 0)                   (* 0x58c *)
+      ; (rr                , femtokernel_rr' 0)                          (* 0x594 *)
+      ]%list.                                                            (* end: 0x5d0 *)
 
     Definition map_with_label {A B} (f : A -> B) (l : list (Label * A)) : list (Label * B) :=
       map (λ '(l, b), (l, f b)) l.
@@ -1241,11 +1244,13 @@ Module inv := invariants.
 
     (* Sanity check against the binary: offsets relative to its load address
        0x80000000, here init_addr. *)
-    Goal (handler_block0_addr - init_addr = 0x338 /\ update_mmio_addr - init_addr = 0x4fc
-          /\ skip_done_block0_addr - init_addr = 0x524 /\ skip_read_addr - init_addr = 0x560
-          /\ skip_set_addr - init_addr = 0x578 /\ skip_reflect_addr - init_addr = 0x580
-          /\ unhandled_addr - init_addr = 0x584
-          /\ rr_addr - init_addr = 0x58c /\ data_addr - init_addr = 0x5c8)%N.
+    Goal (init_block1_addr - init_addr = 0x2c8 /\ handler_block0_addr - init_addr = 0x340
+          /\ isr_block0_addr - init_addr = 0x39c /\ button_block0_addr - init_addr = 0x4b4
+          /\ update_mmio_addr - init_addr = 0x504
+          /\ skip_done_block0_addr - init_addr = 0x52c /\ skip_read_addr - init_addr = 0x568
+          /\ skip_set_addr - init_addr = 0x580 /\ skip_reflect_addr - init_addr = 0x588
+          /\ unhandled_addr - init_addr = 0x58c
+          /\ rr_addr - init_addr = 0x594 /\ data_addr - init_addr = 0x5d0)%N.
     Proof. repeat split; now vm_compute. Qed.
 
     (* __skip_done's bounds: adversary ROM below kernel RAM below
@@ -1270,8 +1275,8 @@ Module inv := invariants.
          /\ lo12 adv_addr = bv.zero
          /\ lo12 Layout.region0 = bv.zero /\ lo12 Layout.region1 = bv.zero
          /\ lo12 Layout.region6 = bv.zero /\ lo12 Layout.region9 = bv.zero
-         /\ lo12 Layout.region10 = bv.zero /\ lo12 Layout.region12 = bv.zero
-         /\ lo12 Layout.region13 = bv.zero.
+         /\ lo12 Layout.region10 = bv.zero /\ lo12 Layout.region11 = bv.zero
+         /\ lo12 Layout.region13 = bv.zero /\ lo12 Layout.region14 = bv.zero.
     Proof. repeat split; now vm_compute. Qed.
 
     (* The LED word is where IO events are recorded. *)
