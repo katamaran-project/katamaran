@@ -241,6 +241,31 @@ Section SkipParcel.
       first [ reflexivity | (vm_compute; reflexivity) | (exfalso; lia) ].
   Qed.
 
+
+  (* The bounds of an in_range fact as literals, comparisons left alone. *)
+  Local Ltac range_lits H :=
+    lazymatch type of H with
+    | (Z.of_N ?lo <= ?x < Z.of_N ?hi)%Z =>
+        let l := eval vm_compute in (Z.of_N lo) in
+        let h := eval vm_compute in (Z.of_N hi) in
+        change (l <= x < h)%Z in H
+    end.
+
+  (* Adversary ROM and adversary RAM hold no MMIO window: the device window
+     ends below RAM, and the windows inside RAM lie in kernel RAM. *)
+  Lemma adv_not_mmio (a : Addr) :
+    ((0x18000 <= bv.unsigned a < 0x1c000) ∨ (0x20000 <= bv.unsigned a < 0x24000))%Z ->
+    a ∉ mmioAddrs.
+  Proof.
+    intros Hr Hm. apply elem_of_mmioAddrs in Hm. unfold is_mmio, in_ram_window in Hm.
+    remember (bv.unsigned a) as ua eqn:Hua.
+    apply orb_true_iff in Hm as [Hm|Hm].
+    - apply in_range_bounds in Hm. rewrite <- Hua in Hm. range_lits Hm. lia.
+    - apply existsb_exists in Hm as [r [Hin Hm]].
+      apply in_range_bounds in Hm. rewrite <- Hua in Hm.
+      cbn in Hin. destruct Hin as [<-|[<-|[<-|[]]]]; range_lits Hm; lia.
+  Qed.
+
   (* What the checks' fall-throughs give __skip_read: the parcel facts of
      its precondition, and the PMP access to borrow the halfword with. *)
   Lemma skip_parcel_facts (v : bv 32) :
@@ -251,7 +276,8 @@ Section SkipParcel.
       (Z.of_N adv_addr <= bv.unsigned v)%Z ∧
       (bv.unsigned v + 2 <= Z.of_N maxAddr)%Z ∧
       (Z.of_N minAddr <= bv.unsigned v)%Z ∧
-      Pmp_access v (bv.of_nat 2) smode_pmpentries User Read.
+      Pmp_access v (bv.of_nat 2) smode_pmpentries User Read ∧
+      noMMIO v 2.
   Proof.
     intros Hev Hr. destruct (land1_even Hev) as [k Hk]. exists k.
     pose proof skip_bounds as (Ea & Ek & Er & Ee & Em & Emin).
@@ -261,7 +287,14 @@ Section SkipParcel.
     assert (Hr' : ((0x18000 <= bv.unsigned v < 0x1c000) ∨
                    (0x20000 <= bv.unsigned v < 0x24000))%Z) by lia.
     split; [ exact Hk | ]. split; [ lia | ]. split; [ lia | ]. split; [ lia | ].
-    apply smode_parcel_pmp with k. apply Hk. apply Hr'.
+    split; [ apply smode_parcel_pmp with k; [ apply Hk | apply Hr' ] | ].
+    (* the two bytes stay in the same region: v is even *)
+    intros Hrep i Hi. apply adv_not_mmio. change xlenbits with 32%nat in *.
+    assert (Hof : bv.unsigned (@bv.of_nat 32 i) = Z.of_nat i).
+    { rewrite <- bv.of_Z_nat. symmetry. apply bv.unsigned_of_Z_small.
+      change (2 ^ Z.of_nat 32)%Z with 4294967296%Z. lia. }
+    rewrite <- bv.unsigned_add_small; rewrite Hof; [ lia | ].
+    change (2 ^ Z.of_nat 32)%Z with 4294967296%Z. lia.
   Qed.
 End SkipParcel.
 
@@ -931,18 +964,19 @@ Section HandlerEnds.
     Pmp_access v (bv.of_nat 2) smode_pmpentries User Read ->
     (Z.of_N minAddr <= bv.unsigned v)%Z ->
     (bv.unsigned v + 2 <= Z.of_N maxAddr)%Z ->
+    noMMIO v 2 ->
     interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries User ⊢
       bi_exist (λ w : bv (2 * byte), interp_ptstomem v w) ∗
       (bi_exist (λ w : bv (2 * byte), interp_ptstomem v w) -∗
                                                               interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries User).
   Proof.
-    intros Hpmp Hlo Hhi.
+    intros Hpmp Hlo Hhi Hnm.
     assert (Hmax : (Z.of_N maxAddr < 2 ^ Z.of_nat xlenbits)%Z) by (vm_compute; reflexivity).
     assert (Hrep : (bv.unsigned v + Z.of_nat 2 < 2 ^ Z.of_nat xlenbits)%Z) by lia.
     rewrite (interp_pmp_addr_inj_extr Hrep Hpmp).
     unfold interp_pmp_addr_access_without.
     iIntros "[Hacc Hwithout]". iSplitL "Hacc".
-    - iApply (interp_addr_access_extr with "Hacc"); lia.
+    - iApply (interp_addr_access_extr with "Hacc"); [ lia | lia | lia | exact Hnm ].
     - iIntros "Hw". iFrame. by iApply interp_addr_access_inj.
   Qed.
 
@@ -1080,9 +1114,9 @@ Section HandlerEnds.
       iSplitL "Hcommon"; [ iExact "Hcommon" | ].
       iExact "Hctx".
     -       destruct (skip_parcel_facts Hev (or_intror (conj Hge Hlt)))   (* or_introl in skip2 *)
-              as (kk & Hkk & Hlo & Hhi & Hmin & Hpmp).
+              as (kk & Hkk & Hlo & Hhi & Hmin & Hpmp & Hnm).
       pose proof skip_bounds as (Ea & Ek & Er & Ee & Em & Emin).
-      iDestruct (adv_parcel_borrow Hpmp Hmin Hhi with "Hacc") as "[Hw Hback]".
+      iDestruct (adv_parcel_borrow Hpmp Hmin Hhi Hnm with "Hacc") as "[Hw Hback]".
       iApply ("Hread" $! csrs with "[//] Hpc [$Hnpc] Hcode Hback [-Hk] Hk").
       iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
       iSplitR; [ done | ]. iSplitL "Hcsrs"; [ iExact "Hcsrs" | ].
@@ -1142,9 +1176,9 @@ Section HandlerEnds.
     iDestruct "Hpost" as "([[[%Han _] [%Hlt _]]|[[%Han _] [%Hge2 _]]] & Hcsrs & Hcommon
                            & [%Hev _] & [%Hge _] & Hctx)"; subst an.
     - destruct (skip_parcel_facts Hev (or_introl (conj Hge Hlt)))
-        as (kk & Hkk & Hlo & Hhi & Hmin & Hpmp).
+        as (kk & Hkk & Hlo & Hhi & Hmin & Hpmp & Hnm).
       pose proof skip_bounds as (Ea & Ek & Er & Ee & Em & Emin).
-      iDestruct (adv_parcel_borrow Hpmp Hmin Hhi with "Hacc") as "[Hw Hback]".
+      iDestruct (adv_parcel_borrow Hpmp Hmin Hhi Hnm with "Hacc") as "[Hw Hback]".
       iApply ("Hread" $! csrs with "[//] Hpc [$Hnpc] Hcode Hback [-Hk] Hk").
       iEval (unfold asn_iprop_pre; cbn - [interp_ptstomem interp_pmp_entries]).
       iSplitR; [ done | ]. iSplitL "Hcsrs"; [ iExact "Hcsrs" | ].

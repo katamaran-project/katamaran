@@ -374,28 +374,65 @@ Module RiscvPmpIrisInstancePredicates.
     Section WithAddrs.
       Variable (live_addrs mmio_addrs : list Addr).
 
-      (* Universal contract for single byte/`width` bytes after PMP checks *)
+      (* Universal contract for single byte/`width` bytes after PMP checks:
+         the RAM bytes the adversary may access are its own. An MMIO byte
+         carries no ownership; what the adversary may do there is
+         mmio_policy below, and its accesses are recorded in the IO trace
+         under the IO invariant. *)
       Definition interp_addr_access_byte (a : Addr) : iProp Σ :=
-        if decide (a ∈ mmio_addrs) then False%I (* Creates a proof obligation that the adversary cannot access MMIO. TODO: Change this to a trace filter to grant the adversary access to MMIO *)
+        if decide (a ∈ mmio_addrs) then True%I
         else if decide (a ∈ live_addrs) then ptstoSth a
              else True%I. (* Could be `False` as well *)
       Definition interp_addr_access (base : Addr) (width : nat): iProp Σ :=
         [∗ list] a ∈ bv.seq base (Z.of_nat width), interp_addr_access_byte a.
 
-      Definition interp_pmp_addr_access (entries : list PmpEntryCfg) (m : Privilege) : iProp Σ :=
-        [∗ list] a ∈ all_addrs,
-          (⌜∃ p, Pmp_access a (bv.of_nat 1) entries m p⌝ -∗ interp_addr_access_byte a)%I.
+      (* What the PMP entries let untrusted code at privilege m do with MMIO,
+         such that each of its MMIO accesses is a protocol event that leaves
+         the protocol state alone (Sig.v):
+         - no MMIO byte it can access is the button byte (reads are IOR,
+           IORreg or IOdev);
+         - no MMIO byte it can write lies in the protocol's ranges, or is the
+           shutdown address (writes are IOdev);
+         - no access it can make mixes MMIO and other bytes: the RAM path of
+           checked_mem_read/write needs every byte of the access to be RAM. *)
+      Definition mmio_policy (entries : list PmpEntryCfg) (m : Privilege) : Prop :=
+        (∀ a acc, a ∈ mmio_addrs → Pmp_access a (bv.of_nat 1) entries m acc →
+           rx_disjoint a 1 = true ∧
+           (Sub_perm Write acc → proto_disjoint a 1 = true ∧ a ≠ mmioShutdownAddr)) ∧
+        (∀ a n acc, Pmp_access a (bv.of_nat n) entries m acc →
+           (bv.unsigned a + Z.of_nat n < 2 ^ Z.of_nat xlenbits)%Z →
+           ∀ i j, i < n → j < n →
+             bv.add a (bv.of_nat i) ∈ mmio_addrs → bv.add a (bv.of_nat j) ∈ mmio_addrs).
 
-      Lemma interp_pmp_addr_access_s_u_eq (entries : list PmpEntryCfg) :
+      Lemma mmio_policy_s_u_eq (entries : list PmpEntryCfg) :
+        mmio_policy entries User ↔ mmio_policy entries Supervisor.
+      Proof.
+        unfold mmio_policy, Pmp_access, Gen_Pmp_access.
+        setoid_rewrite pmp_check_aux_s_u_eq. reflexivity.
+      Qed.
+
+      (* The adversary's view of memory: its RAM bytes, the MMIO policy of its
+         PMP entries, and the IO invariant, through which its MMIO accesses
+         are recorded. *)
+      Definition interp_pmp_addr_access `{invGS Σ, iostateG IOState Σ}
+        (entries : list PmpEntryCfg) (m : Privilege) : iProp Σ :=
+        ([∗ list] a ∈ all_addrs,
+          (⌜∃ p, Pmp_access a (bv.of_nat 1) entries m p⌝ -∗ interp_addr_access_byte a))%I ∗
+        ⌜mmio_policy entries m⌝ ∗ interp_mmio_trace_state_inv.
+
+      Lemma interp_pmp_addr_access_s_u_eq `{invGS Σ, iostateG IOState Σ} (entries : list PmpEntryCfg) :
         interp_pmp_addr_access entries User ⊣⊢ interp_pmp_addr_access entries Supervisor.
       Proof.
-        iSplit; iApply big_sepL_mono; iIntros (k addr Hk) "H [%p %Hpmp]";
+        pose proof (mmio_policy_s_u_eq entries) as Hpol.
+        unfold interp_pmp_addr_access.
+        iSplit; iIntros "(Hb & %Hp & #Hinv)"; (iSplitL "Hb"; [ | iSplitR; [ iPureIntro; apply Hpol; exact Hp | iExact "Hinv" ] ]);
+          iApply (big_sepL_mono with "Hb"); iIntros (k addr Hk) "H [%p %Hpmp]";
           iApply "H"; iExists p; iPureIntro; unfold Pmp_access, Gen_Pmp_access in *.
         - now rewrite pmp_check_aux_s_u_eq.
         - now rewrite pmp_check_aux_s_u_eq in Hpmp.
       Qed.
 
-      Lemma interp_pmp_addr_access_not_machine (entries : list PmpEntryCfg) (m m' : Privilege) :
+      Lemma interp_pmp_addr_access_not_machine `{invGS Σ, iostateG IOState Σ} (entries : list PmpEntryCfg) (m m' : Privilege) :
         m ≠ Machine -> m' ≠ Machine ->
         interp_pmp_addr_access entries m ⊢ interp_pmp_addr_access entries m'.
       Proof.
@@ -403,7 +440,7 @@ Module RiscvPmpIrisInstancePredicates.
           by rewrite ?interp_pmp_addr_access_s_u_eq.
       Qed.
 
-      Definition interp_pmp_addr_access_without (addr : Addr) (width : nat)  (entries : list PmpEntryCfg) (m : Privilege) : iProp Σ :=
+      Definition interp_pmp_addr_access_without `{invGS Σ, iostateG IOState Σ} (addr : Addr) (width : nat)  (entries : list PmpEntryCfg) (m : Privilege) : iProp Σ :=
         (@interp_addr_access addr width -∗ interp_pmp_addr_access entries m)%I.
     End WithAddrs.
 
@@ -602,7 +639,7 @@ Module RiscvPmpIrisInstance <:
   End RiscvPmpIrisPredicates.
 
   Section RiscVPmpIrisInstanceProofs.
-    Context `{sr : sailRegGS Σ} `{igs : invGS Σ} `{mG : mcMemGS Σ}.
+    Context `{sr : sailRegGS Σ} `{igs : invGS Σ} `{mG : mcMemGS Σ} `{ioG : iostateG IOState Σ}.
 
     (* Note that the condition on overflow is required: some illegal set-ups are accepted by `pmp_match_addr` as it does not track overflow, and shrinking those might make the output go from match to no match. *)
     Lemma pmp_match_addr_reduced_width (bytes w : Xlenbits) :
@@ -994,33 +1031,134 @@ Module RiscvPmpIrisInstance <:
       unfold interp_pmp_addr_access.
       pose proof (in_allAddrs_split base width Hrep) as [l1 [l2 Hall]]. rewrite Hall.
       rewrite !big_sepL_app.
-      iIntros "(Hlow & Hia & Hhigh)".
+      iIntros "((Hlow & Hia & Hhigh) & %Hpol & #Hinv)".
       iSplitL "Hia".
       - iApply (big_sepL_mono with "Hia"). iIntros (? ? ?) "Hyp".
         iApply "Hyp". iPureIntro.
         eexists; eapply pmp_seq_restrict; eauto.
-      - iIntros "Hia". iFrame.
-        iDestruct (big_sepL_mono with "Hia") as "Hia"; last iFrame.
-        now iIntros.
+      - iIntros "Hia".
+        iSplitR "Hinv"; last (iSplitR; [ iPureIntro; exact Hpol | iExact "Hinv" ]).
+        iFrame "Hlow Hhigh".
+        iApply (big_sepL_mono with "Hia").
+        iIntros (? ? ?) "H _". iExact "H".
       Qed.
 
-    Lemma interp_pmp_within_mmio_spec {entries m p} (paddr : Addr) bytes :
-      (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z ->
-      Pmp_access paddr (bv.of_nat bytes) entries m p →
+    (* The facts the universal MMIO contracts take from the adversary's
+       memory, which stays as it is. *)
+    Lemma interp_pmp_addr_access_facts entries m :
       interp_pmp_addr_access liveAddrs mmioAddrs entries m -∗
-      ⌜bool_decide (withinMMIO paddr bytes) = false%nat⌝.
+      ⌜mmio_policy mmioAddrs entries m⌝ ∗ interp_mmio_trace_state_inv ∗
+      interp_pmp_addr_access liveAddrs mmioAddrs entries m.
     Proof.
-      iIntros (Hrep Hpmp) "Hint".
-      destruct bytes as [|bytes]. (* No induction needed: disproving one location suffices. *)
-      - rewrite bool_decide_eq_false. iPureIntro. intros [? _]. lia.
-      - rewrite interp_pmp_addr_inj_extr; eauto.
-        iDestruct "Hint" as "[Hint _]".
-        iDestruct (interp_addr_access_cons with "Hint") as "[Hfirst _]".
-        unfold interp_addr_access_byte.
-        case_decide; auto.
-        iPureIntro.
-        rewrite bool_decide_eq_false. intros ?%withinMMIO_elem_of_base.
-        congruence.
+      iIntros "(Hb & %Hp & #Hi)".
+      iSplitR; first (iPureIntro; exact Hp).
+      iSplitR; first iExact "Hi".
+      iFrame "Hb". iSplitR; first (iPureIntro; exact Hp). iExact "Hi".
+    Qed.
+
+    (* A byte of an access the PMP allows is allowed on its own. *)
+    Lemma pmp_access_byte {entries m acc} {a : Addr} {n i : nat} :
+      (bv.unsigned a + Z.of_nat n < 2 ^ Z.of_nat xlenbits)%Z → i < n →
+      Pmp_access a (bv.of_nat n) entries m acc →
+      Pmp_access (bv.add a (bv.of_nat i)) (bv.of_nat 1) entries m acc.
+    Proof.
+      intros Hrep Hi Hpmp.
+      eapply pmp_seq_restrict with (k := i); [ exact Hrep | | exact Hpmp ].
+      apply bv.lookup_seq. split; [ reflexivity | lia ].
+    Qed.
+
+    (* An access that misses a (non-empty) range byte by byte misses it. *)
+    Lemma range_disjoint_bytes (r : N * N) (a : Addr) (n : nat) :
+      (0 < r.2)%N → (Z.of_N (r.1 + r.2) < 2 ^ Z.of_nat xlenbits)%Z → n ≠ 0%nat →
+      (∀ i, i < n → range_disjoint r (bv.add a (bv.of_nat i)) 1 = true) →
+      range_disjoint r a n = true.
+    Proof.
+      intros Hpos Hfit Hn Hb. unfold range_disjoint in *.
+      destruct (Z.leb_spec (Z.of_N (r.1 + r.2)) (bv.unsigned a)) as [H1|H1]; first reflexivity.
+      destruct (Z.leb_spec (bv.unsigned a + Z.of_nat n) (Z.of_N r.1)) as [H2|H2]; first reflexivity.
+      exfalso.
+      pose proof (bv.unsigned_bounds a) as Ha.
+      assert (Hx : (2 ^ Z.of_nat xlenbits = 4294967296)%Z) by reflexivity.
+      (* the byte at max(a, r.1) lies in r *)
+      pose (i := Z.to_nat (Z.max 0 (Z.of_N r.1 - bv.unsigned a))).
+      assert (Hiz : Z.of_nat i = Z.max 0 (Z.of_N r.1 - bv.unsigned a)) by (unfold i; lia).
+      clearbody i.
+      assert (Hi : i < n) by lia.
+      assert (Hof : bv.unsigned (@bv.of_nat xlenbits i) = Z.of_nat i).
+      { rewrite <- bv.of_Z_nat. symmetry. apply bv.unsigned_of_Z_small. lia. }
+      assert (Hu : bv.unsigned (bv.add a (bv.of_nat i)) = (bv.unsigned a + Z.of_nat i)%Z).
+      { rewrite <- bv.unsigned_add_small; rewrite Hof; [ reflexivity | lia ]. }
+      specialize (Hb i Hi). rewrite Hu in Hb.
+      apply orb_true_iff in Hb as [Hb|Hb]; apply Z.leb_le in Hb; lia.
+    Qed.
+
+    Lemma proto_disjoint_bytes (a : Addr) (n : nat) :
+      n ≠ 0%nat →
+      (∀ i, i < n → proto_disjoint (bv.add a (bv.of_nat i)) 1 = true) →
+      proto_disjoint a n = true.
+    Proof.
+      intros Hn Hb. unfold proto_disjoint. apply forallb_forall. intros r Hr.
+      assert (Hr' : (0 < r.2)%N ∧ (Z.of_N (r.1 + r.2) < 2 ^ Z.of_nat xlenbits)%Z).
+      { cbn in Hr. destruct Hr as [<-|[<-|[<-|[]]]]; split; vm_compute; reflexivity. }
+      apply range_disjoint_bytes; [ apply Hr' | apply Hr' | exact Hn | ].
+      intros i Hi. specialize (Hb i Hi). unfold proto_disjoint in Hb.
+      rewrite forallb_forall in Hb. exact (Hb r Hr).
+    Qed.
+
+    (* What mmio_policy gives the universal MMIO contracts. *)
+    Lemma mmio_policy_read {entries m acc} {a : Addr} {n : nat} :
+      mmio_policy mmioAddrs entries m → withinMMIO a n →
+      (bv.unsigned a + Z.of_nat n < 2 ^ Z.of_nat xlenbits)%Z →
+      Pmp_access a (bv.of_nat n) entries m acc →
+      rx_disjoint a n = true.
+    Proof.
+      intros [Hb _] [Hn Hw] Hrep Hpmp. unfold rx_disjoint.
+      apply range_disjoint_bytes; [ vm_compute; reflexivity | vm_compute; reflexivity | exact Hn | ].
+      intros i Hi.
+      apply (proj1 (Hb (bv.add a (bv.of_nat i)) acc (Hw i Hi) ltac:(eapply pmp_access_byte; eauto))).
+    Qed.
+
+    Lemma mmio_policy_write {entries m acc} {a : Addr} {n : nat} :
+      mmio_policy mmioAddrs entries m → withinMMIO a n →
+      (bv.unsigned a + Z.of_nat n < 2 ^ Z.of_nat xlenbits)%Z →
+      Pmp_access a (bv.of_nat n) entries m acc → Sub_perm Write acc →
+      proto_disjoint a n = true ∧ ¬ isShutdownAddr a.
+    Proof.
+      intros [Hb _] [Hn Hw] Hrep Hpmp Hwr.
+      assert (Hbyte : ∀ i, i < n →
+                proto_disjoint (bv.add a (bv.of_nat i)) 1 = true ∧
+                bv.add a (bv.of_nat i) ≠ mmioShutdownAddr).
+      { intros i Hi.
+        apply (proj2 (Hb (bv.add a (bv.of_nat i)) acc (Hw i Hi) ltac:(eapply pmp_access_byte; eauto))).
+        exact Hwr. }
+      split.
+      - apply proto_disjoint_bytes; [ exact Hn | ]. intros i Hi. apply (Hbyte i Hi).
+      - intros Hsd. destruct (Hbyte 0%nat ltac:(lia)) as [_ Hne]. apply Hne.
+        rewrite <- (bv.add_of_nat_0_r a). exact Hsd.
+    Qed.
+
+    (* An access the PMP allows that is not entirely MMIO has no MMIO byte. *)
+    Lemma mmio_policy_not_within {entries m p} {paddr : Addr} {bytes : nat} :
+      mmio_policy mmioAddrs entries m →
+      Pmp_access paddr (bv.of_nat bytes) entries m p →
+      ¬ withinMMIO paddr bytes → noMMIO paddr bytes.
+    Proof.
+      intros [_ Hmix] Hpmp Hnw Hrep i Hi Hin.
+      apply Hnw. split; first lia.
+      intros j Hj. exact (Hmix _ _ _ Hpmp Hrep i j Hi Hj Hin).
+    Qed.
+
+    (* PMP entries under which no byte the adversary can access is MMIO
+       satisfy the policy. *)
+    Lemma mmio_policy_no_mmio_access entries m :
+      (∀ a acc, Pmp_access a (bv.of_nat 1) entries m acc → a ∉ mmioAddrs) →
+      mmio_policy mmioAddrs entries m.
+    Proof.
+      intros Hna. split.
+      - intros a acc Hm Hp. exfalso. exact (Hna a acc Hp Hm).
+      - intros a n acc Hp Hrep i j Hi Hj Him. exfalso.
+        apply (Hna (bv.add a (bv.of_nat i)) acc); [ | exact Him ].
+        eapply pmp_access_byte; eauto.
     Qed.
 
     (* Bidirectional version of the Iris lemma *)
@@ -1034,13 +1172,13 @@ Module RiscvPmpIrisInstance <:
 
     (* Use knowledge of RAM to extract byte *)
     Lemma interp_addr_access_byte_extr  base :
-      base ∈ liveAddrs ->
+      base ∈ liveAddrs -> base ∉ mmioAddrs ->
       (interp_addr_access_byte liveAddrs mmioAddrs base ⊢
       ptstoSth base).
     Proof.
-      intros (* Hpmp *) Hlive.
-      unfold interp_addr_access_byte, ptstoSth, interp_ptsto.
-      repeat case_decide; auto; iIntros; by exfalso.
+      intros Hlive Hnm.
+      rewrite /interp_addr_access_byte (decide_False _ _ Hnm) (decide_True _ _ Hlive).
+      done.
     Qed.
 
     (* Inserting a byte is always possible *)
@@ -1050,30 +1188,32 @@ Module RiscvPmpIrisInstance <:
       unfold interp_addr_access_byte, ptstoSth, interp_ptsto.
       iIntros "HFalse". iDestruct "HFalse" as (?) "[Hmapsto %HFalse]".
       case_decide.
-      - by rewrite withinMMIO_one in HFalse.
+      - done.
       - case_decide; auto.
     Qed.
 
     (* Use knowledge of RAM to extract range. A byte in the RAM range is live
-       or lies in an MMIO window, where interp_addr_access_byte is False. *)
+       or lies in an MMIO window; noMMIO rules the latter out. *)
     Lemma interp_addr_access_extr base width :
       (Z.of_N minAddr ≤ bv.unsigned base)%Z →
       (bv.unsigned base + Z.of_nat width ≤ Z.of_N maxAddr)%Z →
       (bv.unsigned base + Z.of_nat width < 2 ^ Z.of_nat xlenbits)%Z →
+      noMMIO base width →
       interp_addr_access liveAddrs mmioAddrs base width ⊢
       (∃ (w : bv (width * byte)), interp_ptstomem base w).
     Proof.
-      intros HminOK HmaxOK Hrep.
+      intros HminOK HmaxOK Hrep Hnm.
       rewrite interp_ptstomem_big_sepS.
       unfold interp_addr_access, ptstoSthL.
       iApply big_sepL_mono.
-      iIntros (? y Hseq) "//".
+      iIntros (k y Hseq) "//".
+      pose proof Hseq as Hk. apply bv.lookup_seq in Hk as [Hy Hk].
+      assert (Hnmy : y ∉ mmioAddrs) by (rewrite Hy; apply Hnm; [ exact Hrep | lia ]).
       apply list_elem_of_lookup_2 in Hseq.
       apply bv.elem_of_seq_bounds in Hseq; try lia.
       assert (Hram : (Z.of_N minAddr ≤ bv.unsigned y < Z.of_N maxAddr)%Z) by lia.
-      destruct (ram_live_or_mmio y Hram) as [Hlive|Hmmio].
-      - by iApply interp_addr_access_byte_extr.
-      - rewrite /interp_addr_access_byte (decide_True _ _ Hmmio). iIntros "[]".
+      destruct (ram_live_or_mmio y Hram) as [Hlive|Hmmio]; last contradiction.
+      by iApply (interp_addr_access_byte_extr Hlive Hnmy).
     Qed.
 
     (* Inserting a range is always possible *)

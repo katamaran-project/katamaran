@@ -275,6 +275,11 @@ Definition isShutdownAddr a : Prop := a = mmioShutdownAddr.
 Definition withinMMIO (a : Addr) (size : nat) : Prop :=
   (* size ≠ 0: avoid allowing and hence recording zero-width MMIO events *)
   size ≠ 0 ∧ ∀ i, i < size → bv.add a (bv.of_nat i) ∈ mmioAddrs.
+(* No byte of the access is MMIO. Only claimed for an access that does not
+   wrap around: the universal contracts never need more. *)
+Definition noMMIO (a : Addr) (size : nat) : Prop :=
+  (bv.unsigned a + Z.of_nat size < 2 ^ Z.of_nat xlenbits)%Z ->
+  ∀ i, i < size → bv.add a (bv.of_nat i) ∉ mmioAddrs.
 #[export] Instance withinMMIODec a size: Decision (withinMMIO a size).
 Proof.
   refine (cast_if (decide (size ≠ 0 ∧ Forall (λ i, bv.add a (bv.of_nat i) ∈ mmioAddrs) (seq 0 size))));

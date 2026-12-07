@@ -1470,9 +1470,11 @@ Module Import RiscvPmpSpecification.
           {{ "result_write_ram",
              asn.chunk (chunk_user (ptstomem bytes) [term_var "paddr"; term_var "data"]) }}.
 
-        (* NOTE: for now, this always returns False, since we do not provide the adversary with access to MMIO. In the future, this could just branch non-deterministically in the post. *)
-        (* TODO: return `is_mmio`-chunk here once untrusted code gains access to MMIO *)
-
+        (* The MMIO/RAM split, as fun_within_mmio computes it. MMIO: every
+           byte is MMIO, and the access does not wrap around. Otherwise
+           asn_no_mmio, the negation of that; extract_pmp_ptsto turns it into
+           "no byte is MMIO" with the adversary's MMIO policy (IrisInstance.v,
+           mmio_policy), which rules out accesses that mix the two. *)
         Definition sep_contract_within_mmio (bytes : nat) {H: restrict_bytes bytes}: SepContractFunX (@within_mmio bytes H) :=
           {{ cur_privilege ↦ term_var "p"
              ∗ asn_pmp_entries (term_var "entries")
@@ -1480,21 +1482,41 @@ Module Import RiscvPmpSpecification.
              ∗ (∃ "t", asn_pmp_access (term_var "paddr") (term_val ty_xlenbits (Bitvector.bv.of_nat bytes)) (term_var "entries") (term_var "p") (term_var "t")) }}
             fn (@within_mmio bytes H) ["paddr" :: ty_xlenbits] ty.bool
           {{ "result_is_within",
-             term_var "result_is_within" = term_val ty.bool false
+             (if: term_var "result_is_within"
+              then asn_within_mmio bytes (term_var "paddr")
+                   ∗ term_binop bop.plus (term_unsigned (term_var "paddr")) (term_val ty.int (Z.of_nat bytes))
+                       < term_val ty.int (Z.of_N (Bitvector.bv.exp2 xlenbits))
+              else asn_no_mmio bytes (term_var "paddr"))
              ∗ cur_privilege ↦ term_var "p"
              ∗ asn_pmp_entries (term_var "entries")
              ∗ asn_pmp_addr_access (term_var "entries") (term_var "p") }}
           with ["p" :: ty_privilege; "entries" :: ty.list ty_pmpentry].
 
-        (* NOTE: no need for sensible contracts for `mmio_read`/`mmio_write` yet, as we will not grant untrusted code access to `mmio` directly *)
-       Definition sep_contract_mmio_read (bytes : nat) (H : restrict_bytes bytes) : SepContractFunX (mmio_read H) :=
-          {{ ⊥ }}
+        (* Untrusted MMIO accesses: the PMP allowed them, and the adversary's
+           memory (its MMIO policy and the IO invariant) makes each one a
+           protocol event that leaves the protocol state alone. *)
+        Definition sep_contract_mmio_read (bytes : nat) (H : restrict_bytes bytes) : SepContractFunX (mmio_read H) :=
+          {{ asn_pmp_addr_access (term_var "entries") (term_var "p")
+             ∗ (∃ "t", asn_pmp_access (term_var "paddr") (term_val ty_xlenbits (Bitvector.bv.of_nat bytes)) (term_var "entries") (term_var "p") (term_var "t"))
+             ∗ asn_within_mmio bytes (term_var "paddr")
+             ∗ term_binop bop.plus (term_unsigned (term_var "paddr")) (term_val ty.int (Z.of_nat bytes))
+                 < term_val ty.int (Z.of_N (Bitvector.bv.exp2 xlenbits)) }}
             fn (mmio_read H) ["paddr" :: ty_xlenbits] (ty_bytes bytes)
-          {{ "result_read_mmio", ⊥ }}.
-       Definition sep_contract_mmio_write (bytes : nat) (H : restrict_bytes bytes) : SepContractFunX (mmio_write H) :=
-          {{ ⊥ }}
+          {{ "result_read_mmio",
+             asn_pmp_addr_access (term_var "entries") (term_var "p") }}
+          with ["p" :: ty_privilege; "entries" :: ty.list ty_pmpentry].
+
+        Definition sep_contract_mmio_write (bytes : nat) (H : restrict_bytes bytes) : SepContractFunX (mmio_write H) :=
+          {{ asn_pmp_addr_access (term_var "entries") (term_var "p")
+               ∗ (∃ "acc", (asn_pmp_access (term_var "paddr") (term_val ty_xlenbits (Bitvector.bv.of_nat bytes)) (term_var "entries") (term_var "p") (term_var "acc")
+                              ∗ term_union access_type KWrite (term_val ty.unit tt) ⊑ term_var "acc"))
+               ∗ asn_within_mmio bytes (term_var "paddr")
+               ∗ term_binop bop.plus (term_unsigned (term_var "paddr")) (term_val ty.int (Z.of_nat bytes))
+             < term_val ty.int (Z.of_N (Bitvector.bv.exp2 xlenbits)) }}
             fn (mmio_write H) ["paddr" :: ty_xlenbits; "data" :: ty_bytes bytes] ty.bool
-          {{ "result_write_mmio", ⊥ }}.
+          {{ "result_write_mmio",
+             asn_pmp_addr_access (term_var "entries") (term_var "p") }}
+          with ["p" :: ty_privilege; "entries" :: ty.list ty_pmpentry].
 
         Definition sep_contract_decode    : SepContractFunX decode :=
           {{ ⊤ }}
@@ -1737,7 +1759,8 @@ lemma_postcondition   := ∃ "cfg0", ∃ "addr0", ∃ "cfg1", ∃ "addr1", ∃ "
              asn_pmp_addr_access (term_var "entries") (term_var p)
              ∗ term_val ty.int (Z.of_N minAddr) <= paddr_int
              ∗ (term_binop bop.plus paddr_int (term_val ty.int (Z.of_nat bytes))) <= term_val ty.int (Z.of_N maxAddr)
-             ∗ asn_pmp_access (term_var paddr) bv_bytes (term_var "entries") (term_var p) (term_var acc) }}
+             ∗ asn_pmp_access (term_var paddr) bv_bytes (term_var "entries") (term_var p) (term_var acc)
+             ∗ asn_no_mmio bytes (term_var paddr) }}
             lem (extract_pmp_ptsto bytes) [paddr :: ty_xlenbits]
           {{ asn_pmp_addr_access_without (term_var paddr) bytes (term_var "entries") (term_var p)
              ∗ ∃ "w", asn.chunk (chunk_user (ptstomem bytes) [term_var "paddr"; term_var "w"]) }}
@@ -1898,7 +1921,11 @@ Module RiscvPmpValidContracts.
   Proof. vm_reflexivity. Qed.
 
   Lemma valid_contract_checked_mem_read (bytes : nat) {H : restrict_bytes bytes} : ValidContractDebug (@checked_mem_read bytes H).
-  Proof. destruct H; symbolic_simpl; eauto. Qed.
+  Proof.
+    destruct H; symbolic_simpl.
+    all: intros acc a p es _ Hpmp; exists acc; (split; [ exact Hpmp | ]).
+    all: intros b; split; intros; exists acc; (split; [ exact Hpmp | exact I ]).
+  Qed.
 
   (* TODO: remove? *)
   (* Lemma valid_contract_checked_mem_read_shallow (bytes : nat) : Shallow.ValidContract (sep_contract_checked_mem_read bytes) (fun_checked_mem_read bytes). *)
@@ -1929,7 +1956,10 @@ Module RiscvPmpValidContracts.
   (* Admitted. *)
 
   Lemma valid_contract_checked_mem_write (bytes : nat) {H : restrict_bytes bytes} : ValidContractDebug (@checked_mem_write bytes H).
-  Proof. destruct H; symbolic_simpl; eauto. Qed.
+  Proof.
+    destruct H; symbolic_simpl.
+    all: intros; repeat first [ exact I | eassumption | split | eexists | intro ].
+  Qed.
 
   Lemma valid_contract_pmp_mem_read (bytes : nat) {H : restrict_bytes bytes} : ValidContractDebug (@pmp_mem_read bytes H).
   Proof. destruct H; now vm_compute. Qed.

@@ -237,45 +237,149 @@ Module RiscvPmpModel2.
       iFrame "Hregs Hmem". iApply semTWP_val. auto.
     Qed.
 
+    (* The access bound of the MMIO contracts, as fun_within_mmio and the
+       policy lemmas state it. *)
+    Lemma exp2_xlenbits : Z.of_N (bv.exp2 xlenbits) = (2 ^ Z.of_nat xlenbits)%Z.
+    Proof. reflexivity. Qed.
+
+    (* An untrusted MMIO read: the policy makes it miss the button byte, so
+       it is IORreg (exactly the IO register, whose value the invariant
+       ties to the decision) or IOR; either leaves the state alone. As
+       Spec.v's mmio_read_sound, without the state fragment, which the
+       adversary does not own. *)
     Lemma mmio_read_sound `(H: restrict_bytes bytes) :
       TValidContractForeign (sep_contract_mmio_read H) (mmio_read H).
     Proof.
-      intros Γ es δ ι Heq. destruct_syminstance ι. cbn.
-      now iIntros "[%HFalse _]".
+      intros Γ es δ ι Heq. destruct_syminstance ι. cbn in *.
+      iIntros "(Hpmpa & [%t [%Hpmp _]] & [%Hmmio _] & [%Hfit _])".
+      iDestruct (interp_pmp_addr_access_facts with "Hpmpa") as "(%Hpol & #Hinv & Hpmpa)".
+      assert (Hrep : (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z)
+        by (rewrite <- exp2_xlenbits; exact Hfit).
+      pose proof (mmio_policy_read Hpol Hmmio Hrep Hpmp) as Hdis.
+      iApply semTWP_foreign.
+      iIntros (? ?) "[Hregs [%a (Hmem & %Hmap & Htra)]]".
+      iInv "Hinv" as ">(%σ & %tr & Htrf & Hsta & %Hpred & Hio)" "Hclose".
+      iDestruct (trace.trace_full_frag_eq with "Htra Htrf") as "%Heqt". subst.
+      destruct bytes as [|bytes1]; first (destruct Hmmio; lia).
+      destruct (is_reg_access paddr (S bytes1)) eqn:Hreg.
+      - (* The IO register: the read returns the RAM word, whose low bit is
+           the decision (the coupling in the invariant). *)
+        pose proof Hreg as Hreg'.
+        apply is_reg_access_spec in Hreg as [-> Hlen].
+        assert (bytes1 = 3%nat) as -> by (unfold ioRegLen, bytes_per_word in Hlen; lia).
+        iDestruct "Hio" as (v) "[Hcell %Hcoup]".
+        iPoseProof (fun_read_ram_works_mmio (bytes := 4) Hmap with "[$Hcell $Hmem]") as "%Hrd".
+        set (ev := {| event_type := IORead; event_addr := ioRegBase; event_nbbytes := 4; event_contents := v |}).
+        assert (Hrm : fun_read_mmio μ 4 ioRegBase = (memory_append_trace μ ev, v)).
+        { cbn [fun_read_mmio]. rewrite Hreg' Hrd. reflexivity. }
+        assert (Hev : impl_mmio_event_prot ev σ σ).
+        { eapply IORreg; [ reflexivity | split; reflexivity | exact Hcoup | reflexivity ]. }
+        iMod (trace.trace_update _ _ (cons ev _) with "[$Htra $Htrf]") as "[Htra Htrf]".
+        iMod ("Hclose" with "[Htrf Hsta Hcell]") as "_".
+        { iNext. iExists σ, _. iFrame "Htrf Hsta". iSplitR.
+          - iPureIntro. econstructor; [ exact Hev | exact Hpred ].
+          - iExists v. iFrame "Hcell". iPureIntro. exact Hcoup. }
+        iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro.
+        unfold mem_state_interp.
+        iIntros (res ? ? Hf). rewrite Heq in Hf. cbn - [fun_read_mmio] in Hf.
+        rewrite Hrm in Hf. cbv beta iota zeta in Hf. inversion Hf; subst.
+        iMod "Hclose" as "_". iModIntro.
+        iSplitL "Hregs Hmem Htra".
+        { iFrame "Hregs". iExists _. iFrame "Hmem Htra". iPureIntro. exact Hmap. }
+        rewrite semTWP_val. iModIntro. by iFrame "Hpmpa".
+      - (* Any other address: the abstract device; the read misses the
+           button byte (IOR). *)
+        assert (Hnreg : ¬ (paddr = ioRegBase ∧ S bytes1 = ioRegLen)).
+        { intros Hr%is_reg_access_spec. congruence. }
+        destruct (state_tra_read (memory_state μ) paddr (S bytes1)) as [st' rv] eqn:Hdev.
+        set (ev := {| event_type := IORead; event_addr := paddr; event_nbbytes := S bytes1; event_contents := rv |}).
+        assert (Hrm : fun_read_mmio μ (S bytes1) paddr
+                      = (memory_append_trace (memory_update_state μ st') ev, rv)).
+        { cbn [fun_read_mmio]. rewrite Hreg Hdev. reflexivity. }
+        assert (Hev : impl_mmio_event_prot ev σ σ).
+        { eapply IOR; [ reflexivity | exact Hnreg | exact Hdis | reflexivity ]. }
+        iMod (trace.trace_update _ _ (cons ev _) with "[$Htra $Htrf]") as "[Htra Htrf]".
+        iMod ("Hclose" with "[Htrf Hsta Hio]") as "_".
+        { iNext. iExists σ, _. iFrame "Htrf Hsta Hio". iPureIntro.
+          econstructor; [ exact Hev | exact Hpred ]. }
+        iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro.
+        unfold mem_state_interp.
+        iIntros (res ? ? Hf). rewrite Heq in Hf. cbn - [fun_read_mmio] in Hf.
+        rewrite Hrm in Hf. cbv beta iota zeta in Hf. inversion Hf; subst.
+        iMod "Hclose" as "_". iModIntro.
+        iSplitL "Hregs Hmem Htra".
+        { iFrame "Hregs". iExists _. iFrame "Hmem Htra". iPureIntro. exact Hmap. }
+        rewrite semTWP_val. iModIntro. by iFrame "Hpmpa".
     Qed.
 
+    (* An untrusted MMIO write: the policy keeps it off the protocol's
+       ranges and the shutdown address, so it is IOdev, reaches the
+       abstract device and leaves the state alone. *)
     Lemma mmio_write_sound `(H: restrict_bytes bytes) :
      TValidContractForeign (sep_contract_mmio_write H) (mmio_write H).
     Proof.
-      intros Γ es δ ι Heq. destruct_syminstance ι. cbn.
-      now iIntros "[%HFalse _]".
+      intros Γ es δ ι Heq. destruct_syminstance ι. cbn in *.
+      iIntros "(Hpmpa & [%acc ([%Hpmp _] & [%Hwr _])] & [%Hmmio _] & [%Hfit _])".
+      iDestruct (interp_pmp_addr_access_facts with "Hpmpa") as "(%Hpol & #Hinv & Hpmpa)".
+      assert (Hrep : (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z)
+        by (rewrite <- exp2_xlenbits; exact Hfit).
+      destruct (mmio_policy_write Hpol Hmmio Hrep Hpmp Hwr) as [Hdis Hnsd].
+      iApply semTWP_foreign.
+      iIntros (? ?) "[Hregs [%a (Hmem & %Hmap & Htra)]]".
+      iInv "Hinv" as ">(%σ & %tr & Htrf & Hsta & %Hpred & Hio)" "Hclose".
+      iDestruct (trace.trace_full_frag_eq with "Htra Htrf") as "%Heqt". subst.
+      destruct bytes as [|bytes1]; first (destruct Hmmio; lia).
+      set (ev := {| event_type := IOWrite; event_addr := paddr; event_nbbytes := S bytes1; event_contents := data |}).
+      assert (Hev : impl_mmio_event_prot ev σ σ).
+      { eapply IOdev; [ exact Hdis | reflexivity ]. }
+      assert (Hnreg : is_reg_access paddr (S bytes1) = false).
+      { destruct (is_reg_access paddr (S bytes1)) eqn:Hr; last reflexivity.
+        apply is_reg_access_spec in Hr as [-> Hlen]. rewrite Hlen in Hdis.
+        vm_compute in Hdis. discriminate Hdis. }
+      iMod (trace.trace_update _ _ (cons ev _) with "[$Htra $Htrf]") as "[Htra Htrf]".
+      iMod ("Hclose" with "[Htrf Hsta Hio]") as "_".
+      { iNext. iExists σ, _. iFrame "Htrf Hsta Hio". iPureIntro.
+        econstructor; [ exact Hev | exact Hpred ]. }
+      assert (Hw : @fun_handle_write_mmio μ (S bytes1) paddr data
+                   = (true, memory_append_trace
+                              (memory_update_state μ (state_tra_write (memory_state μ) paddr (S bytes1) data)) ev)).
+      { cbn [fun_handle_write_mmio].
+        destruct (decide (isShutdownAddr paddr)) as [Hsd|_]; [ exact (False_rect _ (Hnsd Hsd)) | ].
+        cbn [fun_write_mmio]. rewrite Hnreg. reflexivity. }
+      iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro.
+      unfold mem_state_interp.
+      iIntros (res ? ? Hf). rewrite Heq in Hf. cbn - [fun_handle_write_mmio] in Hf.
+      rewrite Hw in Hf. cbv beta iota zeta in Hf. inversion Hf; subst.
+      iMod "Hclose" as "_". iModIntro.
+      iSplitL "Hregs Hmem Htra".
+      { iFrame "Hregs". iExists _. iFrame "Hmem Htra". iPureIntro. exact Hmap. }
+      rewrite semTWP_val. iModIntro. by iFrame "Hpmpa".
     Qed.
 
-    Lemma interp_pmp_fun_within_mmio_spec {entries m p} (paddr : Addr) bytes:
-      Pmp_access paddr (bv.of_nat bytes) entries m p →
-      interp_pmp_addr_access liveAddrs mmioAddrs entries m -∗
-      ⌜fun_within_mmio bytes paddr = false%nat⌝.
-    Proof.
-      iIntros (Hpmp) "Hint". rewrite /fun_within_mmio.
-      rewrite bool_decide_and andb_false_iff.
-      destruct (decide (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z) as [Hlt | Hnlt].
-      - iDestruct (interp_pmp_within_mmio_spec with "Hint") as "->"; eauto.
-      - iPureIntro. right.
-        by rewrite bool_decide_false.
-    Qed.
-
+    (* The MMIO/RAM split: what fun_within_mmio computes. *)
     Lemma within_mmio_sound `(H: restrict_bytes bytes) :
      TValidContractForeign (@sep_contract_within_mmio bytes H) (within_mmio H).
     Proof.
       intros Γ es δ ι Heq. destruct_syminstance ι. cbn in *.
       iIntros "(Hcurp & Hpmp & Hpmpa & [%acc [%Hpmp _]])".
+      assert (Hres : if fun_within_mmio bytes paddr
+                     then withinMMIO paddr bytes ∧
+                          (bv.unsigned paddr + Z.of_nat bytes < Z.of_N (bv.exp2 xlenbits))%Z
+                     else ¬ (withinMMIO paddr bytes ∧
+                             (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z)).
+      { rewrite exp2_xlenbits. unfold fun_within_mmio.
+        destruct (decide (withinMMIO paddr bytes ∧
+                          (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z)) as [Hw|Hw].
+        - rewrite bool_decide_true; [ exact Hw | exact Hw ].
+        - rewrite bool_decide_false; [ exact Hw | exact Hw ]. }
       iApply semTWP_foreign. iIntros (? ?) "[Hregs [% (Hmem & %Hmap & Htr)]]".
-      iPoseProof (interp_pmp_fun_within_mmio_spec with "Hpmpa") as "%Hnotmmio"; first eauto.
       iMod (fupd_mask_subseteq empty) as "Hclose"; auto. iModIntro.
       iIntros (res ? ? Hf). iMod "Hclose" as "_". iModIntro.
       rewrite Heq in Hf. cbn in Hf. inversion Hf; subst.
       iFrame "Hregs Hmem Htr". iSplitR; auto. iApply semTWP_val.
-      now iFrame "Hcurp Hpmp Hpmpa".
+      iFrame "Hcurp Hpmp Hpmpa". try iModIntro.
+      revert Hres. destruct (fun_within_mmio bytes paddr); intros Hres; iPureIntro;
+        [ intuition auto | cbn; split; [ split; [ exact Hres | exact I ] | reflexivity ] ].
     Qed.
 
     Lemma decode_sound :
@@ -374,10 +478,16 @@ Module RiscvPmpModel2.
       ValidLemma (RiscvPmpSpecification.lemma_extract_pmp_ptsto bytes).
     Proof.
       intros ι; destruct_syminstance ι; cbn - [liveAddrs].
-      iIntros "[Hmem [[%Hlemin _] [[%Hlemax _] [%Hpmp _]]]]".
-      assert (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z.
+      iIntros "[Hmem [[%Hlemin _] [[%Hlemax _] [[%Hpmp _] [%Hnw _]]]]]".
+      assert (Hrep : (bv.unsigned paddr + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z).
       { pose proof maxAddr_rep.
         change (bv.unsigned paddr) with (@bv.unsigned xlenbits paddr) in *. lia. }
+      (* Not entirely MMIO (within_mmio said so), hence no MMIO byte at all:
+         the adversary's MMIO policy rules out mixed accesses. *)
+      iDestruct (interp_pmp_addr_access_facts with "Hmem") as "(%Hpol & _ & Hmem)".
+      assert (Hnm : noMMIO paddr bytes).
+      { apply (mmio_policy_not_within Hpol Hpmp).
+        intros Hw. apply Hnw. split; [ exact Hw | exact Hrep ]. }
       iDestruct (interp_pmp_addr_inj_extr with "Hmem") as "[Hmemwo Hia]"; eauto.
       iFrame.
       iApply interp_addr_access_extr; last iFrame; eauto.

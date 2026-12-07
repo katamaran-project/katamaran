@@ -991,12 +991,21 @@ Module inv := invariants.
         * iIntros "[Ha Hl]"; now iFrame.
   Qed.
 
+  (* U-mode can access no MMIO byte at all. *)
+  Lemma femto_mmio_policy : mmio_policy mmioAddrs femto_pmpentries User.
+  Proof.
+    apply mmio_policy_no_mmio_access. intros a acc Hp Hm.
+    eapply mmio_ram_False; [ | exact Hm ].
+    apply adv_is_live, pmp_in_adv. exists acc. exact Hp.
+  Qed.
+
   Lemma memAdv_pmpPolicy `{sailGS Σ, iostateG IOState Σ} :
-    (ptstoSthL advAddrs ⊢
+    (interp_mmio_trace_state_inv ∗ ptstoSthL advAddrs ⊢
       interp_pmp_addr_access liveAddrs mmioAddrs femto_pmpentries User)%I.
   Proof.
-    iIntros "Hadv".
+    iIntros "[#Hinv Hadv]".
     unfold interp_pmp_addr_access.
+    iSplitL "Hadv"; last (iSplitR; [ iPureIntro; exact femto_mmio_policy | iExact "Hinv" ]).
     rewrite <-(big_sepL_filter).
     unfold ptstoSthL.
     rewrite -> (big_opL_permutation _ _ _ allAddr_filter_advAddr).
@@ -1004,7 +1013,6 @@ Module inv := invariants.
     unfold interp_addr_access_byte.
     apply list_elem_of_lookup_2, adv_is_live in Hsom.
     repeat case_decide; auto.
-    iPureIntro. eapply mmio_ram_False; eauto.
   Qed.
 
   Opaque interp_pmp_entries.
@@ -1367,7 +1375,7 @@ Module inv := invariants.
       (* rewrite gprs_equiv if Step_pre still uses the other gprs form, as in the old proof *)
       iFrame "Hgprs Hpmpcfg Hmie Hmip Hcurpriv Hpc Hnpc Hmtvec Hstvec Hmst Hmepc Hsepc Hmideleg Hmedeleg Hmscratch Hmcause Hmtval Hsscratch Hscause".
       iSplitR; first auto.
-      by iApply memAdv_pmpPolicy.
+      iApply memAdv_pmpPolicy. iFrame "Hinv Hmemadv".
     - iSplitR.
       { iIntros "!> H'". iDestruct (M_CSRMod_machine with "H'") as %Heq. cbn in Heq; discriminate Heq. }
       iSplitL "Hhandler Hdata".

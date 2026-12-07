@@ -64,6 +64,7 @@ Inductive PurePredicate : Set :=
 | prev_addr
 | in_entries
 | in_mmio (bytes : nat)
+| not_in_mmio (bytes : nat)
 | mmio_event (bytes : nat)
 | mmio_read_valid (bytes : nat)
 .
@@ -445,6 +446,7 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
       | prev_addr       => [ty_pmpcfgidx; ty.list ty_pmpentry; ty_xlenbits]
       | in_entries      => [ty_pmpcfgidx; ty_pmpentry; ty.list ty_pmpentry]
       | in_mmio _       => [ty_xlenbits]
+      | not_in_mmio _   => [ty_xlenbits]
       | mmio_event width       => [ty_xlenbits (* addr *); ty.bvec (width * byte) (* val *); ty_ioeventType; ty_iostate; ty_iostate]
       | mmio_read_valid width => [ty_xlenbits (* addr *); ty_iostate]
       end.
@@ -646,6 +648,9 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
       | prev_addr       => Prev_addr
       | in_entries      => In_entries
       | in_mmio bytes => (fun a => withinMMIO a bytes)
+      (* the false case of fun_within_mmio (Base.v) *)
+      | not_in_mmio bytes => (fun a => ¬ (withinMMIO a bytes ∧
+                                          (bv.unsigned a + Z.of_nat bytes < 2 ^ Z.of_nat xlenbits)%Z))
       | mmio_event width => @Mmio_event_prot width
       | mmio_read_valid width => @Mmio_read_valid width
       end.
@@ -1268,6 +1273,7 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
   | prev_addr                | [ cfg; entries; prev ]         => simplify_prev_addr cfg entries prev
   | in_entries               | [ cfg; entries; prev ]         => Some [formula_user in_entries [cfg; entries; prev]]%ctx
   | in_mmio bytes            | [ a ]                          => simplify_in_mmio bytes a
+  | not_in_mmio bytes        | [ a ]                          => Some [formula_user (not_in_mmio bytes) [a]]%ctx
   | mmio_event width    | [a; w; t; s; s']                      => Some [formula_user (mmio_event width) [a; w; t; s; s']]%ctx
   | mmio_read_valid width | [a; s]                      => simplify_read_valid width a s
   .
@@ -1486,6 +1492,9 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
     Abbreviation asn_prev_addr cfg es prev := (asn.formula (formula_user prev_addr [cfg; es; prev])).
     Abbreviation asn_in_entries idx e es := (asn.formula (formula_user in_entries [idx; e; es])).
     Abbreviation asn_pmp_access addr width es m p := (asn.formula (formula_user pmp_access [addr;width;es;m;p])).
+    (* The universal memory contracts' MMIO/RAM split (Contracts.v). *)
+    Abbreviation asn_within_mmio bytes a := (asn.formula (formula_user (in_mmio bytes) [a])).
+    Abbreviation asn_no_mmio bytes a := (asn.formula (formula_user (not_in_mmio bytes) [a])).
     Abbreviation asn_pmp_check_perms cfg acc p := (asn.formula (formula_user pmp_check_perms [cfg;acc;p])).
     Abbreviation asn_pmp_check_rwx cfg acc := (asn.formula (formula_user pmp_check_rwx [cfg;acc])).
     Abbreviation asn_expand_pmpcfg_ent cfg := (asn.match_record rpmpcfg_ent cfg
