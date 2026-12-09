@@ -337,6 +337,464 @@ Module RiscvPmpBlockVerifSpec.
        ∗ asn_pmp_entries (term_var "entries") }}
     with ["entries" :: ty.list ty_pmpentry].
 
+  (* The chain of pmpCheck (Machine.v), for the block verifier: if the access
+     is allowed by entries i..15 with lower bound prev_pmpaddr, then
+     pmpCheckFrom{i} answers true. This is the converse of the contracts in
+     Contracts.v, which say that an answer true means the access is allowed. *)
+  Definition sep_contract_pmpCheckFrom0 : SepContractFun pmpCheckFrom0 :=
+    {{ asn.chunk (chunk_ptsreg pmp0cfg (term_var "cfg0")) ∗ asn.chunk (chunk_ptsreg pmpaddr0 (term_var "addr0")) ∗
+       asn.chunk (chunk_ptsreg pmp1cfg (term_var "cfg1")) ∗ asn.chunk (chunk_ptsreg pmpaddr1 (term_var "addr1")) ∗
+       asn.chunk (chunk_ptsreg pmp2cfg (term_var "cfg2")) ∗ asn.chunk (chunk_ptsreg pmpaddr2 (term_var "addr2")) ∗
+       asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg0" ,ₜ term_var "addr0"); (term_var "cfg1" ,ₜ term_var "addr1"); (term_var "cfg2" ,ₜ term_var "addr2"); (term_var "cfg3" ,ₜ term_var "addr3"); (term_var "cfg4" ,ₜ term_var "addr4"); (term_var "cfg5" ,ₜ term_var "addr5"); (term_var "cfg6" ,ₜ term_var "addr6"); (term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom0 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom0",
+       asn.chunk (chunk_ptsreg pmp0cfg (term_var "cfg0")) ∗ asn.chunk (chunk_ptsreg pmpaddr0 (term_var "addr0")) ∗
+       asn.chunk (chunk_ptsreg pmp1cfg (term_var "cfg1")) ∗ asn.chunk (chunk_ptsreg pmpaddr1 (term_var "addr1")) ∗
+       asn.chunk (chunk_ptsreg pmp2cfg (term_var "cfg2")) ∗ asn.chunk (chunk_ptsreg pmpaddr2 (term_var "addr2")) ∗
+       asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom0" = term_val ty.bool true }}
+    with ["cfg0" :: ty_pmpcfg_ent; "addr0" :: ty_xlenbits; "cfg1" :: ty_pmpcfg_ent; "addr1" :: ty_xlenbits; "cfg2" :: ty_pmpcfg_ent; "addr2" :: ty_xlenbits; "cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom1 : SepContractFun pmpCheckFrom1 :=
+    {{ asn.chunk (chunk_ptsreg pmp1cfg (term_var "cfg1")) ∗ asn.chunk (chunk_ptsreg pmpaddr1 (term_var "addr1")) ∗
+       asn.chunk (chunk_ptsreg pmp2cfg (term_var "cfg2")) ∗ asn.chunk (chunk_ptsreg pmpaddr2 (term_var "addr2")) ∗
+       asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg1" ,ₜ term_var "addr1"); (term_var "cfg2" ,ₜ term_var "addr2"); (term_var "cfg3" ,ₜ term_var "addr3"); (term_var "cfg4" ,ₜ term_var "addr4"); (term_var "cfg5" ,ₜ term_var "addr5"); (term_var "cfg6" ,ₜ term_var "addr6"); (term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom1 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom1",
+       asn.chunk (chunk_ptsreg pmp1cfg (term_var "cfg1")) ∗ asn.chunk (chunk_ptsreg pmpaddr1 (term_var "addr1")) ∗
+       asn.chunk (chunk_ptsreg pmp2cfg (term_var "cfg2")) ∗ asn.chunk (chunk_ptsreg pmpaddr2 (term_var "addr2")) ∗
+       asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom1" = term_val ty.bool true }}
+    with ["cfg1" :: ty_pmpcfg_ent; "addr1" :: ty_xlenbits; "cfg2" :: ty_pmpcfg_ent; "addr2" :: ty_xlenbits; "cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom2 : SepContractFun pmpCheckFrom2 :=
+    {{ asn.chunk (chunk_ptsreg pmp2cfg (term_var "cfg2")) ∗ asn.chunk (chunk_ptsreg pmpaddr2 (term_var "addr2")) ∗
+       asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg2" ,ₜ term_var "addr2"); (term_var "cfg3" ,ₜ term_var "addr3"); (term_var "cfg4" ,ₜ term_var "addr4"); (term_var "cfg5" ,ₜ term_var "addr5"); (term_var "cfg6" ,ₜ term_var "addr6"); (term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom2 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom2",
+       asn.chunk (chunk_ptsreg pmp2cfg (term_var "cfg2")) ∗ asn.chunk (chunk_ptsreg pmpaddr2 (term_var "addr2")) ∗
+       asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom2" = term_val ty.bool true }}
+    with ["cfg2" :: ty_pmpcfg_ent; "addr2" :: ty_xlenbits; "cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom3 : SepContractFun pmpCheckFrom3 :=
+    {{ asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg3" ,ₜ term_var "addr3"); (term_var "cfg4" ,ₜ term_var "addr4"); (term_var "cfg5" ,ₜ term_var "addr5"); (term_var "cfg6" ,ₜ term_var "addr6"); (term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom3 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom3",
+       asn.chunk (chunk_ptsreg pmp3cfg (term_var "cfg3")) ∗ asn.chunk (chunk_ptsreg pmpaddr3 (term_var "addr3")) ∗
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom3" = term_val ty.bool true }}
+    with ["cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom4 : SepContractFun pmpCheckFrom4 :=
+    {{ asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg4" ,ₜ term_var "addr4"); (term_var "cfg5" ,ₜ term_var "addr5"); (term_var "cfg6" ,ₜ term_var "addr6"); (term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom4 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom4",
+       asn.chunk (chunk_ptsreg pmp4cfg (term_var "cfg4")) ∗ asn.chunk (chunk_ptsreg pmpaddr4 (term_var "addr4")) ∗
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom4" = term_val ty.bool true }}
+    with ["cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom5 : SepContractFun pmpCheckFrom5 :=
+    {{ asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg5" ,ₜ term_var "addr5"); (term_var "cfg6" ,ₜ term_var "addr6"); (term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom5 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom5",
+       asn.chunk (chunk_ptsreg pmp5cfg (term_var "cfg5")) ∗ asn.chunk (chunk_ptsreg pmpaddr5 (term_var "addr5")) ∗
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom5" = term_val ty.bool true }}
+    with ["cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom6 : SepContractFun pmpCheckFrom6 :=
+    {{ asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg6" ,ₜ term_var "addr6"); (term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom6 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom6",
+       asn.chunk (chunk_ptsreg pmp6cfg (term_var "cfg6")) ∗ asn.chunk (chunk_ptsreg pmpaddr6 (term_var "addr6")) ∗
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom6" = term_val ty.bool true }}
+    with ["cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom7 : SepContractFun pmpCheckFrom7 :=
+    {{ asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg7" ,ₜ term_var "addr7"); (term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom7 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom7",
+       asn.chunk (chunk_ptsreg pmp7cfg (term_var "cfg7")) ∗ asn.chunk (chunk_ptsreg pmpaddr7 (term_var "addr7")) ∗
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom7" = term_val ty.bool true }}
+    with ["cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom8 : SepContractFun pmpCheckFrom8 :=
+    {{ asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg8" ,ₜ term_var "addr8"); (term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom8 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom8",
+       asn.chunk (chunk_ptsreg pmp8cfg (term_var "cfg8")) ∗ asn.chunk (chunk_ptsreg pmpaddr8 (term_var "addr8")) ∗
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom8" = term_val ty.bool true }}
+    with ["cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom9 : SepContractFun pmpCheckFrom9 :=
+    {{ asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg9" ,ₜ term_var "addr9"); (term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom9 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom9",
+       asn.chunk (chunk_ptsreg pmp9cfg (term_var "cfg9")) ∗ asn.chunk (chunk_ptsreg pmpaddr9 (term_var "addr9")) ∗
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom9" = term_val ty.bool true }}
+    with ["cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom10 : SepContractFun pmpCheckFrom10 :=
+    {{ asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg10" ,ₜ term_var "addr10"); (term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom10 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom10",
+       asn.chunk (chunk_ptsreg pmp10cfg (term_var "cfg10")) ∗ asn.chunk (chunk_ptsreg pmpaddr10 (term_var "addr10")) ∗
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom10" = term_val ty.bool true }}
+    with ["cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom11 : SepContractFun pmpCheckFrom11 :=
+    {{ asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg11" ,ₜ term_var "addr11"); (term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom11 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom11",
+       asn.chunk (chunk_ptsreg pmp11cfg (term_var "cfg11")) ∗ asn.chunk (chunk_ptsreg pmpaddr11 (term_var "addr11")) ∗
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom11" = term_val ty.bool true }}
+    with ["cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom12 : SepContractFun pmpCheckFrom12 :=
+    {{ asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg12" ,ₜ term_var "addr12"); (term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom12 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom12",
+       asn.chunk (chunk_ptsreg pmp12cfg (term_var "cfg12")) ∗ asn.chunk (chunk_ptsreg pmpaddr12 (term_var "addr12")) ∗
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom12" = term_val ty.bool true }}
+    with ["cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom13 : SepContractFun pmpCheckFrom13 :=
+    {{ asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg13" ,ₜ term_var "addr13"); (term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom13 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom13",
+       asn.chunk (chunk_ptsreg pmp13cfg (term_var "cfg13")) ∗ asn.chunk (chunk_ptsreg pmpaddr13 (term_var "addr13")) ∗
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom13" = term_val ty.bool true }}
+    with ["cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom14 : SepContractFun pmpCheckFrom14 :=
+    {{ asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg14" ,ₜ term_var "addr14"); (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom14 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom14",
+       asn.chunk (chunk_ptsreg pmp14cfg (term_var "cfg14")) ∗ asn.chunk (chunk_ptsreg pmpaddr14 (term_var "addr14")) ∗
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom14" = term_val ty.bool true }}
+    with ["cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom15 : SepContractFun pmpCheckFrom15 :=
+    {{ asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "priv" = term_val ty_privilege Machine ∗
+       asn.formula (formula_user gen_pmp_access
+                      [term_var "addr"; term_var "width"; term_var "prev_pmpaddr";
+                       term_list [(term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                       term_var "priv"; term_var "acc"]) }}
+      fn pmpCheckFrom15 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom15",
+       asn.chunk (chunk_ptsreg pmp15cfg (term_var "cfg15")) ∗ asn.chunk (chunk_ptsreg pmpaddr15 (term_var "addr15")) ∗
+       term_var "result_pmpCheckFrom15" = term_val ty.bool true }}
+    with ["cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+  Definition sep_contract_pmpCheckFrom16 : SepContractFun pmpCheckFrom16 :=
+    {{ term_var "priv" = term_val ty_privilege Machine }}
+      fn pmpCheckFrom16 ["addr" :: ty_xlenbits; "width" :: ty_xlenbits; "acc" :: ty_access_type; "priv" :: ty_privilege; "prev_pmpaddr" :: ty_xlenbits] ty.bool
+    {{ "result_pmpCheckFrom16",
+       term_var "result_pmpCheckFrom16" = term_val ty.bool true }}.
+
   Definition sep_contract_pmp_mem_read {bytes} {H : restrict_bytes bytes} : SepContractFun (@pmp_mem_read bytes H) :=
     {{ asn.match_bool (term_var "mmio")
          (  asn_in_mmio bytes (term_var "paddr") ∗
@@ -482,6 +940,23 @@ Module RiscvPmpBlockVerifSpec.
       | @mem_write_value bytes H   => Some (@sep_contract_mem_write_value bytes H)
       | tick_pc                    => Some sep_contract_tick_pc
       | @pmpCheck bytes H          => Some (@sep_contract_pmpCheck bytes H)
+      | pmpCheckFrom0                  => Some sep_contract_pmpCheckFrom0
+      | pmpCheckFrom1                  => Some sep_contract_pmpCheckFrom1
+      | pmpCheckFrom2                  => Some sep_contract_pmpCheckFrom2
+      | pmpCheckFrom3                  => Some sep_contract_pmpCheckFrom3
+      | pmpCheckFrom4                  => Some sep_contract_pmpCheckFrom4
+      | pmpCheckFrom5                  => Some sep_contract_pmpCheckFrom5
+      | pmpCheckFrom6                  => Some sep_contract_pmpCheckFrom6
+      | pmpCheckFrom7                  => Some sep_contract_pmpCheckFrom7
+      | pmpCheckFrom8                  => Some sep_contract_pmpCheckFrom8
+      | pmpCheckFrom9                  => Some sep_contract_pmpCheckFrom9
+      | pmpCheckFrom10                 => Some sep_contract_pmpCheckFrom10
+      | pmpCheckFrom11                 => Some sep_contract_pmpCheckFrom11
+      | pmpCheckFrom12                 => Some sep_contract_pmpCheckFrom12
+      | pmpCheckFrom13                 => Some sep_contract_pmpCheckFrom13
+      | pmpCheckFrom14                 => Some sep_contract_pmpCheckFrom14
+      | pmpCheckFrom15                 => Some sep_contract_pmpCheckFrom15
+      | pmpCheckFrom16                 => Some sep_contract_pmpCheckFrom16
       | within_phys_mem            => Some sep_contract_within_phys_mem
       | pmpMatchAddr               => Some sep_contract_pmpMatchAddr
       | @pmp_mem_read bytes H      => Some (@sep_contract_pmp_mem_read bytes H)
@@ -736,32 +1211,358 @@ Module RiscvPmpSpecVerif.
     destruct (v + v0 <=ᵘ? v1)%bv eqn:?; bv_comp; auto.
   Qed.
 
-  Lemma valid_pmpCheck {bytes : nat} {H : restrict_bytes bytes} : ValidContractWithFuelDebug 4 (@pmpCheck bytes H).
-  (* TODO: with the third PMP entry this proof takes too long; admitted for now.
-     The original proof is kept below. *)
+  (* Pure lemmas for the pmpCheckFrom{i} chain. Each peels the head entry off a
+     gen_pmp_access hypothesis, given the facts the executor collected about
+     that entry (from pmpAddrRange and pmpMatchAddr's postcondition). *)
+  Lemma pmp_match_addr_unfold (a w lo hi : Xlenbits) :
+    pmp_match_addr a w (Some (lo, hi)) =
+      if hi <ᵘ? lo then PMP_NoMatch
+      else if ((bv.add a w <=ᵘ? lo) || (hi <=ᵘ? a))%bool then PMP_NoMatch
+      else if ((lo <=ᵘ? a) && (bv.add a w <=ᵘ? hi))%bool then PMP_Match
+      else PMP_PartialMatch.
+  Proof. reflexivity. Qed.
+
+  Lemma pmp_match_addr_nomatch_1 (a w lo hi : Xlenbits) :
+    hi <ᵘ lo -> pmp_match_addr a w (Some (lo, hi)) = PMP_NoMatch.
   Proof.
-  (*     destruct H; apply verification_condition_with_erasure_sound; vm_compute; *)
-  (*       reify_vc; cbn; *)
-  (*       repeat (intros; split; intros); *)
-  (*       repeat match goal with *)
-  (*         | H: (?b1 || ?b2)%bool = true |- _ => *)
-  (*             apply Bool.orb_true_iff in H *)
-  (*         | H: ?P /\ ?Q |- _ => *)
-  (*             destruct H *)
-  (*         | H: ?P \/ ?Q |- _ => *)
-  (*             destruct H as [H|H] *)
-  (*         | H: negb ?b = true |- _ => *)
-  (*             apply Bool.negb_true_iff in H; *)
-  (*             subst *)
-  (*         | H1: ?a <=ᵘ ?b, H2: ?b <ᵘ ?a |- False => *)
-  (*             apply bv.ule_iff_unsigned_le in H1; apply bv.ult_iff_unsigned_lt in H2; lia *)
-  (*         end; *)
-  (*       subst; *)
-  (*       unfold Pmp_check_perms, decide_pmp_check_perms, pmp_check_RWX in *; *)
-  (*       simpl in *; *)
-  (*       try discriminate; *)
-  (*       try bv_solve_Ltac.solveBvManual. *)
-  Admitted.
+    intros H. rewrite pmp_match_addr_unfold. rewrite (proj2 (bv.ultb_ult _ _) H).
+    reflexivity.
+  Qed.
+
+  Lemma pmp_match_addr_nomatch_2 (a w lo hi : Xlenbits) :
+    bv.add a w <=ᵘ lo -> pmp_match_addr a w (Some (lo, hi)) = PMP_NoMatch.
+  Proof.
+    intros H. rewrite pmp_match_addr_unfold. rewrite (proj2 (bv.uleb_ule _ _) H).
+    now destruct (hi <ᵘ? lo).
+  Qed.
+
+  Lemma pmp_match_addr_nomatch_3 (a w lo hi : Xlenbits) :
+    hi <=ᵘ a -> pmp_match_addr a w (Some (lo, hi)) = PMP_NoMatch.
+  Proof.
+    intros H. rewrite pmp_match_addr_unfold. rewrite (proj2 (bv.uleb_ule _ _) H). rewrite Bool.orb_true_r.
+    now destruct (hi <ᵘ? lo).
+  Qed.
+
+  Lemma pmp_match_addr_partial_1 (a w lo hi : Xlenbits) :
+    lo <=ᵘ hi -> lo <ᵘ bv.add a w -> a <ᵘ hi -> a <ᵘ lo ->
+    pmp_match_addr a w (Some (lo, hi)) = PMP_PartialMatch.
+  Proof.
+    intros H1 H2 H3 H4.
+    rewrite pmp_match_addr_unfold.
+    rewrite (proj2 (bv.ultb_uge hi lo) H1).
+    rewrite (proj2 (bv.uleb_ugt (bv.add a w) lo) H2).
+    rewrite (proj2 (bv.uleb_ugt hi a) H3).
+    rewrite (proj2 (bv.uleb_ugt lo a) H4).
+    reflexivity.
+  Qed.
+
+  Lemma pmp_match_addr_partial_2 (a w lo hi : Xlenbits) :
+    lo <=ᵘ hi -> lo <ᵘ bv.add a w -> a <ᵘ hi -> hi <ᵘ bv.add a w ->
+    pmp_match_addr a w (Some (lo, hi)) = PMP_PartialMatch.
+  Proof.
+    intros H1 H2 H3 H4.
+    rewrite pmp_match_addr_unfold.
+    rewrite (proj2 (bv.ultb_uge hi lo) H1).
+    rewrite (proj2 (bv.uleb_ugt (bv.add a w) lo) H2).
+    rewrite (proj2 (bv.uleb_ugt hi a) H3).
+    rewrite (proj2 (bv.uleb_ugt (bv.add a w) hi) H4).
+    rewrite  Bool.andb_false_r.
+    reflexivity.
+  Qed.
+
+  Lemma pmp_match_addr_match (a w lo hi : Xlenbits) :
+    lo <=ᵘ hi -> lo <ᵘ bv.add a w -> lo <=ᵘ a -> a <ᵘ hi -> bv.add a w <=ᵘ hi ->
+    pmp_match_addr a w (Some (lo, hi)) = PMP_Match.
+  Proof.
+    intros H1 H2 H3 H4 H5.
+    rewrite pmp_match_addr_unfold.
+    rewrite (proj2 (bv.ultb_uge hi lo) H1).
+    rewrite (proj2 (bv.uleb_ugt (bv.add a w) lo) H2).
+    rewrite (proj2 (bv.uleb_ugt hi a) H4).
+    rewrite (proj2 (bv.uleb_ule lo a) H3).
+    rewrite (proj2 (bv.uleb_ule (bv.add a w) hi) H5).
+    reflexivity.
+  Qed.
+
+  Section PmpChain.
+    Context {a w lo hi : Xlenbits} {cfg : Pmpcfg_ent} {es : list PmpEntryCfg}
+            {p : Privilege} {acc : AccessType}.
+
+    Lemma gen_pmp_access_cons :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      match pmp_match_addr a w (pmp_addr_range cfg hi lo) with
+      | PMP_NoMatch      => Gen_Pmp_access a w hi es p acc
+      | PMP_PartialMatch => False
+      | PMP_Match        => decide_access_pmp_perm acc (pmp_get_perms cfg p) = true
+      end.
+    Proof.
+      unfold Gen_Pmp_access, pmp_check_aux.
+      cbn [pmp_check_rec].
+      unfold pmp_match_entry; cbv zeta.
+      destruct (pmp_match_addr a w (pmp_addr_range cfg hi lo));
+        intros Hc; first [exact Hc | discriminate Hc].
+    Qed.
+
+    Lemma gen_pmp_access_cons_tor r :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = TOR ->
+      pmp_match_addr a w (Some (pmp_bound lo, pmp_bound hi)) = r ->
+      match r with
+      | PMP_NoMatch      => Gen_Pmp_access a w hi es p acc
+      | PMP_PartialMatch => False
+      | PMP_Match        => decide_access_pmp_perm acc (pmp_get_perms cfg p) = true
+      end.
+    Proof.
+      intros H HA <-. apply gen_pmp_access_cons in H.
+      now rewrite (pmp_addr_range_Some_TOR cfg hi lo HA) in H.
+    Qed.
+
+    Lemma gen_pmp_access_cons_off :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = OFF ->
+      Gen_Pmp_access a w hi es p acc.
+    Proof.
+      intros H HA. apply gen_pmp_access_cons in H.
+      unfold pmp_addr_range in H. rewrite HA in H. exact H.
+    Qed.
+
+    Lemma gen_pmp_access_cons_nomatch_1 :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = TOR ->
+      pmp_bound hi <ᵘ pmp_bound lo ->
+      Gen_Pmp_access a w hi es p acc.
+    Proof.
+      intros H HA H1.
+      eapply gen_pmp_access_cons_tor with (r := PMP_NoMatch); [exact H | exact HA |].
+      apply pmp_match_addr_nomatch_1; assumption.
+    Qed.
+
+    Lemma gen_pmp_access_cons_nomatch_2 :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = TOR ->
+      bv.add a w <=ᵘ pmp_bound lo ->
+      Gen_Pmp_access a w hi es p acc.
+    Proof.
+      intros H HA H1.
+      eapply gen_pmp_access_cons_tor with (r := PMP_NoMatch); [exact H | exact HA |].
+      apply pmp_match_addr_nomatch_2; assumption.
+    Qed.
+
+    Lemma gen_pmp_access_cons_nomatch_3 :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = TOR ->
+      pmp_bound hi <=ᵘ a ->
+      Gen_Pmp_access a w hi es p acc.
+    Proof.
+      intros H HA H1.
+      eapply gen_pmp_access_cons_tor with (r := PMP_NoMatch); [exact H | exact HA |].
+      apply pmp_match_addr_nomatch_3; assumption.
+    Qed.
+
+    Lemma gen_pmp_access_cons_partial_1 :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = TOR ->
+      pmp_bound lo <=ᵘ pmp_bound hi ->
+      pmp_bound lo <ᵘ bv.add a w ->
+      a <ᵘ pmp_bound hi ->
+      a <ᵘ pmp_bound lo ->
+      False.
+    Proof.
+      intros H HA H1 H2 H3 H4.
+      eapply gen_pmp_access_cons_tor with (r := PMP_PartialMatch); [exact H | exact HA |].
+      apply pmp_match_addr_partial_1; assumption.
+    Qed.
+
+    Lemma gen_pmp_access_cons_partial_2 :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = TOR ->
+      pmp_bound lo <=ᵘ pmp_bound hi ->
+      pmp_bound lo <ᵘ bv.add a w ->
+      a <ᵘ pmp_bound hi ->
+      pmp_bound hi <ᵘ bv.add a w ->
+      False.
+    Proof.
+      intros H HA H1 H2 H3 H4.
+      eapply gen_pmp_access_cons_tor with (r := PMP_PartialMatch); [exact H | exact HA |].
+      apply pmp_match_addr_partial_2; assumption.
+    Qed.
+
+    Lemma gen_pmp_access_cons_denied :
+      Gen_Pmp_access a w lo ((cfg, hi) :: es)%list p acc ->
+      A cfg = TOR ->
+      pmp_bound lo <=ᵘ pmp_bound hi ->
+      pmp_bound lo <ᵘ bv.add a w ->
+      pmp_bound lo <=ᵘ a ->
+      a <ᵘ pmp_bound hi ->
+      bv.add a w <=ᵘ pmp_bound hi ->
+      decide_access_pmp_perm acc (pmp_get_perms cfg p) = false ->
+      False.
+    Proof.
+      intros H HA H1 H2 H3 H4 H5 Hd.
+      assert (Hp : decide_access_pmp_perm acc (pmp_get_perms cfg p) = true).
+      { eapply gen_pmp_access_cons_tor with (r := PMP_Match); [exact H | exact HA |].
+        apply pmp_match_addr_match; assumption. }
+      rewrite Hd in Hp. discriminate Hp.
+    Qed.
+
+  End PmpChain.
+
+  (* Residual obligations of the chain: a gen_pmp_access for the next callee
+     (the entry did not match), or False (the entry matched partially, or
+     matched and denied the access). *)
+  Ltac pmp_chain_close :=
+    first [ eassumption
+          | reflexivity
+          | solve [ repeat match goal with b : bool |- _ => destruct b end;
+                    reflexivity ] ].
+
+  Ltac pmp_bv_contra :=
+    repeat match goal with
+      | H : _ <ᵘ _  |- _ => apply bv.ult_iff_unsigned_lt in H
+      | H : _ <=ᵘ _ |- _ => apply bv.ule_iff_unsigned_le in H
+      end;
+    Lia.lia.
+
+  Ltac pmp_perms_contra :=
+    match goal with
+    | H : Pmp_check_perms _ _ _ |- _ =>
+        unfold Pmp_check_perms, decide_pmp_check_perms, pmp_check_RWX in H
+    end;
+    repeat match goal with b : bool |- _ => destruct b end;
+    cbn in *; discriminate.
+
+  Ltac pmp_chain_vc :=
+    repeat match goal with
+      | |- forall _, _ => intro
+      | |- _ /\ _ => split
+      | |- True => exact I
+      | H : _ /\ _ |- _ => destruct H
+      | H : _ \/ _ |- _ => destruct H
+      end;
+    bv_comp;
+    repeat match goal with
+      | H : negb _ = true |- _ => apply Bool.negb_true_iff in H
+      end;
+    subst;
+    first
+      [ solve [ eassumption ]
+      | solve [ eapply gen_pmp_access_cons_off;       pmp_chain_close ]
+      | solve [ eapply gen_pmp_access_cons_nomatch_1; pmp_chain_close ]
+      | solve [ eapply gen_pmp_access_cons_nomatch_2; pmp_chain_close ]
+      | solve [ eapply gen_pmp_access_cons_nomatch_3; pmp_chain_close ]
+      | solve [ exfalso; eapply gen_pmp_access_cons_partial_1; pmp_chain_close ]
+      | solve [ exfalso; eapply gen_pmp_access_cons_partial_2; pmp_chain_close ]
+      | solve [ exfalso; eapply gen_pmp_access_cons_denied;    pmp_chain_close ]
+      | solve [ exfalso; pmp_bv_contra ]
+      | solve [ exfalso; pmp_perms_contra ] ].
+
+  Lemma valid_pmpCheckFrom0 : ValidContractWithFuelDebug 4 pmpCheckFrom0.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom1 : ValidContractWithFuelDebug 4 pmpCheckFrom1.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom2 : ValidContractWithFuelDebug 4 pmpCheckFrom2.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom3 : ValidContractWithFuelDebug 4 pmpCheckFrom3.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom4 : ValidContractWithFuelDebug 4 pmpCheckFrom4.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom5 : ValidContractWithFuelDebug 4 pmpCheckFrom5.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom6 : ValidContractWithFuelDebug 4 pmpCheckFrom6.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom7 : ValidContractWithFuelDebug 4 pmpCheckFrom7.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom8 : ValidContractWithFuelDebug 4 pmpCheckFrom8.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom9 : ValidContractWithFuelDebug 4 pmpCheckFrom9.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom10 : ValidContractWithFuelDebug 4 pmpCheckFrom10.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom11 : ValidContractWithFuelDebug 4 pmpCheckFrom11.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom12 : ValidContractWithFuelDebug 4 pmpCheckFrom12.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom13 : ValidContractWithFuelDebug 4 pmpCheckFrom13.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom14 : ValidContractWithFuelDebug 4 pmpCheckFrom14.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom15 : ValidContractWithFuelDebug 4 pmpCheckFrom15.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheckFrom16 : ValidContractWithFuelDebug 4 pmpCheckFrom16.
+  Proof.
+    apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
+
+  Lemma valid_pmpCheck {bytes : nat} {H : restrict_bytes bytes} : ValidContractWithFuelDebug 4 (@pmpCheck bytes H).
+  Proof.
+    destruct H; apply verification_condition_with_erasure_sound; vm_compute; reify_vc; cbn.
+    all: pmp_chain_vc.
+  Qed.
 
   Lemma valid_mem_read {bytes} {H : restrict_bytes bytes} : ValidContractDebug (@mem_read bytes H).
   Proof.
@@ -829,6 +1630,23 @@ Module RiscvPmpSpecVerif.
     - refine (valid_contract_debug _ H valid_pmp_mem_read).
     - refine (valid_contract_debug _ H valid_pmp_mem_write).
     - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheck).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom0).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom1).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom2).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom3).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom4).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom5).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom6).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom7).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom8).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom9).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom10).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom11).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom12).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom13).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom14).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom15).
+    - refine (valid_contract_with_fuel_debug _ _ H valid_pmpCheckFrom16).
     - refine (valid_contract_debug _ H valid_pmpMatchAddr).
     - refine (valid_contract_debug _ H valid_mem_write_value).
     - refine (valid_contract_debug _ H valid_execute_fetch).
