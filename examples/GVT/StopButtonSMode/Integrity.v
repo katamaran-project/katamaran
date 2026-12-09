@@ -44,6 +44,7 @@ From Katamaran Require Import
      RiscvPmp.GVT.trace
      RiscvPmp.iostate
      RiscvPmp.GVT.Sig
+     RiscvPmp.GVT.Target
      RiscvPmp.GVT.StopButtonSMode.Kernel
      RiscvPmp.GVT.StopButtonSMode.BlockVerification.
 From Katamaran Require
@@ -297,6 +298,335 @@ Section SkipParcel.
     change (2 ^ Z.of_nat 32)%Z with 4294967296%Z. lia.
   Qed.
 End SkipParcel.
+
+(* ------------------------------------------------------------------------ *)
+(* The adversary's memory under smode_pmpentries                            *)
+(* ------------------------------------------------------------------------ *)
+
+(* What S-mode can reach. An access the PMP allows lies inside one entry
+   (pmp_check_rec_regions); for smode_pmpentries the entries S-mode can use
+   are the device window (writable only below the virtio slots), adversary
+   ROM, the two MMIO windows iostate and LED word (read-only), and adversary
+   RAM (smode_access_cases). Everything else follows from that by
+   arithmetic: mmio_policy for smode_pmpentries, and that every non-MMIO
+   byte S-mode can access is adversary ROM or RAM. *)
+
+(* The regions of a TOR entry list: each entry with the bound before it. *)
+Fixpoint pmp_regions (lo : Xlenbits) (es : list PmpEntryCfg) : list (Pmpcfg_ent * Xlenbits * Xlenbits) :=
+  match es with
+  | [] => []
+  | (cfg, hi) :: es => (cfg, lo, hi) :: pmp_regions hi es
+  end%list.
+
+Section AdvMemoryPure.
+  Import bv.notations.
+
+  (* Below Machine, an access the PMP allows matches one entry entirely and
+     that entry permits it. *)
+  Lemma pmp_check_rec_regions (Q : Prop) (a w lo : Xlenbits) (es : list PmpEntryCfg)
+    (p : Privilege) (acc : AccessType) :
+    p ≠ Machine →
+    Forall (λ r : Pmpcfg_ent * Xlenbits * Xlenbits,
+              pmp_match_addr a w (pmp_addr_range r.1.1 r.2 r.1.2) = PMP_Match →
+              decide_access_pmp_perm acc (pmp_get_perms r.1.1 p) = true → Q)
+           (pmp_regions lo es) →
+    pmp_check_rec a w lo es p acc = true → Q.
+  Proof.
+    intros Hp. revert lo. induction es as [|[cfg hi] es IH]; intros lo HF Hc.
+    - cbn in Hc. destruct p; try discriminate Hc. exfalso. apply Hp. reflexivity.
+    - cbn [pmp_regions] in HF.
+      pose proof (Forall_inv HF) as Hhd. pose proof (Forall_inv_tail HF) as Htl.
+      cbn [pmp_check_rec] in Hc. unfold pmp_match_entry in Hc. cbv beta zeta in Hc.
+      destruct (pmp_match_addr a w (pmp_addr_range cfg hi lo)) eqn:E.
+      all: first [ discriminate Hc | exact (Hhd E Hc) | exact (IH hi Htl Hc) ].
+  Qed.
+
+  Lemma pmp_match_addr_Match_bounds (a w lo hi : Xlenbits) :
+    pmp_match_addr a w (Some (lo, hi)) = PMP_Match →
+    (bv.unsigned lo <= bv.unsigned a)%Z ∧ (bv.unsigned (bv.add a w) <= bv.unsigned hi)%Z.
+  Proof.
+    unfold pmp_match_addr. cbv beta iota.
+    destruct (bv.ultb hi lo); [ intros Hc; discriminate Hc | ].
+    destruct (bv.uleb (bv.add a w) lo || bv.uleb hi a)%bool; [ intros Hc; discriminate Hc | ].
+    destruct (bv.uleb lo a) eqn:E1; [ | intros Hc; discriminate Hc ].
+    destruct (bv.uleb (bv.add a w) hi) eqn:E2; [ | intros Hc; discriminate Hc ].
+    intros _. split.
+    - apply bv.ule_iff_unsigned_le, bv.uleb_ule. exact E1.
+    - apply bv.ule_iff_unsigned_le, bv.uleb_ule. exact E2.
+  Qed.
+
+  Lemma unsigned_add_of_nat {a : Addr} {i : nat} :
+    (bv.unsigned a + Z.of_nat i < 2 ^ Z.of_nat xlenbits)%Z →
+    bv.unsigned (bv.add a (bv.of_nat i)) = (bv.unsigned a + Z.of_nat i)%Z.
+  Proof.
+    intros Hrep. pose proof (bv.unsigned_bounds a).
+    assert (Hof : bv.unsigned (@bv.of_nat xlenbits i) = Z.of_nat i).
+    { rewrite <- bv.of_Z_nat. symmetry. apply bv.unsigned_of_Z_small. lia. }
+    rewrite <- bv.unsigned_add_small; rewrite Hof; [ reflexivity | lia ].
+  Qed.
+
+  Definition acc_ro (acc : AccessType) : Prop := Sub_perm Write acc → False.
+
+  (* Where an access S-mode may make lies. *)
+  Lemma smode_access_cases {a : Addr} {n : nat} {acc : AccessType} :
+    (bv.unsigned a + Z.of_nat n < 2 ^ Z.of_nat xlenbits)%Z →
+    Pmp_access a (bv.of_nat n) smode_pmpentries User acc →
+    (bv.unsigned a + Z.of_nat n <= 0xe000)%Z
+    ∨ ((bv.unsigned a + Z.of_nat n <= 0x14000)%Z ∧ acc_ro acc)
+    ∨ (0x18000 <= bv.unsigned a ∧ bv.unsigned a + Z.of_nat n <= 0x1c000)%Z
+    ∨ ((0x1c000 <= bv.unsigned a)%Z ∧ (bv.unsigned a + Z.of_nat n <= 0x1c008)%Z ∧ acc_ro acc)
+    ∨ (0x20000 <= bv.unsigned a ∧ bv.unsigned a + Z.of_nat n <= 0x24000)%Z.
+  Proof.
+    intros Hrep Hp.
+    pose proof (unsigned_add_of_nat Hrep) as Hadd.
+    unfold Pmp_access, Gen_Pmp_access, pmp_check_aux in Hp.
+    apply (@pmp_check_rec_regions _ a (bv.of_nat n) bv.zero smode_pmpentries User acc);
+      [ discriminate | | exact Hp ].
+    unfold smode_pmpentries. cbn [pmp_regions].
+    repeat apply List.Forall_cons; try apply List.Forall_nil.
+    all: cbv beta; cbn [fst snd]; intros Hm Hperm; destruct acc; vm_compute in Hperm; try discriminate Hperm.
+    all: unfold pmp_addr_range in Hm;
+         cbn [A smode_cfg_rwx smode_cfg_rx smode_cfg_none default_pmpcfg_ent] in Hm.
+    all: apply pmp_match_addr_Match_bounds in Hm as [Hlo Hhi];
+         rewrite Hadd in Hhi; unsigned_consts a Hlo; unsigned_consts a Hhi.
+    all: first [ left; lia
+               | right; left; split; [ lia | intros Hw; vm_compute in Hw; discriminate Hw ]
+               | right; right; left; lia
+               | right; right; right; left;
+                 split; [ lia | split; [ lia | intros Hw; vm_compute in Hw; discriminate Hw ] ]
+               | right; right; right; right; lia ].
+  Qed.
+
+  (* A one-byte access the PMP allows does not wrap around: the last address
+     matches no entry. *)
+  Lemma smode_access_fits1 (a : Addr) (acc : AccessType) :
+    Pmp_access a (bv.of_nat 1) smode_pmpentries User acc →
+    (bv.unsigned a + Z.of_nat 1 < 2 ^ Z.of_nat xlenbits)%Z.
+  Proof.
+    intros Hp. pose proof (bv.unsigned_bounds a) as Hb.
+    assert (Hx : (2 ^ Z.of_nat xlenbits = 4294967296)%Z) by reflexivity.
+    destruct (Z_lt_le_dec (bv.unsigned a + Z.of_nat 1) (2 ^ Z.of_nat xlenbits)) as [Hl|Hge];
+      first exact Hl.
+    exfalso.
+    assert (Hua : bv.unsigned a = 4294967295%Z) by lia.
+    rewrite <- (@bv.of_Z_unsigned _ a), Hua in Hp.
+    vm_compute in Hp. discriminate Hp.
+  Qed.
+
+  (* Membership by bounds. *)
+  Lemma device_mmio (a : Addr) : (bv.unsigned a < 0x14000)%Z → a ∈ mmioAddrs.
+  Proof.
+    intros H. apply elem_of_mmioAddrs. unfold is_mmio. apply orb_true_iff. left.
+    apply in_range_bounds. pose proof (bv.unsigned_bounds a).
+    assert (E1 : Z.of_N mmioDevRange.1 = 0%Z) by reflexivity.
+    assert (E2 : Z.of_N (mmioDevRange.1 + mmioDevRange.2) = 0x14000%Z) by reflexivity.
+    rewrite E1 E2. lia.
+  Qed.
+
+  Lemma window_mmio (a : Addr) : (0x1c000 <= bv.unsigned a < 0x1c008)%Z → a ∈ mmioAddrs.
+  Proof.
+    intros H. apply elem_of_mmioAddrs. unfold is_mmio, in_ram_window. apply orb_true_iff. right.
+    apply existsb_exists.
+    destruct (Z.lt_ge_cases (bv.unsigned a) 0x1c004) as [Hl|Hl].
+    - exists ioRegRange. split; [ cbn; left; reflexivity | ].
+      cbv beta. apply in_range_bounds.
+      assert (E1 : Z.of_N ioRegRange.1 = 0x1c000%Z) by reflexivity.
+      assert (E2 : Z.of_N (ioRegRange.1 + ioRegRange.2) = 0x1c004%Z) by reflexivity.
+      rewrite E1 E2. lia.
+    - exists Target.io_led_range. split; [ cbn; right; left; reflexivity | ].
+      cbv beta. apply in_range_bounds.
+      assert (E1 : Z.of_N Target.io_led_range.1 = 0x1c004%Z) by reflexivity.
+      assert (E2 : Z.of_N (Target.io_led_range.1 + Target.io_led_range.2) = 0x1c008%Z) by reflexivity.
+      rewrite E1 E2. lia.
+  Qed.
+
+  Definition advRomAddrs : list Addr :=
+    bv.seq (bv.of_N adv_addr) (Z.of_N (kernel_ram_start_addr - adv_addr)).
+  Definition advRamAddrs : list Addr :=
+    bv.seq (bv.of_N adv_ram_addr) (Z.of_N (ram_end_addr - adv_ram_addr)).
+
+  Lemma in_advRom (a : Addr) : (0x18000 <= bv.unsigned a < 0x1c000)%Z → a ∈ advRomAddrs.
+  Proof.
+    intros H. unfold advRomAddrs.
+    apply bv.elem_of_seq_bounds; [ vm_compute; discriminate | ].
+    assert (E1 : bv.unsigned (@bv.of_N xlenbits adv_addr) = 0x18000%Z) by reflexivity.
+    assert (E2 : Z.of_N (kernel_ram_start_addr - adv_addr) = 0x4000%Z) by reflexivity.
+    rewrite E1 E2. lia.
+  Qed.
+
+  Lemma in_advRam (a : Addr) : (0x20000 <= bv.unsigned a < 0x24000)%Z → a ∈ advRamAddrs.
+  Proof.
+    intros H. unfold advRamAddrs.
+    apply bv.elem_of_seq_bounds; [ vm_compute; discriminate | ].
+    assert (E1 : bv.unsigned (@bv.of_N xlenbits adv_ram_addr) = 0x20000%Z) by reflexivity.
+    assert (E2 : Z.of_N (ram_end_addr - adv_ram_addr) = 0x4000%Z) by reflexivity.
+    rewrite E1 E2. lia.
+  Qed.
+
+  Lemma range_disjoint_of (r : N * N) (a : Addr) (n : nat) :
+    (Z.of_N (r.1 + r.2) <= bv.unsigned a ∨ bv.unsigned a + Z.of_nat n <= Z.of_N r.1)%Z →
+    range_disjoint r a n = true.
+  Proof.
+    intros [H|H]; unfold range_disjoint; apply orb_true_iff; [ left | right ];
+      apply Z.leb_le; exact H.
+  Qed.
+
+  Lemma rx_disjoint_of (a : Addr) :
+    (bv.unsigned a + 1 <= 0x1f000 ∨ 0x1f001 <= bv.unsigned a)%Z → rx_disjoint a 1 = true.
+  Proof.
+    intros H. unfold rx_disjoint. apply range_disjoint_of.
+    assert (E1 : Z.of_N rxByteRange.1 = 0x1f000%Z) by reflexivity.
+    assert (E2 : Z.of_N (rxByteRange.1 + rxByteRange.2) = 0x1f001%Z) by reflexivity.
+    rewrite E1 E2. lia.
+  Qed.
+
+  Lemma proto_disjoint_of (a : Addr) :
+    (bv.unsigned a + 1 <= 0x1c000 ∨ 0x1f001 <= bv.unsigned a)%Z → proto_disjoint a 1 = true.
+  Proof.
+    intros H. unfold proto_disjoint, ioProtoRanges. cbn [forallb].
+    apply andb_true_iff; split; [ | apply andb_true_iff; split; [ | apply andb_true_iff; split; [ | reflexivity ] ] ];
+      apply range_disjoint_of.
+    - assert (E1 : Z.of_N ioRegRange.1 = 0x1c000%Z) by reflexivity.
+      assert (E2 : Z.of_N (ioRegRange.1 + ioRegRange.2) = 0x1c004%Z) by reflexivity.
+      rewrite E1 E2. lia.
+    - assert (E1 : Z.of_N Target.io_led_range.1 = 0x1c004%Z) by reflexivity.
+      assert (E2 : Z.of_N (Target.io_led_range.1 + Target.io_led_range.2) = 0x1c008%Z) by reflexivity.
+      rewrite E1 E2. lia.
+    - assert (E1 : Z.of_N rxByteRange.1 = 0x1f000%Z) by reflexivity.
+      assert (E2 : Z.of_N (rxByteRange.1 + rxByteRange.2) = 0x1f001%Z) by reflexivity.
+      rewrite E1 E2. lia.
+  Qed.
+
+  Lemma not_shutdown_of (a : Addr) : bv.unsigned a ≠ 0x13ffc%Z → a ≠ mmioShutdownAddr.
+  Proof. intros H ->. apply H. reflexivity. Qed.
+
+  (* mmio_policy for smode_pmpentries. *)
+  Lemma smode_byte_policy (a : Addr) (acc : AccessType) :
+    Pmp_access a (bv.of_nat 1) smode_pmpentries User acc →
+    rx_disjoint a 1 = true ∧
+    (Sub_perm Write acc → proto_disjoint a 1 = true ∧ a ≠ mmioShutdownAddr).
+  Proof.
+    intros Hp. pose proof (smode_access_fits1 Hp) as Hrep.
+    destruct (smode_access_cases Hrep Hp) as [H|[[H Hro]|[H|[[H1 [H2 Hro]]|H]]]];
+      split; try (apply rx_disjoint_of; lia).
+    - intros _. split; [ apply proto_disjoint_of; lia | apply not_shutdown_of; lia ].
+    - intros Hw. exfalso. exact (Hro Hw).
+    - intros _. split; [ apply proto_disjoint_of; lia | apply not_shutdown_of; lia ].
+    - intros Hw. exfalso. exact (Hro Hw).
+    - intros _. split; [ apply proto_disjoint_of; lia | apply not_shutdown_of; lia ].
+  Qed.
+
+  Lemma smode_no_mixing (a : Addr) (n : nat) (acc : AccessType) :
+    Pmp_access a (bv.of_nat n) smode_pmpentries User acc →
+    (bv.unsigned a + Z.of_nat n < 2 ^ Z.of_nat xlenbits)%Z →
+    ∀ (i j : nat), (i < n)%nat → (j < n)%nat →
+      bv.add a (bv.of_nat i) ∈ mmioAddrs → bv.add a (bv.of_nat j) ∈ mmioAddrs.
+  Proof.
+    intros Hp Hrep i j Hi Hj Hin.
+    assert (Ui : bv.unsigned (bv.add a (bv.of_nat i)) = (bv.unsigned a + Z.of_nat i)%Z)
+      by (apply unsigned_add_of_nat; lia).
+    assert (Uj : bv.unsigned (bv.add a (bv.of_nat j)) = (bv.unsigned a + Z.of_nat j)%Z)
+      by (apply unsigned_add_of_nat; lia).
+    destruct (smode_access_cases Hrep Hp) as [H|[[H _]|[H|[[H1 [H2 _]]|H]]]].
+    - apply device_mmio. rewrite Uj. lia.
+    - apply device_mmio. rewrite Uj. lia.
+    - exfalso. apply (@adv_not_mmio (bv.add a (bv.of_nat i))); [ rewrite Ui; lia | exact Hin ].
+    - apply window_mmio. rewrite Uj. lia.
+    - exfalso. apply (@adv_not_mmio (bv.add a (bv.of_nat i))); [ rewrite Ui; lia | exact Hin ].
+  Qed.
+
+  Lemma smode_mmio_policy : mmio_policy mmioAddrs smode_pmpentries User.
+  Proof.
+    split.
+    - intros a acc _ Hp. exact (smode_byte_policy Hp).
+    - intros a n acc Hp Hrep. exact (smode_no_mixing Hp Hrep).
+  Qed.
+
+  (* A non-MMIO byte S-mode can access is adversary ROM or RAM. *)
+  Lemma smode_byte_adv (a : Addr) (acc : AccessType) :
+    Pmp_access a (bv.of_nat 1) smode_pmpentries User acc → a ∉ mmioAddrs →
+    a ∈ advRomAddrs ∨ a ∈ advRamAddrs.
+  Proof.
+    intros Hp Hm. pose proof (smode_access_fits1 Hp) as Hrep.
+    destruct (smode_access_cases Hrep Hp) as [H|[[H _]|[H|[[H1 [H2 _]]|H]]]].
+    - exfalso. apply Hm. apply device_mmio. lia.
+    - exfalso. apply Hm. apply device_mmio. lia.
+    - left. apply in_advRom. lia.
+    - exfalso. apply Hm. apply window_mmio. lia.
+    - right. apply in_advRam. lia.
+  Qed.
+
+  Lemma filter_all_addrs_perm (l : list Addr) :
+    NoDup l → filter (λ a, a ∈ l) all_addrs ≡ₚ l.
+  Proof.
+    intros Hl. apply NoDup_Permutation.
+    - apply NoDup_filter. rewrite all_addrs_eq. apply bv.NoDup_seq.
+      pose proof (Z.pow_nonneg 2 (Z.of_nat xlenbits)). lia.
+    - exact Hl.
+    - intros x. rewrite list_elem_of_filter.
+      split; [ by intros [? ?] | intros Hx; split; [ exact Hx | apply addr_in_all_addrs ] ].
+  Qed.
+
+  Lemma NoDup_advRom : NoDup advRomAddrs.
+  Proof. apply bv.NoDup_seq. now compute. Qed.
+  Lemma NoDup_advRam : NoDup advRamAddrs.
+  Proof. apply bv.NoDup_seq. now compute. Qed.
+End AdvMemoryPure.
+
+Section AdvMemory.
+  Context `{sg : sailGS Σ} {rG : iostateG IOState Σ}.
+
+  Lemma big_sepL_if_filter {A : Type} (l : list A) (φ : A → Prop) `{∀ x, Decision (φ x)}
+    (Φ : A → iProp Σ) :
+    ([∗ list] x ∈ l, if decide (φ x) then Φ x else True) ⊣⊢ [∗ list] x ∈ filter φ l, Φ x.
+  Proof.
+    induction l as [|x l IH]; first done.
+    rewrite filter_cons big_sepL_cons.
+    destruct (decide (φ x)); rewrite IH.
+    - by rewrite big_sepL_cons.
+    - iSplit; [ iIntros "[_ H]"; iExact "H" | iIntros "H"; iSplitR; [ done | iExact "H" ] ].
+  Qed.
+
+  (* One address: its share of adversary ROM and RAM gives the adversary's
+     view of it. *)
+  Lemma adv_byte (a : Addr) :
+    ((if decide (a ∈ advRomAddrs) then ptstoSth a else True) ∗
+     (if decide (a ∈ advRamAddrs) then ptstoSth a else True))%I ⊢
+    (⌜∃ p, Pmp_access a (bv.of_nat 1) smode_pmpentries User p⌝ -∗
+       interp_addr_access_byte liveAddrs mmioAddrs a).
+  Proof.
+    assert (Hdm : a ∈ mmioAddrs ∨ a ∉ mmioAddrs) by (destruct (decide (a ∈ mmioAddrs)); auto).
+    assert (Hdl : a ∈ liveAddrs ∨ a ∉ liveAddrs) by (destruct (decide (a ∈ liveAddrs)); auto).
+    destruct Hdm as [Hm|Hm].
+    { rewrite /interp_addr_access_byte (decide_True _ _ Hm). iIntros "_ _". done. }
+    destruct Hdl as [Hl|Hl].
+    2: { rewrite /interp_addr_access_byte (decide_False _ _ Hm) (decide_False _ _ Hl).
+         iIntros "_ _". done. }
+    rewrite /interp_addr_access_byte (decide_False _ _ Hm) (decide_True _ _ Hl).
+    iIntros "[Hrom Hram] [%p %Hp]".
+    destruct (smode_byte_adv Hp Hm) as [Hr|Hr].
+    - iEval (rewrite (decide_True _ _ Hr)) in "Hrom". iExact "Hrom".
+    - iEval (rewrite (decide_True _ _ Hr)) in "Hram". iExact "Hram".
+  Qed.
+
+  (* The adversary's memory at the first mret: adversary ROM and RAM, the
+     MMIO policy of smode_pmpentries and the IO invariant. *)
+  Lemma memAdv_pmpPolicy :
+    interp_mmio_trace_state_inv ∗ ptstoSthL advRomAddrs ∗ ptstoSthL advRamAddrs ⊢
+      interp_pmp_addr_access liveAddrs mmioAddrs smode_pmpentries User.
+  Proof.
+    rewrite /ptstoSthL
+      -(big_opL_permutation _ _ _ (filter_all_addrs_perm NoDup_advRom))
+      -(big_opL_permutation _ _ _ (filter_all_addrs_perm NoDup_advRam))
+      -!big_sepL_if_filter.
+    iIntros "(#Hinv & Hrom & Hram)".
+    unfold interp_pmp_addr_access.
+    iSplitL "Hrom Hram"; last (iSplitR; [ iPureIntro; exact smode_mmio_policy | iExact "Hinv" ]).
+    iPoseProof (big_sepL_sep_2 with "Hrom Hram") as "H".
+    iApply (big_sepL_mono with "H"). iIntros (k a _) "Ha".
+    iApply (adv_byte with "Ha").
+  Qed.
+End AdvMemory.
 
 (* The pinned sets around virtio_btn_handle_byte's return: the decoder
    pins ra (x1), the loop tail does not. *)
