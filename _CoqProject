@@ -84,6 +84,7 @@ examples/GVT/StopButtonSMode/InitChain.v
 examples/GVT/StopButtonSMode/Handler.v
 examples/GVT/StopButtonSMode/BlockVerification.v
 examples/GVT/StopButtonSMode/Integrity.v
+examples/GVT/StopButtonSMode/EndToEnd.v
 -R theories Katamaran
 test/Example.v
 test/LinkedList.v
