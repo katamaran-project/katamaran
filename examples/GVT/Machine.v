@@ -182,6 +182,23 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
   | pmpWriteCfg           : Fun [cfg :: ty_pmpcfg_ent; value :: ty_byte] ty_pmpcfg_ent
   | pmpWriteAddr          : Fun [locked :: ty.bool; addr :: ty_xlenbits; value :: ty_xlenbits] ty_xlenbits
   | pmpCheck (bytes : nat) {H : restrict_bytes bytes} : Fun [addr ∷ ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege] (ty.option ty_exception_type)
+  | pmpCheckFrom0        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom1        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom2        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom3        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom4        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom5        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom6        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom7        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom8        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom9        : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom10       : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom11       : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom12       : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom13       : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom14       : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom15       : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
+  | pmpCheckFrom16       : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool
   | pmpCheckPerms         : Fun [ent ∷ ty_pmpcfg_ent; acc ∷ ty_access_type; priv ∷ ty_privilege] ty.bool
   | pmpCheckRWX           : Fun [ent ∷ ty_pmpcfg_ent; acc ∷ ty_access_type] ty.bool
   | pmpMatchEntry         : Fun [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; ent ∷ ty_pmpcfg_ent; pmpaddr ∷ ty_xlenbits; prev_pmpaddr ∷ ty_xlenbits] ty_pmpmatch
@@ -1741,169 +1758,195 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
   Definition fun_pmpWriteAddr : Stm [locked :: ty.bool; addr :: ty_xlenbits; value :: ty_xlenbits] ty_xlenbits :=
     if: locked then addr else value.
 
+  (* The PMP check as a chain of one function per entry: pmpCheckFrom{i}
+     checks entry i, with prev_pmpaddr the address register of entry i-1 (0
+     for entry 0), and on no match continues with entry i+1; pmpCheckFrom16
+     is the default for an access no entry matches. The same function as the
+     loop over the entries in Sail's pmpCheck (and as the 16-fold unrolling
+     this replaces); split so that each step has its own contract
+     (sail-model-deviations.md). *)
+  Definition fun_pmpCheckFrom0 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp0cfg in
+    let: tmp2 := stm_read_register pmpaddr0 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom1 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom1 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp1cfg in
+    let: tmp2 := stm_read_register pmpaddr1 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom2 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom2 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp2cfg in
+    let: tmp2 := stm_read_register pmpaddr2 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom3 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom3 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp3cfg in
+    let: tmp2 := stm_read_register pmpaddr3 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom4 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom4 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp4cfg in
+    let: tmp2 := stm_read_register pmpaddr4 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom5 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom5 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp5cfg in
+    let: tmp2 := stm_read_register pmpaddr5 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom6 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom6 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp6cfg in
+    let: tmp2 := stm_read_register pmpaddr6 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom7 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom7 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp7cfg in
+    let: tmp2 := stm_read_register pmpaddr7 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom8 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom8 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp8cfg in
+    let: tmp2 := stm_read_register pmpaddr8 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom9 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom9 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp9cfg in
+    let: tmp2 := stm_read_register pmpaddr9 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom10 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom10 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp10cfg in
+    let: tmp2 := stm_read_register pmpaddr10 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom11 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom11 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp11cfg in
+    let: tmp2 := stm_read_register pmpaddr11 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom12 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom12 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp12cfg in
+    let: tmp2 := stm_read_register pmpaddr12 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom13 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom13 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp13cfg in
+    let: tmp2 := stm_read_register pmpaddr13 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom14 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom14 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp14cfg in
+    let: tmp2 := stm_read_register pmpaddr14 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom15 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom15 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    let: tmp1 := stm_read_register pmp15cfg in
+    let: tmp2 := stm_read_register pmpaddr15 in
+    let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 prev_pmpaddr in
+    match: tmp in pmpmatch with
+    | PMP_Success  => stm_val ty.bool true
+    | PMP_Fail     => stm_val ty.bool false
+    | PMP_Continue => call pmpCheckFrom16 addr width acc priv tmp2
+    end.
+
+  Definition fun_pmpCheckFrom16 : Stm [addr ∷ ty_xlenbits; width :: ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege; prev_pmpaddr ∷ ty_xlenbits] ty.bool :=
+    match: priv in privilege with
+    | Machine    => stm_val ty.bool true
+    | Supervisor => stm_val ty.bool false
+    | User       => stm_val ty.bool false
+    end.
+
   Definition fun_pmpCheck (bytes : nat) {H : restrict_bytes bytes} : Stm [addr ∷ ty_xlenbits; acc ∷ ty_access_type; priv ∷ ty_privilege] (ty.option ty_exception_type) :=
     use lemma open_pmp_entries ;;
     let: "width" :: ty_xlenbits := stm_call (to_bits xlen) [exp_val ty.int (Z.of_nat bytes)] in
-    let: check%string :=
-      let: tmp1 := stm_read_register pmp0cfg in
-      let: tmp2 := stm_read_register pmpaddr0 in
-      let: tmp3 := exp_val ty_xlenbits [bv 0] in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp1cfg in
-      let: tmp2 := stm_read_register pmpaddr1 in
-      let: tmp3 := stm_read_register pmpaddr0 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp2cfg in
-      let: tmp2 := stm_read_register pmpaddr2 in
-      let: tmp3 := stm_read_register pmpaddr1 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp3cfg in
-      let: tmp2 := stm_read_register pmpaddr3 in
-      let: tmp3 := stm_read_register pmpaddr2 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp4cfg in
-      let: tmp2 := stm_read_register pmpaddr4 in
-      let: tmp3 := stm_read_register pmpaddr3 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp5cfg in
-      let: tmp2 := stm_read_register pmpaddr5 in
-      let: tmp3 := stm_read_register pmpaddr4 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp6cfg in
-      let: tmp2 := stm_read_register pmpaddr6 in
-      let: tmp3 := stm_read_register pmpaddr5 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp7cfg in
-      let: tmp2 := stm_read_register pmpaddr7 in
-      let: tmp3 := stm_read_register pmpaddr6 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp8cfg in
-      let: tmp2 := stm_read_register pmpaddr8 in
-      let: tmp3 := stm_read_register pmpaddr7 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp9cfg in
-      let: tmp2 := stm_read_register pmpaddr9 in
-      let: tmp3 := stm_read_register pmpaddr8 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp10cfg in
-      let: tmp2 := stm_read_register pmpaddr10 in
-      let: tmp3 := stm_read_register pmpaddr9 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp11cfg in
-      let: tmp2 := stm_read_register pmpaddr11 in
-      let: tmp3 := stm_read_register pmpaddr10 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp12cfg in
-      let: tmp2 := stm_read_register pmpaddr12 in
-      let: tmp3 := stm_read_register pmpaddr11 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp13cfg in
-      let: tmp2 := stm_read_register pmpaddr13 in
-      let: tmp3 := stm_read_register pmpaddr12 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp14cfg in
-      let: tmp2 := stm_read_register pmpaddr14 in
-      let: tmp3 := stm_read_register pmpaddr13 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-      let: tmp1 := stm_read_register pmp15cfg in
-      let: tmp2 := stm_read_register pmpaddr15 in
-      let: tmp3 := stm_read_register pmpaddr14 in
-      let: tmp := call pmpMatchEntry addr width acc priv tmp1 tmp2 tmp3 in
-      match: tmp in pmpmatch with
-      | PMP_Success  => stm_val ty.bool true
-      | PMP_Fail     => stm_val ty.bool false
-      | PMP_Continue =>
-          match: priv in privilege with
-          | Machine    => stm_val ty.bool true
-          | Supervisor => stm_val ty.bool false
-          | User       => stm_val ty.bool false
-          end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end
-      end in
-      use lemma close_pmp_entries ;;
-      if: check
-      then None
-      else
-        match: acc in union access_type with
-        |> KRead pat_unit      => stm_exp (Some E_Load_Access_Fault)
-        |> KWrite pat_unit     => stm_exp (Some E_SAMO_Access_Fault)
-        |> KReadWrite pat_unit => stm_exp (Some E_SAMO_Access_Fault)
-        |> KExecute pat_unit   => stm_exp (Some E_Fetch_Access_Fault)
-        end.
+    let: tmp3 := exp_val ty_xlenbits [bv 0] in
+    let: check%string := call pmpCheckFrom0 addr width acc priv tmp3 in
+    use lemma close_pmp_entries ;;
+    if: check
+    then None
+    else
+      match: acc in union access_type with
+      |> KRead pat_unit      => stm_exp (Some E_Load_Access_Fault)
+      |> KWrite pat_unit     => stm_exp (Some E_SAMO_Access_Fault)
+      |> KReadWrite pat_unit => stm_exp (Some E_SAMO_Access_Fault)
+      |> KExecute pat_unit   => stm_exp (Some E_Fetch_Access_Fault)
+      end.
 
   Definition fun_pmpCheckPerms : Stm [ent ∷ ty_pmpcfg_ent; acc ∷ ty_access_type; priv ∷ ty_privilege] ty.bool :=
     match: priv in privilege with
@@ -3461,6 +3504,23 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     | pmpWriteCfg             => fun_pmpWriteCfg
     | pmpWriteAddr            => fun_pmpWriteAddr
     | @pmpCheck bytes H       => @fun_pmpCheck bytes H
+    | pmpCheckFrom0           => fun_pmpCheckFrom0
+    | pmpCheckFrom1           => fun_pmpCheckFrom1
+    | pmpCheckFrom2           => fun_pmpCheckFrom2
+    | pmpCheckFrom3           => fun_pmpCheckFrom3
+    | pmpCheckFrom4           => fun_pmpCheckFrom4
+    | pmpCheckFrom5           => fun_pmpCheckFrom5
+    | pmpCheckFrom6           => fun_pmpCheckFrom6
+    | pmpCheckFrom7           => fun_pmpCheckFrom7
+    | pmpCheckFrom8           => fun_pmpCheckFrom8
+    | pmpCheckFrom9           => fun_pmpCheckFrom9
+    | pmpCheckFrom10          => fun_pmpCheckFrom10
+    | pmpCheckFrom11          => fun_pmpCheckFrom11
+    | pmpCheckFrom12          => fun_pmpCheckFrom12
+    | pmpCheckFrom13          => fun_pmpCheckFrom13
+    | pmpCheckFrom14          => fun_pmpCheckFrom14
+    | pmpCheckFrom15          => fun_pmpCheckFrom15
+    | pmpCheckFrom16          => fun_pmpCheckFrom16
     | pmpCheckPerms           => fun_pmpCheckPerms
     | pmpCheckRWX             => fun_pmpCheckRWX
     | pmpMatchEntry           => fun_pmpMatchEntry
@@ -3564,6 +3624,40 @@ Module Import RiscvPmpProgram <: Program RiscvPmpBase.
     Instance accessible_pmpMatchEntry : AccessibleFun pmpMatchEntry.
     Proof. accessible_proof. Qed.
     Instance accessible_to_bits (l : nat) : AccessibleFun (to_bits l).
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom16 : AccessibleFun pmpCheckFrom16.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom15 : AccessibleFun pmpCheckFrom15.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom14 : AccessibleFun pmpCheckFrom14.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom13 : AccessibleFun pmpCheckFrom13.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom12 : AccessibleFun pmpCheckFrom12.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom11 : AccessibleFun pmpCheckFrom11.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom10 : AccessibleFun pmpCheckFrom10.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom9 : AccessibleFun pmpCheckFrom9.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom8 : AccessibleFun pmpCheckFrom8.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom7 : AccessibleFun pmpCheckFrom7.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom6 : AccessibleFun pmpCheckFrom6.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom5 : AccessibleFun pmpCheckFrom5.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom4 : AccessibleFun pmpCheckFrom4.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom3 : AccessibleFun pmpCheckFrom3.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom2 : AccessibleFun pmpCheckFrom2.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom1 : AccessibleFun pmpCheckFrom1.
+    Proof. accessible_proof. Qed.
+    Instance accessible_pmpCheckFrom0 : AccessibleFun pmpCheckFrom0.
     Proof. accessible_proof. Qed.
     Instance accessible_pmpCheck (bytes : nat) (rest : restrict_bytes bytes) :
       AccessibleFun (@pmpCheck bytes rest).

@@ -1212,6 +1212,709 @@ Module Import RiscvPmpSpecification.
           with ["entries" :: ty.list ty_pmpentry].
 
 
+        (* The chain of pmpCheck (Machine.v): pmpCheckFrom{i} owns the entries
+           i..15 and, when it answers true, the access is allowed by those
+           entries with lower bound prev_pmpaddr. The cfgs are expanded, so the
+           simplifier unfolds gen_pmp_access one entry deep against the
+           callee's postcondition and pmpMatchEntry's no-match formula. *)
+        Definition sep_contract_pmpCheckFrom0 : SepContractFun pmpCheckFrom0 :=
+          {{ pmp0cfg ↦ term_var "cfg0" ∗ pmpaddr0 ↦ term_var "addr0" ∗
+             pmp1cfg ↦ term_var "cfg1" ∗ pmpaddr1 ↦ term_var "addr1" ∗
+             pmp2cfg ↦ term_var "cfg2" ∗ pmpaddr2 ↦ term_var "addr2" ∗
+             pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg0") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg1") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg2") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg3") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg4") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg5") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg6") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom0 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom0",
+             pmp0cfg ↦ term_var "cfg0" ∗ pmpaddr0 ↦ term_var "addr0" ∗
+             pmp1cfg ↦ term_var "cfg1" ∗ pmpaddr1 ↦ term_var "addr1" ∗
+             pmp2cfg ↦ term_var "cfg2" ∗ pmpaddr2 ↦ term_var "addr2" ∗
+             pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom0"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg0" ,ₜ term_var "addr0");
+                                  (term_var "cfg1" ,ₜ term_var "addr1");
+                                  (term_var "cfg2" ,ₜ term_var "addr2");
+                                  (term_var "cfg3" ,ₜ term_var "addr3");
+                                  (term_var "cfg4" ,ₜ term_var "addr4");
+                                  (term_var "cfg5" ,ₜ term_var "addr5");
+                                  (term_var "cfg6" ,ₜ term_var "addr6");
+                                  (term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg0" :: ty_pmpcfg_ent; "addr0" :: ty_xlenbits; "cfg1" :: ty_pmpcfg_ent; "addr1" :: ty_xlenbits; "cfg2" :: ty_pmpcfg_ent; "addr2" :: ty_xlenbits; "cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom1 : SepContractFun pmpCheckFrom1 :=
+          {{ pmp1cfg ↦ term_var "cfg1" ∗ pmpaddr1 ↦ term_var "addr1" ∗
+             pmp2cfg ↦ term_var "cfg2" ∗ pmpaddr2 ↦ term_var "addr2" ∗
+             pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg1") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg2") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg3") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg4") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg5") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg6") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom1 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom1",
+             pmp1cfg ↦ term_var "cfg1" ∗ pmpaddr1 ↦ term_var "addr1" ∗
+             pmp2cfg ↦ term_var "cfg2" ∗ pmpaddr2 ↦ term_var "addr2" ∗
+             pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom1"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg1" ,ₜ term_var "addr1");
+                                  (term_var "cfg2" ,ₜ term_var "addr2");
+                                  (term_var "cfg3" ,ₜ term_var "addr3");
+                                  (term_var "cfg4" ,ₜ term_var "addr4");
+                                  (term_var "cfg5" ,ₜ term_var "addr5");
+                                  (term_var "cfg6" ,ₜ term_var "addr6");
+                                  (term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg1" :: ty_pmpcfg_ent; "addr1" :: ty_xlenbits; "cfg2" :: ty_pmpcfg_ent; "addr2" :: ty_xlenbits; "cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom2 : SepContractFun pmpCheckFrom2 :=
+          {{ pmp2cfg ↦ term_var "cfg2" ∗ pmpaddr2 ↦ term_var "addr2" ∗
+             pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg2") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg3") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg4") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg5") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg6") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom2 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom2",
+             pmp2cfg ↦ term_var "cfg2" ∗ pmpaddr2 ↦ term_var "addr2" ∗
+             pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom2"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg2" ,ₜ term_var "addr2");
+                                  (term_var "cfg3" ,ₜ term_var "addr3");
+                                  (term_var "cfg4" ,ₜ term_var "addr4");
+                                  (term_var "cfg5" ,ₜ term_var "addr5");
+                                  (term_var "cfg6" ,ₜ term_var "addr6");
+                                  (term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg2" :: ty_pmpcfg_ent; "addr2" :: ty_xlenbits; "cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom3 : SepContractFun pmpCheckFrom3 :=
+          {{ pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg3") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg4") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg5") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg6") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom3 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom3",
+             pmp3cfg ↦ term_var "cfg3" ∗ pmpaddr3 ↦ term_var "addr3" ∗
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom3"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg3" ,ₜ term_var "addr3");
+                                  (term_var "cfg4" ,ₜ term_var "addr4");
+                                  (term_var "cfg5" ,ₜ term_var "addr5");
+                                  (term_var "cfg6" ,ₜ term_var "addr6");
+                                  (term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg3" :: ty_pmpcfg_ent; "addr3" :: ty_xlenbits; "cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom4 : SepContractFun pmpCheckFrom4 :=
+          {{ pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg4") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg5") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg6") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom4 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom4",
+             pmp4cfg ↦ term_var "cfg4" ∗ pmpaddr4 ↦ term_var "addr4" ∗
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom4"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg4" ,ₜ term_var "addr4");
+                                  (term_var "cfg5" ,ₜ term_var "addr5");
+                                  (term_var "cfg6" ,ₜ term_var "addr6");
+                                  (term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg4" :: ty_pmpcfg_ent; "addr4" :: ty_xlenbits; "cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom5 : SepContractFun pmpCheckFrom5 :=
+          {{ pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg5") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg6") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom5 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom5",
+             pmp5cfg ↦ term_var "cfg5" ∗ pmpaddr5 ↦ term_var "addr5" ∗
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom5"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg5" ,ₜ term_var "addr5");
+                                  (term_var "cfg6" ,ₜ term_var "addr6");
+                                  (term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg5" :: ty_pmpcfg_ent; "addr5" :: ty_xlenbits; "cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom6 : SepContractFun pmpCheckFrom6 :=
+          {{ pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg6") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom6 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom6",
+             pmp6cfg ↦ term_var "cfg6" ∗ pmpaddr6 ↦ term_var "addr6" ∗
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom6"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg6" ,ₜ term_var "addr6");
+                                  (term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg6" :: ty_pmpcfg_ent; "addr6" :: ty_xlenbits; "cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom7 : SepContractFun pmpCheckFrom7 :=
+          {{ pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg7") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom7 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom7",
+             pmp7cfg ↦ term_var "cfg7" ∗ pmpaddr7 ↦ term_var "addr7" ∗
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom7"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg7" ,ₜ term_var "addr7");
+                                  (term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg7" :: ty_pmpcfg_ent; "addr7" :: ty_xlenbits; "cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom8 : SepContractFun pmpCheckFrom8 :=
+          {{ pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg8") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom8 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom8",
+             pmp8cfg ↦ term_var "cfg8" ∗ pmpaddr8 ↦ term_var "addr8" ∗
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom8"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg8" ,ₜ term_var "addr8");
+                                  (term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg8" :: ty_pmpcfg_ent; "addr8" :: ty_xlenbits; "cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom9 : SepContractFun pmpCheckFrom9 :=
+          {{ pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg9") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom9 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom9",
+             pmp9cfg ↦ term_var "cfg9" ∗ pmpaddr9 ↦ term_var "addr9" ∗
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom9"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg9" ,ₜ term_var "addr9");
+                                  (term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg9" :: ty_pmpcfg_ent; "addr9" :: ty_xlenbits; "cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom10 : SepContractFun pmpCheckFrom10 :=
+          {{ pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg10") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom10 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom10",
+             pmp10cfg ↦ term_var "cfg10" ∗ pmpaddr10 ↦ term_var "addr10" ∗
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom10"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg10" ,ₜ term_var "addr10");
+                                  (term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg10" :: ty_pmpcfg_ent; "addr10" :: ty_xlenbits; "cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom11 : SepContractFun pmpCheckFrom11 :=
+          {{ pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg11") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom11 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom11",
+             pmp11cfg ↦ term_var "cfg11" ∗ pmpaddr11 ↦ term_var "addr11" ∗
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom11"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg11" ,ₜ term_var "addr11");
+                                  (term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg11" :: ty_pmpcfg_ent; "addr11" :: ty_xlenbits; "cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom12 : SepContractFun pmpCheckFrom12 :=
+          {{ pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg12") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom12 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom12",
+             pmp12cfg ↦ term_var "cfg12" ∗ pmpaddr12 ↦ term_var "addr12" ∗
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom12"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg12" ,ₜ term_var "addr12");
+                                  (term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg12" :: ty_pmpcfg_ent; "addr12" :: ty_xlenbits; "cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom13 : SepContractFun pmpCheckFrom13 :=
+          {{ pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg13") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom13 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom13",
+             pmp13cfg ↦ term_var "cfg13" ∗ pmpaddr13 ↦ term_var "addr13" ∗
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom13"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg13" ,ₜ term_var "addr13");
+                                  (term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg13" :: ty_pmpcfg_ent; "addr13" :: ty_xlenbits; "cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom14 : SepContractFun pmpCheckFrom14 :=
+          {{ pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg14") ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom14 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom14",
+             pmp14cfg ↦ term_var "cfg14" ∗ pmpaddr14 ↦ term_var "addr14" ∗
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom14"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg14" ,ₜ term_var "addr14");
+                                  (term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg14" :: ty_pmpcfg_ent; "addr14" :: ty_xlenbits; "cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom15 : SepContractFun pmpCheckFrom15 :=
+          {{ pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             asn_expand_pmpcfg_ent (term_var "cfg15") }}
+            fn pmpCheckFrom15 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom15",
+             pmp15cfg ↦ term_var "cfg15" ∗ pmpaddr15 ↦ term_var "addr15" ∗
+             (if: term_var "result_pmpCheckFrom15"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list [(term_var "cfg15" ,ₜ term_var "addr15")]%list;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}
+          with ["cfg15" :: ty_pmpcfg_ent; "addr15" :: ty_xlenbits].
+
+        Definition sep_contract_pmpCheckFrom16 : SepContractFun pmpCheckFrom16 :=
+          {{ ⊤ }}
+            fn pmpCheckFrom16 [addr :: ty_xlenbits; width :: ty_xlenbits; acc :: ty_access_type; priv :: ty_privilege; prev_pmpaddr :: ty_xlenbits] ty.bool
+          {{ "result_pmpCheckFrom16",
+             (if: term_var "result_pmpCheckFrom16"
+              then asn.formula (formula_user gen_pmp_access [term_var addr; term_var width; term_var prev_pmpaddr;
+                                                    term_list nil;
+                                                    term_var priv; term_var acc])
+              else ⊤) }}.
+
         (* A [ty_pmpcfg_ent] argument destructured into its fields, which become
            logic variables of the contract. *)
         Definition pmpcfg_ent_pat (fL fA fX fW fR : LVar) : ArgBinding :=
@@ -1291,11 +1994,16 @@ Module Import RiscvPmpSpecification.
                asn.match_enum pmpmatch (term_var "result_pmpMatchEntry")
                  (fun K => match K with
                            | PMP_Continue =>
-                                    term_var A = term_val ty_pmpaddrmatchtype OFF
-                                    ∨ (asn.formula (formula_relop bop.neq (term_var A) (term_val ty_pmpaddrmatchtype OFF)) ∗
-                                         (asn_bool (bhi <ᵘₜ blo)
-                                          ∨ (asn_bool (blo <=ᵘₜ bhi) ∗ asn_bool (term_binop bop.bvadd (term_var addr) (term_var width) <=ᵘₜ blo))
-                                          ∨ (asn_bool (blo <=ᵘₜ bhi) ∗ asn_bool (blo <ᵘₜ term_binop bop.bvadd (term_var addr) (term_var width)) ∗ asn_bool (bhi <=ᵘₜ term_var addr))))
+                               (* One formula, not an assertion-level
+                                  disjunction: producing it adds one path
+                                  condition, not four branches. Syntactically
+                                  the no-match half of the simplifier's
+                                  pmp_access expansion (Sig.v fml_pmp_nomatch),
+                                  so that pmpCheckFrom{i} finds it as is. *)
+                               asn.formula
+                                 (formula_or (is_off (term_var A))
+                                    (formula_and (is_on (term_var A))
+                                       (fml_pmp_nomatch_conditions (term_var addr) (term_var width) blo bhi)))
                            | PMP_Fail     =>
                                asn_bool (term_not
                                            (blo <=ᵘₜ term_var addr &&ₜ term_var addr <ᵘₜ bhi))
@@ -1421,6 +2129,23 @@ Module Import RiscvPmpSpecification.
             | @pmp_mem_read bytes H   => Some (@sep_contract_pmp_mem_read bytes H)
             | @pmp_mem_write bytes H  => Some (@sep_contract_pmp_mem_write bytes H)
             | @pmpCheck bytes H       => Some (@sep_contract_pmpCheck bytes H)
+            | pmpCheckFrom0           => Some sep_contract_pmpCheckFrom0
+            | pmpCheckFrom1           => Some sep_contract_pmpCheckFrom1
+            | pmpCheckFrom2           => Some sep_contract_pmpCheckFrom2
+            | pmpCheckFrom3           => Some sep_contract_pmpCheckFrom3
+            | pmpCheckFrom4           => Some sep_contract_pmpCheckFrom4
+            | pmpCheckFrom5           => Some sep_contract_pmpCheckFrom5
+            | pmpCheckFrom6           => Some sep_contract_pmpCheckFrom6
+            | pmpCheckFrom7           => Some sep_contract_pmpCheckFrom7
+            | pmpCheckFrom8           => Some sep_contract_pmpCheckFrom8
+            | pmpCheckFrom9           => Some sep_contract_pmpCheckFrom9
+            | pmpCheckFrom10          => Some sep_contract_pmpCheckFrom10
+            | pmpCheckFrom11          => Some sep_contract_pmpCheckFrom11
+            | pmpCheckFrom12          => Some sep_contract_pmpCheckFrom12
+            | pmpCheckFrom13          => Some sep_contract_pmpCheckFrom13
+            | pmpCheckFrom14          => Some sep_contract_pmpCheckFrom14
+            | pmpCheckFrom15          => Some sep_contract_pmpCheckFrom15
+            | pmpCheckFrom16          => Some sep_contract_pmpCheckFrom16
             | pmpCheckPerms           => Some sep_contract_pmpCheckPerms
             | pmpCheckRWX             => Some sep_contract_pmpCheckRWX
             | pmpAddrRange            => Some sep_contract_pmpAddrRange
@@ -1875,12 +2600,60 @@ Module RiscvPmpValidContracts.
   End Debug.
 
   (* TODO: proof with new PMP addressing mode (NA4) *)
-  (* TODO: with 16 PMP entries the unrolled pmpCheck has 4^16 symbolic paths,
-     which is out of reach for the symbolic executor. Admitted for now. *)
-  Lemma valid_contract_pmpCheck (bytes : nat) {H : restrict_bytes bytes} : ValidContractDebug (@pmpCheck bytes H).
-  Proof.
-    (* destruct H; now vm_compute. *)
-  Admitted.
+  (* pmpCheck calls the chain once; each link is one entry (Machine.v). *)
+  Lemma valid_contract_pmpCheck (bytes : nat) {H : restrict_bytes bytes} : ValidContract (@pmpCheck bytes H).
+  Proof. destruct H; vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom0 : ValidContract pmpCheckFrom0.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom1 : ValidContract pmpCheckFrom1.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom2 : ValidContract pmpCheckFrom2.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom3 : ValidContract pmpCheckFrom3.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom4 : ValidContract pmpCheckFrom4.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom5 : ValidContract pmpCheckFrom5.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom6 : ValidContract pmpCheckFrom6.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom7 : ValidContract pmpCheckFrom7.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom8 : ValidContract pmpCheckFrom8.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom9 : ValidContract pmpCheckFrom9.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom10 : ValidContract pmpCheckFrom10.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom11 : ValidContract pmpCheckFrom11.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom12 : ValidContract pmpCheckFrom12.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom13 : ValidContract pmpCheckFrom13.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom14 : ValidContract pmpCheckFrom14.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom15 : ValidContract pmpCheckFrom15.
+  Proof. vm_reflexivity. Qed.
+
+  Lemma valid_contract_pmpCheckFrom16 : ValidContract pmpCheckFrom16.
+  Proof. vm_reflexivity. Qed.
 
   Lemma valid_contract_step : ValidContractDebugWithFuel (InlineMoreLevels 4) step.
   Proof.
@@ -2203,7 +2976,24 @@ Module RiscvPmpValidContracts.
     - refine (valid_contract _ H valid_contract_pmpWriteCfgReg).
     - refine (valid_contract _ H valid_contract_pmpWriteCfg).
     - refine (valid_contract _ H valid_contract_pmpWriteAddr).
-    - refine (valid_contract_debug _ H valid_contract_pmpCheck).
+    - refine (valid_contract _ H valid_contract_pmpCheck).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom0).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom1).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom2).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom3).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom4).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom5).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom6).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom7).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom8).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom9).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom10).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom11).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom12).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom13).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom14).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom15).
+    - refine (valid_contract _ H valid_contract_pmpCheckFrom16).
     - refine (valid_contract _ H valid_contract_pmpCheckPerms).
     - refine (valid_contract _ H valid_contract_pmpCheckRWX).
     - refine (valid_contract _ H valid_contract_pmpMatchEntry).
