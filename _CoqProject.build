@@ -80,13 +80,8 @@ examples/GVT/TotalVerifier.v
 # StopButtonUMode.v was written against an earlier memory map and protocol;
 # it is being ported to the fe310 platform (examples/GVT/StopButtonUMode/):
 # examples/GVT/StopButtonUMode.v
-examples/GVT/StopButtonSMode/Layout.v
-examples/GVT/StopButtonSMode/Kernel.v
-examples/GVT/StopButtonSMode/InitChain.v
-examples/GVT/StopButtonSMode/Handler.v
-examples/GVT/StopButtonSMode/BlockVerification.v
-examples/GVT/StopButtonSMode/Integrity.v
-examples/GVT/StopButtonSMode/EndToEnd.v
+examples/GVT/StopButtonUMode/Layout.v
+examples/GVT/StopButtonUMode/Kernel.v
 -R theories Katamaran
 test/Example.v
 test/LinkedList.v

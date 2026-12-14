@@ -31,27 +31,24 @@ From Stdlib Require Import
 From Katamaran Require Import
      RiscvPmp.GVT.Platform.
 
-(* The target platform QEMU virt (platform qemu-virt of the GVT build; the
-   S-mode femtokernel). Selected with GVT_PLATFORM=virt, the default; the
-   build copies this file to examples/GVT/Target.v.
+(* The target platform SiFive FE310-G002 (SparkFun RED-V RedBoard; platform
+   fe310 of the GVT build; the U-mode femtokernel). Selected with
+   GVT_PLATFORM=fe310; the build copies this file to examples/GVT/Target.v.
 
-   The memory map of the machine the GVT examples run on.
+   As for virt, the map is compressed: devices, flash and RAM keep their
+   board order, registers keep their offsets inside a device, and the board
+   address of each symbol is given in its comment. Flash is modelled as RAM
+   (writable: that gives untrusted code more power than the board does, never
+   less), placed directly below RAM, so that the model's RAM is one
+   contiguous range. The gap between the adversary image and RAM is not
+   backed on the board; the model leaves it out.
 
-   The ISA layer (Base.v and everything built on it) only refers to the
-   symbols below, never to concrete addresses. Kernel code and proofs do the
-   same, so the verification does not depend on where things are, only on the
-   order and alignment constraints stated alongside. Choosing the physical
-   values instead would not change any proof, only make them slower: the
-   model enumerates its address space.
-
-   The map follows QEMU's riscv32 `virt` board: all devices sit below RAM, in
-   the same order as on the board, but compressed. The physical address of
-   each symbol is given in its comment.
-
-   Alignment. The kernel loads some addresses with a single `lui`, either
-   directly (low 12 bits zero: 4 KiB aligned) or as a pmpaddr value, i.e.
-   shifted right by two (16 KiB aligned). Layouts built on this map state
-   those obligations next to the code that needs them. *)
+   Alignment. The kernel (init.S built for fe310) loads some of these values
+   with a single `lui`: the PLIC base and threshold, the GPIO base, and the
+   PMP bounds that are 16 KiB aligned on the board (pmpaddr = address >> 2).
+   Others take `lui` + `addi` because their low 12 bits are not zero (the
+   PMP bounds UART0_BASE >> 2 and ADVERSARY_RAM_START >> 2). The values
+   below keep each of these shapes; Layout.v checks them. *)
 
 Module Target <: PLATFORM.
   Local Open Scope N_scope.
@@ -61,103 +58,88 @@ Module Target <: PLATFORM.
   (* ---------------------------------------------------------------------- *)
   Definition mmio_start : N := 0x0.
 
-  (* 0x00000000 .. 0x02000000: test finisher, RTC, ... (nothing the kernel
-     uses; accessible to S-mode) *)
+  (* 0x00000000 .. 0x0c000000: debug, mask ROM, OTP, CLINT, ITIM (nothing the
+     kernel uses; no access for U-mode) *)
 
-  (* CLINT, 0x02000000 .. 0x02010000 *)
-  Definition clint_base      : N := 0x4000.                (* 0x02000000 *)
-  Definition clint_size      : N := 0x4000.                (* 0x00010000 *)
-  Definition clint_end       : N := clint_base + clint_size.
-  Definition clint_mtimecmp0 : N := clint_base + 0x1000.   (* 0x02004000 *)
-
-  (* PLIC, 0x0c000000 .. *)
-  Definition plic_base       : N := 0x8000.                (* 0x0c000000 *)
+  (* PLIC, 0x0c000000 .. 0x10000000. Only context 0 (M) is used. *)
+  Definition plic_base       : N := 0x1000.                (* 0x0c000000 *)
   (* priority of source [irq]: plic_base + 4 * irq *)
   Definition plic_priority (irq : N) : N := plic_base + 4 * irq.
-  Definition plic_enable0    : N := plic_base + 0x2000.    (* 0x0c002000, context 0 (M) *)
-  Definition plic_enable1    : N := plic_enable0 + 0x80.   (* 0x0c002080, context 1 (S) *)
-  Definition plic_threshold0 : N := 0xc000.                (* 0x0c200000, context 0 (M) *)
+  Definition plic_enable0    : N := plic_base + 0x2000.    (* 0x0c002000 *)
+  Definition plic_threshold0 : N := plic_base + 0x3000.    (* 0x0c200000 *)
   Definition plic_claim0     : N := plic_threshold0 + 4.   (* 0x0c200004 *)
-  Definition plic_threshold1 : N := plic_threshold0 + 0x1000. (* 0x0c201000, context 1 (S) *)
+  Definition plic_end        : N := plic_base + 0x4000.    (* 0x10000000 *)
+  (* The GPIO pins 3 and 4 (reset, stop) at the PLIC: sources 8 + pin *)
+  Definition plic_irq_gpio3  : N := 11.
+  Definition plic_irq_gpio4  : N := 12.
 
-  (* 0x0c201000 .. 0x10001000: PLIC context 1, UART (accessible to S-mode) *)
+  (* GPIO, 0x10012000 .. 0x10013000; register offsets as on the board *)
+  Definition gpio_base       : N := 0x5000.                (* 0x10012000 *)
+  Definition gpio_input_en   : N := gpio_base + 0x04.
+  Definition gpio_output_en  : N := gpio_base + 0x08.
+  Definition gpio_output_val : N := gpio_base + 0x0c.      (* GPIO_OUTPUT: the LED *)
+  Definition gpio_pue        : N := gpio_base + 0x10.
+  Definition gpio_ds         : N := gpio_base + 0x14.
+  Definition gpio_high_ie    : N := gpio_base + 0x28.
+  Definition gpio_high_ip    : N := gpio_base + 0x2c.      (* BUTTON_INTERRUPT *)
+  Definition gpio_iof_en     : N := gpio_base + 0x38.
+  Definition gpio_iof_sel    : N := gpio_base + 0x3c.
+  Definition gpio_out_xor    : N := gpio_base + 0x40.
+  Definition gpio_end        : N := gpio_base + 0x1000.
 
-  (* virtio-mmio slots, 0x10001000 .. 0x10009000. Only the slot of the button
-     device is modelled. *)
-  Definition virtio_slots_start : N := 0xe000.             (* 0x10001000 *)
-  Definition virtio_base        : N := 0xe000.             (* 0x10008000 *)
-  (* IRQ of the button device at the PLIC *)
-  Definition virtio_irq         : N := 8.
+  (* UART0, 0x10013000 .. 0x10014000: the device U-mode may use *)
+  Definition uart0_base      : N := 0x7000.                (* 0x10013000 *)
+  Definition uart0_end       : N := uart0_base + 0x1000.   (* 0x10014000 *)
 
   (* The rest of the window models no device; Base.v puts the shutdown word
-     in its last word. *)
-  Definition mmio_size : N := 0x14000.
+     in its last word, outside every range U-mode may access. *)
+  Definition mmio_size : N := 0xc000.
   Definition mmio_end  : N := mmio_start + mmio_size.
 
   (* ---------------------------------------------------------------------- *)
-  (* RAM, 0x80000000 .. 0x88000000                                          *)
+  (* Flash and RAM, as one range                                            *)
   (* ---------------------------------------------------------------------- *)
-  Definition ram_start : N := mmio_end.                    (* 0x80000000 *)
-  Definition ram_size  : N := 2^16.
-  Definition ram_end   : N := ram_start + ram_size.        (* 0x88000000 *)
+  Definition ram_start : N := mmio_end.
 
-  (* Kernel RAM. Its first 16 KiB hold the kernel's objects at their board
-     offsets from KERNEL_RAM_START; the model's RAM is smaller than the
-     board's, so only the stack top moves (Layout.v). Some of these objects
-     are MMIO in the model, see below, so their addresses live here rather
-     than in Layout.v. *)
-  Definition kernel_ram_start : N := ram_start + 0x8000.   (* KERNEL_RAM_START   0x80030000 *)
-  Definition io_register      : N := kernel_ram_start.     (* KERNEL_RAM_IOSTATE 0x80030000 *)
-  Definition io_led           : N := kernel_ram_start + 0x4.    (* KERNEL_RAM_LED_SIM 0x80030004 *)
-  Definition vq_mem           : N := kernel_ram_start + 0x1000. (* virtq_mem 0x80031000: two pages, used ring at +0x1000 *)
-  Definition vq_rx_buf        : N := kernel_ram_start + 0x3000. (* rx_buf    0x80033000 *)
+  (* Flash, 0x20000000 .. *)
+  Definition kernel_rom_start : N := ram_start.             (* KERNEL_ROM_START    0x20010000 *)
+  Definition adv_rom_start    : N := kernel_rom_start + 0x4000. (* ADVERSARY_ROM_START 0x20020000 *)
+  Definition adv_rom_end      : N := adv_rom_start + 0x4000. (* ADV_ROM_END        0x20030000 *)
 
-  (* MMIO inside RAM. Base.v counts these addresses as MMIO and takes them
-     out of the live RAM addresses, so a RAM access can only reach them by
-     owning their bytes, which nobody does: accesses go through the MMIO path
-     and are recorded as IO events. Everything here must fit below
-     2^xlenbits (Base.v checks that) and is meant to lie inside RAM.
+  (* RAM, 0x80000000 .. 0x80004000 (16 KiB, at full size) *)
+  Definition kernel_ram_start : N := adv_rom_end.           (* KERNEL_RAM_START    0x80000000 *)
+  Definition io_register      : N := kernel_ram_start.      (* KERNEL_RAM_IOSTATE  0x80000000 *)
+  Definition kernel_stack_top : N := kernel_ram_start + 0x1000. (* __kernel_stack_top 0x80001000 *)
+  Definition adv_ram_start    : N := kernel_stack_top.      (* ADVERSARY_RAM_START 0x80001000 *)
+  Definition ram_end          : N := adv_ram_start + 0x3000. (* RAM_END            0x80004000 *)
+  Definition ram_size         : N := ram_end - ram_start.
 
-     - The IO register: the kernel's iostate word. On the board it is plain
-       kernel RAM, and in the model it still behaves like RAM (a read returns
-       what was last written), but its word accesses are also recorded, so
-       the kernel's decision is visible in the trace (the IO protocol in
-       Sig.v is about it). One word long.
-     - Device windows, backed by the abstract device of Base.v (reads may
-       return anything):
-       * the LED word, the device the IO protocol is about; on the board a
-         PMP-guarded word of kernel RAM, written only by the kernel;
-       * the memory shared with the button device: the virtqueue and its
-         receive buffer. The kernel hands their addresses to the virtio
-         device, which then writes the used ring and the button byte there
-         itself, not through CPU stores. The model has no such device-side
-         writes, so it treats this memory as part of the device. *)
+  (* MMIO inside RAM: only the IO register, the kernel's iostate word (see
+     the virt Target.v for what that means). The LED and the button are
+     device registers in the window above. *)
   Definition ram_mmio_register : N := io_register.
-  Definition io_led_range : N * N := (io_led, 4).
-  Definition ram_mmio_windows : list (N * N) :=
-    cons io_led_range (cons (vq_mem, (vq_rx_buf + 4) - vq_mem) nil).
+  Definition ram_mmio_windows : list (N * N) := nil.
 
-  (* The IO protocol (Sig.v). The LED is the LED word. The button events
-     arrive as bytes in the receive buffer: a one-byte read of its first
-     byte is the input event, decoded as the kernel does
-     (virtio_btn_handle_byte): 'r' is a reset, 's' a stop, anything else
-     both. *)
-  Definition led_ranges : list (N * N) := cons io_led_range nil.
-  Definition button_range : N * N := (vq_rx_buf, 1).
-  Definition byte_reset : N := 114.   (* 'r' *)
-  Definition byte_stop  : N := 115.   (* 's' *)
-  Definition button_seen (x : N) : bool * bool :=
-    if N.eqb x byte_reset then (true, false)
-    else if N.eqb x byte_stop then (false, true)
-    else (true, true).
+  (* The IO protocol (Sig.v).
+     - The LED is pin 5. Every register that can drive it counts: the output
+       value, output enable, pull-up, drive strength (+0x08 .. +0x18) and the
+       IOF selection and output inversion (+0x38 .. +0x44). Each is one word
+       for all 32 pins.
+     - The button events are the pending bits of the GPIO high-level
+       interrupt (high_ip, write 1 to clear): bit 3 is a reset, bit 4 a stop,
+       as the kernel's __button reads them. A word read of high_ip is the
+       input event. *)
+  Definition led_ranges : list (N * N) :=
+    cons (gpio_output_en, 0x10) (cons (gpio_iof_en, 0xc) nil).
+  Definition button_range : N * N := (gpio_high_ip, 4).
+  Definition button_seen (x : N) : bool * bool := (N.testbit x 3, N.testbit x 4).
 
   (* The map is ordered as on the board and nothing overlaps. *)
-  Goal mmio_start <= clint_base /\ clint_end <= plic_base
-       /\ plic_enable1 <= plic_threshold0 /\ plic_threshold1 <= virtio_slots_start
-       /\ virtio_slots_start <= virtio_base /\ virtio_base + 0x1000 <= mmio_end
-       /\ mmio_end <= ram_start
-       /\ ram_start <= kernel_ram_start /\ io_register + 4 <= io_led
-       /\ io_led + 4 <= vq_mem /\ vq_mem + 0x2000 <= vq_rx_buf
-       /\ vq_rx_buf + 4 <= ram_end.
+  Goal mmio_start <= plic_base /\ plic_claim0 + 4 <= plic_end /\ plic_end <= gpio_base
+       /\ gpio_out_xor + 4 <= gpio_end /\ gpio_end <= uart0_base
+       /\ uart0_end + 4 <= mmio_end /\ mmio_end <= ram_start
+       /\ kernel_rom_start < adv_rom_start /\ adv_rom_start < adv_rom_end
+       /\ adv_rom_end <= kernel_ram_start /\ io_register + 8 <= kernel_stack_top
+       /\ kernel_stack_top <= adv_ram_start /\ adv_ram_start < ram_end.
   Proof. repeat split; now vm_compute. Qed.
 End Target.
