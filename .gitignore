@@ -28,3 +28,6 @@ build-trace.log
 trace.json
 *.vo.prof.json
 *.vo.prof.json.gz
+.gvt-platform
+_CoqProject.build
+examples/GVT/Target.v
