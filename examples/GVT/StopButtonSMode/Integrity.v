@@ -483,7 +483,7 @@ Section AdvMemoryPure.
   Lemma proto_disjoint_of (a : Addr) :
     (bv.unsigned a + 1 <= 0x1c000 ∨ 0x1f001 <= bv.unsigned a)%Z → proto_disjoint a 1 = true.
   Proof.
-    intros H. unfold proto_disjoint, ioProtoRanges. cbn [forallb].
+    intros H. unfold proto_disjoint, ioProtoRanges, Target.led_ranges. cbn [forallb app].
     apply andb_true_iff; split; [ | apply andb_true_iff; split; [ | apply andb_true_iff; split; [ | reflexivity ] ] ];
       apply range_disjoint_of.
     - assert (E1 : Z.of_N ioRegRange.1 = 0x1c000%Z) by reflexivity.

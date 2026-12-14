@@ -240,17 +240,20 @@ Proof.
   apply orb_true_iff. right. rewrite Ha. reflexivity.
 Qed.
 
-(* The button byte: the first byte of the receive buffer the button device
-   writes (Target.vq_rx_buf). A one-byte read of it is an input event of the
-   IO protocol (Sig.v). *)
-Definition rxByteRange : N * N := (Target.vq_rx_buf, 1%N).
+(* The button input (Target.button_range): where the button events are read.
+   A read of exactly this range is an input event of the IO protocol
+   (Sig.v). On virt the first byte of the receive buffer the button device
+   writes (one byte), on fe310 the GPIO interrupt pending word (a word). The
+   names say "byte" for the virt case. *)
+Definition rxByteRange : N * N := Target.button_range.
 Definition rxByteBase : Addr := bv.of_N rxByteRange.1.
+Definition rxByteLen : nat := N.to_nat rxByteRange.2.
 
-(* An access that reads exactly the button byte. *)
+(* An access that is exactly the button input. *)
 Definition is_rx_access (a : Addr) (n : nat) : bool :=
-  andb (bv.eqb a rxByteBase) (Nat.eqb n 1).
+  andb (bv.eqb a rxByteBase) (Nat.eqb n rxByteLen).
 
-Lemma is_rx_access_spec a n : is_rx_access a n = true <-> a = rxByteBase ∧ n = 1%nat.
+Lemma is_rx_access_spec a n : is_rx_access a n = true <-> a = rxByteBase ∧ n = rxByteLen.
 Proof.
   rewrite /is_rx_access andb_true_iff Nat.eqb_eq.
   destruct (bv.eqb_spec a rxByteBase); naive_solver.
@@ -263,10 +266,10 @@ Definition range_disjoint (r : N * N) (a : Addr) (n : nat) : bool :=
 Definition rx_disjoint (a : Addr) (n : nat) : bool := range_disjoint rxByteRange a n.
 
 (* The address ranges the IO protocol is about (Sig.v): the IO register, the
-   LED word and the button byte. An access that overlaps none of them is not
-   constrained by the protocol. A boolean, so that kernel proofs decide it by
-   vm_compute. *)
-Definition ioProtoRanges : list (N * N) := [ioRegRange; Target.io_led_range; rxByteRange].
+   LED (Target.led_ranges) and the button input. An access that overlaps none
+   of them is not constrained by the protocol. A boolean, so that kernel
+   proofs decide it by vm_compute. *)
+Definition ioProtoRanges : list (N * N) := ioRegRange :: Target.led_ranges ++ [rxByteRange].
 Definition proto_disjoint (a : Addr) (n : nat) : bool :=
   forallb (λ r, range_disjoint r a n) ioProtoRanges.
 (* We dedicate the last word of MMIO memory for shutdown events. *)

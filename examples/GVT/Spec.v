@@ -1760,10 +1760,9 @@ Module RiscvPmpIrisInstanceWithContracts.
       destruct (is_rx_access paddr (S bytes1)) eqn:Hrx.
       + (* The button byte. *)
         apply is_rx_access_spec in Hrx as [Hpa Hlen].
-        assert (bytes1 = 0) as -> by lia.
-        assert (Hev : @Mmio_event_prot 1 paddr rv IORead s (s2bv (io_fold (bv2s s) rv))).
+        assert (Hev : @Mmio_event_prot (S bytes1) paddr rv IORead s (s2bv (io_fold (bv2s s) rv))).
         { unfold Mmio_event_prot.
-          eapply IORbtn; [ reflexivity | split; [ exact Hpa | reflexivity ] | apply bv2s_s2bv ]. }
+          eapply IORbtn; [ reflexivity | split; [ exact Hpa | exact Hlen ] | apply bv2s_s2bv ]. }
         iMod (iostate.state_update _ _ (bv2s (s2bv (io_fold (bv2s s) rv))) with "[$Hsta $Hstf]")
           as "[Hsta Hstf]".
         iDestruct "Hio" as (v) "[Hcell %Hc]".

@@ -1099,7 +1099,11 @@ Module RiscvPmpIrisInstance <:
     Proof.
       intros Hn Hb. unfold proto_disjoint. apply forallb_forall. intros r Hr.
       assert (Hr' : (0 < r.2)%N ∧ (Z.of_N (r.1 + r.2) < 2 ^ Z.of_nat xlenbits)%Z).
-      { cbn in Hr. destruct Hr as [<-|[<-|[<-|[]]]]; split; vm_compute; reflexivity. }
+      { assert (Hok : forallb (λ r : N * N, N.ltb 0 r.2 && Z.ltb (Z.of_N (r.1 + r.2)) (2 ^ Z.of_nat xlenbits))
+                        ioProtoRanges = true) by (vm_compute; reflexivity).
+        rewrite forallb_forall in Hok. pose proof (Hok r Hr) as Hrk.
+        apply andb_true_iff in Hrk as [H1 H2].
+        split; [ apply N.ltb_lt | apply Z.ltb_lt ]; assumption. }
       apply range_disjoint_bytes; [ apply Hr' | apply Hr' | exact Hn | ].
       intros i Hi. specialize (Hb i Hi). unfold proto_disjoint in Hb.
       rewrite forallb_forall in Hb. exact (Hb r Hr).

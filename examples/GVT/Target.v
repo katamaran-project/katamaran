@@ -28,8 +28,14 @@
 
 From Stdlib Require Import
      NArith.NArith.
+From Katamaran Require Import
+     RiscvPmp.GVT.Platform.
 
-(* The target platform: the memory map of the machine the GVT examples run on.
+(* The target platform QEMU virt (platform qemu-virt of the GVT build; the
+   S-mode femtokernel). Selected with GVT_PLATFORM=virt, the default; the
+   build copies this file to examples/GVT/Target.v.
+
+   The memory map of the machine the GVT examples run on.
 
    The ISA layer (Base.v and everything built on it) only refers to the
    symbols below, never to concrete addresses. Kernel code and proofs do the
@@ -47,7 +53,7 @@ From Stdlib Require Import
    shifted right by two (16 KiB aligned). Layouts built on this map state
    those obligations next to the code that needs them. *)
 
-Module Target.
+Module Target <: PLATFORM.
   Local Open Scope N_scope.
 
   (* ---------------------------------------------------------------------- *)
@@ -131,6 +137,20 @@ Module Target.
   Definition ram_mmio_windows : list (N * N) :=
     cons io_led_range (cons (vq_mem, (vq_rx_buf + 4) - vq_mem) nil).
 
+  (* The IO protocol (Sig.v). The LED is the LED word. The button events
+     arrive as bytes in the receive buffer: a one-byte read of its first
+     byte is the input event, decoded as the kernel does
+     (virtio_btn_handle_byte): 'r' is a reset, 's' a stop, anything else
+     both. *)
+  Definition led_ranges : list (N * N) := cons io_led_range nil.
+  Definition button_range : N * N := (vq_rx_buf, 1).
+  Definition byte_reset : N := 114.   (* 'r' *)
+  Definition byte_stop  : N := 115.   (* 's' *)
+  Definition button_seen (x : N) : bool * bool :=
+    if N.eqb x byte_reset then (true, false)
+    else if N.eqb x byte_stop then (false, true)
+    else (true, true).
+
   (* The map is ordered as on the board and nothing overlaps. *)
   Goal mmio_start <= clint_base /\ clint_end <= plic_base
        /\ plic_enable1 <= plic_threshold0 /\ plic_threshold1 <= virtio_slots_start
@@ -140,10 +160,4 @@ Module Target.
        /\ io_led + 4 <= vq_mem /\ vq_mem + 0x2000 <= vq_rx_buf
        /\ vq_rx_buf + 4 <= ram_end.
   Proof. repeat split; now vm_compute. Qed.
-
-  (* The layout inherited from the RiscvPmp case study, which
-     StopButtonUMode.v was written against: RAM at 0 (16 KiB), followed by the
-     MMIO window, with the protocol device at its start.
-       ram_start = 0, ram_size = 2^14,
-       mmio_start = ram_end, mmio_size = ram_end + ram_size. *)
 End Target.

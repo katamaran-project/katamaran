@@ -36,6 +36,7 @@ From Katamaran Require Import
      Notations
      Bitvector
      Symbolic.Solver
+     RiscvPmp.GVT.Target
      RiscvPmp.GVT.Base
      RiscvPmp.GVT.PmpCheck.
 From Equations Require Import
@@ -166,28 +167,29 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
          it clears the pending button events. A read of the register returns
          the decision; the register is RAM-backed, so the protocol can say
          so.
-       - The button device delivers its events as bytes in its receive
-         buffer; a one-byte read of the button byte (Base.v rxByteBase) adds
-         the event it encodes to the state (io_fold). Reads that overlap the
-         button byte otherwise are not allowed (Mmio_read_valid).
-       - The device the protocol constrains is the LED word
-         (Target.io_led_range): a non-zero write is only allowed while the
-         decision is SGo and no button event is pending.
-       - Accesses that overlap none of the register, the LED word and the
-         button byte (proto_disjoint, Base.v) are not constrained. *)
+       - The button events are read from the button input (Base.v
+         rxByteBase, Target.button_range: the receive buffer's first byte on
+         virt, the GPIO interrupt pending word on fe310). A read of exactly
+         that range adds the events the value encodes to the state
+         (io_fold). Reads that overlap it otherwise are not allowed
+         (Mmio_read_valid). A write of exactly that range is allowed and
+         leaves the state alone: on fe310 it is how the kernel acknowledges
+         the events (write 1 to clear); untrusted code has no access to it
+         (mmio_policy, IrisInstance.v).
+       - The device the protocol constrains is the LED (Target.led_ranges):
+         a non-zero write is only allowed while the decision is SGo and no
+         button event is pending.
+       - Accesses that overlap none of the register, the LED and the button
+         input (proto_disjoint, Base.v) are not constrained. *)
     Definition decision_of_word {n} (w : bv n) : Decision :=
       if bv.lsb w then SStop else SGo.
 
-    (* The kernel's decoding of a button byte (virtio_btn_handle_byte): 'r'
-       is a reset, 's' a stop, anything else both. As (reset, stop). *)
-    Definition byte_reset : N := 114.   (* 'r' *)
-    Definition byte_stop  : N := 115.   (* 's' *)
+    (* The events a value read from the button input encodes, as (reset,
+       stop): the platform's decoding (Target.button_seen). *)
     Definition rx_seen {n} (w : bv n) : bool * bool :=
-      if N.eqb (bv.bin w) byte_reset then (true, false)
-      else if N.eqb (bv.bin w) byte_stop then (false, true)
-      else (true, true).
+      Target.button_seen (bv.bin w).
 
-    (* Reading a button byte: remember the events it encodes. *)
+    (* Reading the button input: remember the events it encodes. *)
     Definition io_fold {n} (s : IOState) (w : bv n) : IOState :=
       MkIOState (io_decision s)
                 (io_seen_reset s || fst (rx_seen w))
@@ -223,9 +225,9 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
     Definition is_reg_event (e : Event) : Prop :=
       event_addr e = ioRegBase ∧ event_nbbytes e = ioRegLen.
 
-    (* An event of the button byte: exactly that byte. *)
+    (* An event of the button input: exactly its range. *)
     Definition is_rx_event (e : Event) : Prop :=
-      event_addr e = rxByteBase ∧ event_nbbytes e = 1%nat.
+      event_addr e = rxByteBase ∧ event_nbbytes e = rxByteLen.
 
     (* This is the io-protocol state machine transition function. *)
     Variant impl_mmio_event_prot: Event -> IOState -> IOState -> Prop :=
@@ -237,11 +239,18 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
           rx_disjoint (event_addr e) (event_nbbytes e) = true ->
           s = s' ->
           impl_mmio_event_prot e s s'
-      (* reading the button byte records the events it encodes *)
+      (* reading the button input records the events it encodes *)
       | IORbtn : forall e s s',
           event_type e = IORead ->
           is_rx_event e ->
           s' = io_fold s (event_contents e) ->
+          impl_mmio_event_prot e s s'
+      (* writing the button input (fe310: acknowledging the events) is
+         allowed and leaves the state alone *)
+      | IOWbtn : forall e s s',
+          event_type e = IOWrite ->
+          is_rx_event e ->
+          s' = s ->
           impl_mmio_event_prot e s s'
       (* writing zero anywhere but the register is allowed and leaves the state alone *)
       | IOW0 : forall e s s',
@@ -290,8 +299,9 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
     Definition Mmio_read_valid {width : nat} (a : Addr) (s : bv iostate_bits) : Prop :=
       orb (is_rx_access a width) (rx_disjoint a width) = true.
 
-    (* The register, the button byte and the protocol ranges: the overlaps
-       the inversion lemmas below rule out. *)
+    (* The register, the button input and the protocol ranges: the overlaps
+       the inversion lemmas below rule out. The register and the button
+       input differ in address (and on virt in width). *)
     Ltac io_event_absurd :=
       repeat match goal with
              | H : is_reg_event _ |- _ => destruct H as [?Ha ?Hn]
@@ -304,6 +314,8 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
       | H : rx_disjoint (event_addr ?e) (event_nbbytes ?e) = true,
         Ha : event_addr ?e = _, Hn : event_nbbytes ?e = _ |- _ =>
           rewrite Ha in H; rewrite Hn in H; vm_compute in H; discriminate H
+      | Ha1 : event_addr ?e = _, Ha2 : event_addr ?e = _ |- _ =>
+          rewrite Ha1 in Ha2; vm_compute in Ha2; discriminate Ha2
       | Hn1 : event_nbbytes ?e = _, Hn2 : event_nbbytes ?e = _ |- _ =>
           rewrite Hn1 in Hn2; vm_compute in Hn2; discriminate Hn2
       end.
@@ -334,9 +346,9 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
         ∧ s' = io_idle (decision_of_word (event_contents e)).
     Proof.
       intros e s s' Ht Hr Hev.
-      inversion Hev; subst; try congruence; try contradiction.
-      - split; [assumption | reflexivity].
-      - exfalso. io_event_absurd.
+      inversion Hev; subst; try congruence; try contradiction;
+        try (split; [assumption | reflexivity]);
+        exfalso; io_event_absurd.
     Qed.
 
     (* A read of the register returns the decision and leaves the state alone. *)
@@ -350,13 +362,23 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
         exfalso; io_event_absurd.
     Qed.
 
-    (* A read of the button byte records its events. *)
+    (* A read of the button input records its events. *)
     Lemma mmio_event_prot_rx_read e s s' :
       event_type e = IORead -> is_rx_event e -> impl_mmio_event_prot e s s' ->
       s' = io_fold s (event_contents e).
     Proof.
       intros Ht Hr Hev.
       inversion Hev; subst; try (exfalso; congruence); try reflexivity;
+        exfalso; io_event_absurd.
+    Qed.
+
+    (* A write of the button input leaves the state alone. *)
+    Lemma mmio_event_prot_rx_write e s s' :
+      event_type e = IOWrite -> is_rx_event e -> impl_mmio_event_prot e s s' ->
+      s' = s.
+    Proof.
+      intros Ht Hr Hev.
+      inversion Hev; subst; try reflexivity; try (exfalso; congruence);
         exfalso; io_event_absurd.
     Qed.
 
@@ -407,16 +429,27 @@ Module Export RiscvPmpSignature <: Signature RiscvPmpBase.
       split; [ exact Hc | apply bv2s_inj; exact Hs ].
     Qed.
 
-    (* A read of the button byte. *)
-    Lemma Mmio_event_prot_rx_read (v : bv (1 * byte)) (s s' : bv iostate_bits) :
-      @Mmio_event_prot 1 rxByteBase v IORead s s' ->
+    (* A read of the button input. *)
+    Lemma Mmio_event_prot_rx_read (v : bv (rxByteLen * byte)) (s s' : bv iostate_bits) :
+      @Mmio_event_prot rxByteLen rxByteBase v IORead s s' ->
       s' = s2bv (io_fold (bv2s s) v).
     Proof.
       unfold Mmio_event_prot. intros Hev.
       pose proof (@mmio_event_prot_rx_read
-                    {| event_type := IORead; event_addr := rxByteBase; event_nbbytes := 1; event_contents := v |}
+                    {| event_type := IORead; event_addr := rxByteBase; event_nbbytes := rxByteLen; event_contents := v |}
                     (bv2s s) (bv2s s') eq_refl (conj eq_refl eq_refl) Hev) as Hs.
       apply bv2s_inj. rewrite bv2s_s2bv. exact Hs.
+    Qed.
+
+    (* A write of the button input. *)
+    Lemma Mmio_event_prot_rx_write (v : bv (rxByteLen * byte)) (s s' : bv iostate_bits) :
+      @Mmio_event_prot rxByteLen rxByteBase v IOWrite s s' -> s' = s.
+    Proof.
+      unfold Mmio_event_prot. intros Hev.
+      pose proof (@mmio_event_prot_rx_write
+                    {| event_type := IOWrite; event_addr := rxByteBase; event_nbbytes := rxByteLen; event_contents := v |}
+                    (bv2s s) (bv2s s') eq_refl (conj eq_refl eq_refl) Hev) as Hs.
+      apply bv2s_inj. exact Hs.
     Qed.
 
     (* A write of the register, with the register's address and width. *)

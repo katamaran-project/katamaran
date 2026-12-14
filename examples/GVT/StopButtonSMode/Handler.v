@@ -1293,10 +1293,10 @@ Section Handler.
         vm_compute; reflexivity. }
     right; right.
     assert (Hseen : rx_seen v = (true, true)).
-    { unfold rx_seen.
-      destruct (N.eqb_spec (bv.bin v) byte_reset) as [E|_].
+    { unfold rx_seen, Target.button_seen.
+      destruct (N.eqb_spec (bv.bin v) Target.byte_reset) as [E|_].
       { exfalso. apply H1, bv.bin_inj. exact E. }
-      destruct (N.eqb_spec (bv.bin v) byte_stop) as [E|_].
+      destruct (N.eqb_spec (bv.bin v) Target.byte_stop) as [E|_].
       { exfalso. apply H2, bv.bin_inj. exact E. }
       reflexivity. }
     split; [ intros H; apply H1, zext_8_32_inj, H | ].

@@ -59,6 +59,9 @@ case_study/RiscvPmp/FemtoKernel/Integrity.v
 case_study/RiscvPmp/FemtoKernel/Confidentiality.v
 case_study/Assumptions.v
 -Q examples/GVT Katamaran.RiscvPmp.GVT
+# Target.v is generated from examples/GVT/platform/<GVT_PLATFORM>/Target.v
+# (Makefile); each platform builds its own kernel directory below.
+examples/GVT/Platform.v
 examples/GVT/Target.v
 examples/GVT/Base.v
 examples/GVT/Machine.v
@@ -74,9 +77,8 @@ examples/GVT/Model.v
 examples/GVT/LoopVerification.v
 examples/GVT/Spec.v
 examples/GVT/TotalVerifier.v
-# StopButtonUMode.v was written against the previous memory map (RAM at 0,
-# MMIO after it; see the end of examples/GVT/Target.v) and has to be ported
-# to the current target before it builds again:
+# StopButtonUMode.v was written against an earlier memory map and protocol;
+# it is being ported to the fe310 platform (examples/GVT/StopButtonUMode/):
 # examples/GVT/StopButtonUMode.v
 examples/GVT/StopButtonSMode/Layout.v
 examples/GVT/StopButtonSMode/Kernel.v
