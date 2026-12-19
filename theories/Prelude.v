@@ -115,6 +115,8 @@ Section Equality.
 
   #[export] Instance EqDecision_from_EqDec `{eqdec : EqDec A} :
     stdpp.base.EqDecision A | 1 := eqdec.
+  #[export] Instance Decision_eq_from_EqDec `{eqdec : EqDec A} (x y : A) :
+    stdpp.base.Decision (x = y) | 1 := eqdec x y.
 
   Lemma cons_inj [A] (x y : A) (xs ys : list A) :
     x :: xs = y :: ys <-> x = y /\ xs = ys.

@@ -50,6 +50,7 @@ From Equations Require Import
 
 Import ctx.notations.
 Import env.notations.
+Import stdpp.decidable (bool_decide, bool_decide_reflect).
 
 Local Set Implicit Arguments.
 Local Set Equations Transparent.
@@ -1493,7 +1494,7 @@ Module Type GenericSolverOn
       formula_eqb (formula_bool t1) (formula_bool t2) := Term_eqb t1 t2;
       formula_eqb (@formula_relop _ σ op1 t11 t12) (@formula_relop _ τ op2 t21 t22) with eq_dec σ τ => {
         formula_eqb (@formula_relop _ σ op1 t11 t12) (@formula_relop _ ?(σ) op2 t21 t22) (left eq_refl) :=
-          (if eq_dec op1 op2 then true else false) &&& Term_eqb t11 t21 &&& Term_eqb t12 t22;
+          bool_decide (op1 = op2) &&& Term_eqb t11 t21 &&& Term_eqb t12 t22;
         formula_eqb (@formula_relop _ σ op1 t11 t12) (@formula_relop _ τ op2 t21 t22) (right _) := false
       };
       formula_eqb (@formula_user _ p ts1) (@formula_user _ q ts2) with 𝑷_eq_dec p q => {
@@ -1519,6 +1520,7 @@ Module Type GenericSolverOn
           | |- BoolSpec _ _ false   => constructor; auto
           | |- BoolSpec _ _ true   => try (constructor; congruence; fail)
           | |- context[eq_dec _ _ ] => destruct eq_dec; subst; cbn
+          | |- context[bool_decide ?P] => destruct (bool_decide_reflect P); subst; cbn
           | |- context[Term_eqb ?t1 ?t2] =>
               destruct (Term_eqb_spec t1 t2); cbn;
               try (constructor; congruence; fail)

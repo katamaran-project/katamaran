@@ -40,6 +40,7 @@ From Katamaran Require Import
      Syntax.TypeDecl.
 
 Import ctx.notations.
+Import stdpp.decidable (bool_decide).
 
 Local Set Implicit Arguments.
 Local Set Transparent Obligations.
@@ -260,8 +261,8 @@ Module bop.
 
     Definition eval_relop_val {σ} (op : RelOp σ) : Val σ -> Val σ -> Datatypes.bool :=
       match op with
-      | eq    => fun v1 v2 => if eq_dec v1 v2 then true else false
-      | neq   => fun v1 v2 => if eq_dec v1 v2 then false else true
+      | eq    => fun v1 v2 => bool_decide (v1 = v2)
+      | neq   => fun v1 v2 => negb (bool_decide (v1 = v2))
       | le    => Z.leb
       | lt    => Z.ltb
       | bvsle => fun v1 v2 => bv.sleb v1 v2
